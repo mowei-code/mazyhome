@@ -1,0 +1,202 @@
+import type { Point2D } from '../types/scene';
+
+/** 四捨五入至小數點後三位 */
+const round3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+/** 網格吸附：將數值對齊至最近的網格間距 */
+export function snapPoint(
+  pt: Point2D,
+  enabled: boolean,
+  step = 0.25
+): Point2D {
+  if (!enabled) return pt;
+  return {
+    x: round3(Math.round(pt.x / step) * step),
+    y: round3(Math.round(pt.y / step) * step),
+  };
+}
+
+/** 產生矩形頂點（支援 Shift 鎖定為正方形） */
+export function generateRectanglePoints(
+  start: Point2D,
+  end: Point2D,
+  lockSquare: boolean
+): Point2D[] {
+  let dx = end.x - start.x;
+  let dy = end.y - start.y;
+
+  if (lockSquare) {
+    const size = Math.max(Math.abs(dx), Math.abs(dy));
+    dx = dx >= 0 ? size : -size;
+    dy = dy >= 0 ? size : -size;
+  }
+
+  const x1 = round3(start.x);
+  const y1 = round3(start.y);
+  const x2 = round3(start.x + dx);
+  const y2 = round3(start.y + dy);
+
+  return [
+    { x: x1, y: y1 },
+    { x: x2, y: y1 },
+    { x: x2, y: y2 },
+    { x: x1, y: y2 },
+  ];
+}
+
+/** 產生正圓形高解析度多邊形頂點 */
+export function generateCirclePoints(
+  center: Point2D,
+  radius: number,
+  segments = 48
+): Point2D[] {
+  const pts: Point2D[] = [];
+  for (let i = 0; i < segments; i++) {
+    const angle = (i / segments) * Math.PI * 2;
+    pts.push({
+      x: round3(center.x + Math.cos(angle) * radius),
+      y: round3(center.y + Math.sin(angle) * radius),
+    });
+  }
+  return pts;
+}
+
+/** 產生平底半圓形頂點（底邊水平，圓弧朝上方延伸） */
+export function generateSemicirclePoints(
+  center: Point2D,
+  radius: number,
+  segments = 32
+): Point2D[] {
+  const pts: Point2D[] = [];
+  // 在畫布座標中 Y 軸向下，-Y 為畫布上方；從角度 0 (右) 掃描到 -PI (左)
+  for (let i = 0; i <= segments; i++) {
+    const angle = -(i / segments) * Math.PI;
+    pts.push({
+      x: round3(center.x + Math.cos(angle) * radius),
+      y: round3(center.y + Math.sin(angle) * radius),
+    });
+  }
+  return pts;
+}
+
+/** 產生開放圓弧路徑頂點（供弧形牆體使用） */
+export function generateArcPoints(
+  center: Point2D,
+  end: Point2D,
+  segments = 24
+): Point2D[] {
+  const radius = Math.hypot(end.x - center.x, end.y - center.y);
+  if (radius < 0.05) return [];
+  const baseAngle = Math.atan2(end.y - center.y, end.x - center.x);
+  const pts: Point2D[] = [];
+  // 以滑鼠拖曳方向為起角，畫出 120 度圓弧
+  const sweep = (Math.PI * 2) / 3;
+  for (let i = 0; i <= segments; i++) {
+    const angle = baseAngle + (i / segments) * sweep;
+    pts.push({
+      x: round3(center.x + Math.cos(angle) * radius),
+      y: round3(center.y + Math.sin(angle) * radius),
+    });
+  }
+  return pts;
+}
+
+/** 產生正多邊形頂點（五邊形、六邊形等） */
+export function generateRegularPolygonPoints(
+  center: Point2D,
+  radius: number,
+  sides: number
+): Point2D[] {
+  const pts: Point2D[] = [];
+  const startAngle = -Math.PI / 2; // 頂點朝上
+  for (let i = 0; i < sides; i++) {
+    const angle = startAngle + (i / sides) * Math.PI * 2;
+    pts.push({
+      x: round3(center.x + Math.cos(angle) * radius),
+      y: round3(center.y + Math.sin(angle) * radius),
+    });
+  }
+  return pts;
+}
+
+/** 產生星形頂點（預設五角星） */
+export function generateStarPoints(
+  center: Point2D,
+  outerRadius: number,
+  spikes = 5,
+  innerRatio = 0.45
+): Point2D[] {
+  const pts: Point2D[] = [];
+  const innerRadius = outerRadius * innerRatio;
+  const total = spikes * 2;
+  const startAngle = -Math.PI / 2;
+
+  for (let i = 0; i < total; i++) {
+    const r = i % 2 === 0 ? outerRadius : innerRadius;
+    const angle = startAngle + (i / total) * Math.PI * 2;
+    pts.push({
+      x: round3(center.x + Math.cos(angle) * r),
+      y: round3(center.y + Math.sin(angle) * r),
+    });
+  }
+  return pts;
+}
+
+/** 簡化自由曲線過密節點（依最小間距抽樣） */
+export function simplifyFreehandPoints(
+  points: Point2D[],
+  minDistance = 0.08
+): Point2D[] {
+  if (points.length <= 3) return points;
+  const result: Point2D[] = [points[0]];
+  let last = points[0];
+
+  for (let i = 1; i < points.length - 1; i++) {
+    const pt = points[i];
+    const dist = Math.hypot(pt.x - last.x, pt.y - last.y);
+    if (dist >= minDistance) {
+      result.push(pt);
+      last = pt;
+    }
+  }
+
+  const endPt = points[points.length - 1];
+  if (Math.hypot(endPt.x - result[0].x, endPt.y - result[0].y) >= minDistance) {
+    result.push(endPt);
+  }
+  return result;
+}
+
+/** 射線法判斷點是否位於閉合多邊形內部（供選取工具使用） */
+export function isPointInPolygon(pt: Point2D, polygon: Point2D[]): boolean {
+  if (polygon.length < 3) return false;
+  let inside = false;
+  for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+    const xi = polygon[i].x;
+    const yi = polygon[i].y;
+    const xj = polygon[j].x;
+    const yj = polygon[j].y;
+
+    const intersect =
+      yi > pt.y !== yj > pt.y &&
+      pt.x < ((xj - xi) * (pt.y - yi)) / (yj - yi + 1e-12) + xi;
+    if (intersect) inside = !inside;
+  }
+  return inside;
+}
+
+/** 計算多邊形包圍盒是否足夠大（避免誤點產生極小無效圖形） */
+export function hasValidBounds(points: Point2D[], minSize = 0.08): boolean {
+  if (points.length < 3) return false;
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const p of points) {
+    if (p.x < minX) minX = p.x;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return maxX - minX >= minSize || maxY - minY >= minSize;
+}

@@ -1,0 +1,108 @@
+import * as THREE from 'three';
+import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
+
+/** 觸發瀏覽器下載二進位檔案 */
+function triggerDownload(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/**
+ * 驗證並建構純淨的匯出群組：
+ * - 僅允許 export-root 內的使用者模型
+ * - 嚴禁包含燈光、座標軸、網格地板或相機
+ * - 強制確認材質皆為 MeshStandardMaterial 或 MeshPhysicalMaterial
+ */
+function prepareExportGroup(exportRoot: THREE.Group): THREE.Group {
+  if (exportRoot.name !== 'export-root') {
+    throw new Error('匯出根節點名稱必須為 "export-root"。');
+  }
+
+  if (exportRoot.children.length === 0) {
+    throw new Error('目前場景中沒有任何可匯出的 3D 模型。');
+  }
+
+  const cleanGroup = new THREE.Group();
+  cleanGroup.name = 'MazyHomeScene';
+
+  exportRoot.children.forEach((child) => {
+    const cloned = child.clone(true);
+
+    // 過濾掉任何非模型輔助節點（燈光、相機、GridHelper、AxesHelper 等）
+    const toRemove: THREE.Object3D[] = [];
+    cloned.traverse((node) => {
+      if (
+        node instanceof THREE.Light ||
+        node instanceof THREE.Camera ||
+        node instanceof THREE.GridHelper ||
+        node instanceof THREE.AxesHelper
+      ) {
+        toRemove.push(node);
+        return;
+      }
+
+      if (node instanceof THREE.Mesh) {
+        const materials = Array.isArray(node.material)
+          ? node.material
+          : [node.material];
+        for (const mat of materials) {
+          if (
+            !(mat instanceof THREE.MeshStandardMaterial) &&
+            !(mat instanceof THREE.MeshPhysicalMaterial)
+          ) {
+            throw new Error(
+              `物件 "${node.name || '未命名'}" 使用了不相容的材質，必須為 MeshStandardMaterial 或 MeshPhysicalMaterial。`
+            );
+          }
+        }
+      }
+    });
+
+    toRemove.forEach((n) => n.parent?.remove(n));
+    cleanGroup.add(cloned);
+  });
+
+  cleanGroup.updateMatrixWorld(true);
+  return cleanGroup;
+}
+
+/** 匯出為 .glb 格式 */
+export async function exportSceneToGLB(
+  exportRoot: THREE.Group,
+  filename = 'mazyhome-model.glb'
+): Promise<void> {
+  const cleanGroup = prepareExportGroup(exportRoot);
+  const exporter = new GLTFExporter();
+
+  const result = await exporter.parseAsync(cleanGroup, {
+    binary: true,
+    onlyVisible: true,
+  });
+
+  if (result instanceof ArrayBuffer) {
+    const blob = new Blob([result], { type: 'model/gltf-binary' });
+    triggerDownload(blob, filename);
+  } else {
+    throw new Error('GLB 匯出格式異常，預期為二進位 ArrayBuffer。');
+  }
+}
+
+/** 匯出為 .usdz 格式（相容 iOS Quick Look 與其他 3D 軟體） */
+export async function exportSceneToUSDZ(
+  exportRoot: THREE.Group,
+  filename = 'mazyhome-model.usdz'
+): Promise<void> {
+  const cleanGroup = prepareExportGroup(exportRoot);
+  const exporter = new USDZExporter();
+
+  const arrayBuffer = await exporter.parseAsync(cleanGroup);
+  const blob = new Blob([arrayBuffer], { type: 'model/vnd.usdz+zip' });
+  triggerDownload(blob, filename);
+}

@@ -1,0 +1,413 @@
+/** 2D 畫布平面座標（單位：公尺，以畫布中心為原點） */
+export interface Point2D {
+  x: number;
+  y: number;
+}
+
+/** 材質類型：僅允許 MeshStandardMaterial 與 MeshPhysicalMaterial 以確保 GLB/USDZ 相容性 */
+export type MaterialKind = 'standard' | 'physical';
+
+/** 應用程式模式：一般造型模式 vs 建築格局模式 */
+export type AppMode = 'shape' | 'architecture';
+
+/** 畫布視圖顯示模式 */
+export type ViewMode = '2d' | 'split' | '3d';
+
+/** 3D 方向光角度設定 */
+export interface LightConfig {
+  azimuthDeg: number; // 水平方位角 (0 ~ 360)
+  elevationDeg: number; // 仰角 (10 ~ 85)
+}
+
+/** 2D 繪圖工具類型 */
+export type DrawTool =
+  | 'select'
+  | 'polygon'
+  | 'freehand'
+  | 'arc'
+  | 'rectangle'
+  | 'circle'
+  | 'semicircle'
+  | 'pentagon'
+  | 'hexagon'
+  | 'star'
+  | 'slab-cutout';
+
+/** 標準化圖形/牆體類型 */
+export type ShapeType = Exclude<DrawTool, 'select' | 'slab-cutout'>;
+
+/**
+ * 2D 轉 3D 核心標準化資料結構
+ * 支援一般閉合造型與建築牆體（開放中心線牆體 / 閉合中空環形牆體）
+ */
+export interface Shape2DItem {
+  id: string;
+  name: string;
+  type: ShapeType;
+  points: Point2D[];
+  depth: number; // 擠出高度（公尺）
+  color: string;
+  materialKind: MaterialKind;
+  roughness: number;
+  metalness: number;
+  /** 所屬樓層 ID（未指定則視為 1F） */
+  floorId?: string;
+  /** 是否為建築牆體 */
+  isWall?: boolean;
+  /** 是否為開放中心線路徑（true: PolyLine Offset 雙側偏移；false: 閉合環形挖空或實心擠出） */
+  isOpenPath?: boolean;
+  /** 牆體厚度（公尺，例如 0.15 代表 15 cm） */
+  wallThickness?: number;
+  /** 是否為樓板（Slab） */
+  isSlab?: boolean;
+}
+
+/** 建築格局牆體全域參數設定 */
+export interface WallSettings {
+  /** 直接畫牆模式是否啟用（在建築格局模式下預設開啟） */
+  directWallMode: boolean;
+  /** 牆體厚度（公分，5 ~ 50 cm） */
+  thicknessCm: number;
+  /** 牆體高度（公分，50 ~ 600 cm） */
+  heightCm: number;
+  /** 牆體顏色 */
+  color: string;
+  /** 粗糙度 */
+  roughness: number;
+  /** 金屬度 */
+  metalness: number;
+  /** 是否顯示尺寸標註與夾角 */
+  showDimensions: boolean;
+  /** 是否啟用端點自動吸附與轉角接合 */
+  cornerSnap: boolean;
+  /** 是否顯示下層樓層參考底圖（描圖紙模式） */
+  showLowerFloorRef: boolean;
+}
+
+/** 建築牆體預設材質清單（統一使用 MeshStandardMaterial） */
+export interface WallMaterialPreset {
+  id: string;
+  label: string;
+  color: string;
+  roughness: number;
+  metalness: number;
+}
+
+export const WALL_MATERIAL_PRESETS: WallMaterialPreset[] = [
+  {
+    id: 'white-paint',
+    label: '純白乳膠漆',
+    color: '#f1f5f9',
+    roughness: 0.88,
+    metalness: 0.0,
+  },
+  {
+    id: 'concrete',
+    label: '清水模灰',
+    color: '#94a3b8',
+    roughness: 0.92,
+    metalness: 0.05,
+  },
+  {
+    id: 'red-brick',
+    label: '紅磚色',
+    color: '#b45309',
+    roughness: 0.9,
+    metalness: 0.02,
+  },
+  {
+    id: 'wood-partition',
+    label: '木質隔間',
+    color: '#a16207',
+    roughness: 0.75,
+    metalness: 0.05,
+  },
+];
+
+export const DEFAULT_WALL_SETTINGS: WallSettings = {
+  directWallMode: true,
+  thicknessCm: 15,
+  heightCm: 280,
+  color: WALL_MATERIAL_PRESETS[0].color,
+  roughness: WALL_MATERIAL_PRESETS[0].roughness,
+  metalness: WALL_MATERIAL_PRESETS[0].metalness,
+  showDimensions: true,
+  cornerSnap: true,
+  showLowerFloorRef: true,
+};
+
+/** 各形狀類型的中文名稱與預設調色盤 */
+export const SHAPE_LABELS: Record<ShapeType, string> = {
+  polygon: '多邊形',
+  freehand: '自由曲線',
+  arc: '圓弧線',
+  rectangle: '矩形',
+  circle: '圓形',
+  semicircle: '半圓形',
+  pentagon: '正五邊形',
+  hexagon: '正六邊形',
+  star: '五角星',
+};
+
+export const SHAPE_PALETTE = [
+  '#6366f1',
+  '#38bdf8',
+  '#34d399',
+  '#fbbf24',
+  '#f472b6',
+  '#a78bfa',
+  '#fb7185',
+  '#2dd4bf',
+];
+
+/** 門窗元件類型 */
+export type OpeningType =
+  | 'single-door'
+  | 'double-door'
+  | 'standard-window'
+  | 'floor-window'
+  | 'wall-opening';
+
+/** 門窗開啟方向 */
+export type SwingHinge = 'left' | 'right';
+export type SwingSide = 'inward' | 'outward';
+
+/** 放置於牆體上的門窗實體資料 */
+export interface OpeningItem {
+  id: string;
+  wallId: string;
+  segmentIndex: number;
+  /** 沿該線段的位置比例 (0 ~ 1) */
+  t: number;
+  type: OpeningType;
+  name: string;
+  widthCm: number;
+  heightCm: number;
+  sillHeightCm: number;
+  swingHinge: SwingHinge;
+  swingSide: SwingSide;
+  /** 純開孔造型：矩形或拱門 */
+  archTop: boolean;
+}
+
+/** 門窗元件庫預設規格 */
+export interface OpeningPreset {
+  type: OpeningType;
+  label: string;
+  widthCm: number;
+  heightCm: number;
+  sillHeightCm: number;
+  archTop: boolean;
+}
+
+export const OPENING_PRESETS: OpeningPreset[] = [
+  {
+    type: 'single-door',
+    label: '單開門',
+    widthCm: 90,
+    heightCm: 210,
+    sillHeightCm: 0,
+    archTop: false,
+  },
+  {
+    type: 'double-door',
+    label: '雙開拉門',
+    widthCm: 180,
+    heightCm: 210,
+    sillHeightCm: 0,
+    archTop: false,
+  },
+  {
+    type: 'standard-window',
+    label: '標準窗戶',
+    widthCm: 120,
+    heightCm: 110,
+    sillHeightCm: 90,
+    archTop: false,
+  },
+  {
+    type: 'floor-window',
+    label: '落地窗',
+    widthCm: 200,
+    heightCm: 240,
+    sillHeightCm: 10,
+    archTop: false,
+  },
+  {
+    type: 'wall-opening',
+    label: '純牆體開孔',
+    widthCm: 100,
+    heightCm: 220,
+    sillHeightCm: 0,
+    archTop: false,
+  },
+  {
+    type: 'wall-opening',
+    label: '拱門洞',
+    widthCm: 110,
+    heightCm: 230,
+    sillHeightCm: 0,
+    archTop: true,
+  },
+];
+
+/** 樓層定義 */
+export interface FloorLevel {
+  id: string;
+  name: string; // 例如 '1F 一樓', '2F 二樓', 'B1 地下室'
+  levelIndex: number; // 0 為 1F, 1 為 2F, -1 為 B1
+  floorHeightCm: number; // 淨高（預設 280 cm）
+  slabThicknessCm: number; // 樓板厚度（預設 15 cm）
+  visible: boolean; // 3D 視圖顯示開關
+  slabCutouts: Point2D[][]; // 手動繪製的樓板開孔 / 挑高天井
+}
+
+export const DEFAULT_FLOORS: FloorLevel[] = [
+  {
+    id: 'floor-1',
+    name: '1F 一樓',
+    levelIndex: 0,
+    floorHeightCm: 280,
+    slabThicknessCm: 15,
+    visible: true,
+    slabCutouts: [],
+  },
+  {
+    id: 'floor-2',
+    name: '2F 二樓',
+    levelIndex: 1,
+    floorHeightCm: 280,
+    slabThicknessCm: 15,
+    visible: true,
+    slabCutouts: [],
+  },
+];
+
+/** 垂直動線元件類型 */
+export type CirculationType =
+  | 'straight-stair'
+  | 'l-stair'
+  | 'u-stair'
+  | 'spiral-stair'
+  | 'elevator';
+
+/** 扶手樣式 */
+export type HandrailStyle = 'none' | 'single' | 'double' | 'glass';
+
+/** 垂直動線材質預設 */
+export type CirculationMaterialId =
+  | 'wood'
+  | 'concrete'
+  | 'metal'
+  | 'glass-modern';
+
+export interface CirculationMaterialSpec {
+  id: CirculationMaterialId;
+  label: string;
+  stepColor: string;
+  frameColor: string;
+  roughness: number;
+  metalness: number;
+}
+
+export const CIRCULATION_MATERIALS: CirculationMaterialSpec[] = [
+  {
+    id: 'wood',
+    label: '原木踏階',
+    stepColor: '#b47b48',
+    frameColor: '#334155',
+    roughness: 0.65,
+    metalness: 0.08,
+  },
+  {
+    id: 'concrete',
+    label: '清水模',
+    stepColor: '#94a3b8',
+    frameColor: '#475569',
+    roughness: 0.9,
+    metalness: 0.05,
+  },
+  {
+    id: 'metal',
+    label: '金屬工業風',
+    stepColor: '#334155',
+    frameColor: '#1e293b',
+    roughness: 0.35,
+    metalness: 0.8,
+  },
+  {
+    id: 'glass-modern',
+    label: '玻璃現代風',
+    stepColor: '#cbd5e1',
+    frameColor: '#64748b',
+    roughness: 0.2,
+    metalness: 0.6,
+  },
+];
+
+/** 樓梯與電梯實體資料 */
+export interface VerticalItem {
+  id: string;
+  name: string;
+  type: CirculationType;
+  floorId: string; // 起始樓層 ID
+  /** 電梯專用：貫穿起始與結束樓層索引 */
+  startFloorIndex: number;
+  endFloorIndex: number;
+  position: Point2D;
+  rotationDeg: number; // 0, 90, 180, 270 或吸附牆面角度
+  mirror: boolean; // 左右轉向鏡像
+  widthCm: number; // 梯寬或電梯井寬（預設 100 / 160 cm）
+  treadDepthCm: number; // 踏深（預設 26 cm）
+  handrailStyle: HandrailStyle;
+  materialId: CirculationMaterialId;
+  elevatorShaftType: 'solid' | 'glass';
+  /** 是否自動在上層樓板建立樓梯井/電梯井開孔 */
+  autoCutSlab: boolean;
+}
+
+export interface CirculationPreset {
+  type: CirculationType;
+  label: string;
+  desc: string;
+  defaultWidthCm: number;
+  defaultTreadDepthCm: number;
+}
+
+export const CIRCULATION_PRESETS: CirculationPreset[] = [
+  {
+    type: 'straight-stair',
+    label: '直跑梯',
+    desc: '單向直線踏階',
+    defaultWidthCm: 100,
+    defaultTreadDepthCm: 26,
+  },
+  {
+    type: 'l-stair',
+    label: 'L 型轉角梯',
+    desc: '含 90° 轉角平台',
+    defaultWidthCm: 100,
+    defaultTreadDepthCm: 26,
+  },
+  {
+    type: 'u-stair',
+    label: 'U 型折返梯',
+    desc: '雙跑 180° 平台',
+    defaultWidthCm: 100,
+    defaultTreadDepthCm: 26,
+  },
+  {
+    type: 'spiral-stair',
+    label: '螺旋旋轉梯',
+    desc: '中柱扇形踏階',
+    defaultWidthCm: 95,
+    defaultTreadDepthCm: 26,
+  },
+  {
+    type: 'elevator',
+    label: '電梯井道',
+    desc: '含井道/雙開門/車廂',
+    defaultWidthCm: 160,
+    defaultTreadDepthCm: 26,
+  },
+];

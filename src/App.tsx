@@ -327,19 +327,175 @@ export function App() {
     [selectedOpeningId]
   );
 
-  /** 新增樓層 */
+  /** 向上新增空白樓層 */
   const handleAddFloor = useCallback(() => {
-    const nextNum = floors.length + 1;
+    const maxLevel = floors.reduce(
+      (max, f) => Math.max(max, f.levelIndex),
+      0
+    );
+    const nextLevel = maxLevel + 1;
     const newFloor: FloorLevel = {
-      id: `floor-${nextNum}`,
-      name: `${nextNum}F`,
+      id: `floor-${Date.now()}`,
+      name: `${nextLevel + 1}F`,
+      levelIndex: nextLevel,
       floorHeightCm: 280,
       slabThicknessCm: 15,
+      visible: true,
+      slabCutouts: [],
     };
-    setFloors((prev) => [...prev, newFloor]);
+    setFloors((prev) =>
+      [...prev, newFloor].sort((a, b) => a.levelIndex - b.levelIndex)
+    );
     setActiveFloorId(newFloor.id);
     setStatusMessage(`已新增「${newFloor.name}」並切換至此樓層`);
-  }, [floors.length]);
+  }, [floors]);
+
+  /** 複製目前樓層外牆與門窗向上增建 */
+  const handleDuplicateFloorUp = useCallback(() => {
+    const sourceFloor =
+      floors.find((f) => f.id === activeFloorId) ?? floors[0];
+    if (!sourceFloor) return;
+
+    const maxLevel = floors.reduce(
+      (max, f) => Math.max(max, f.levelIndex),
+      0
+    );
+    const nextLevel = maxLevel + 1;
+    const now = Date.now();
+    const newFloorId = `floor-${now}`;
+    const newFloor: FloorLevel = {
+      id: newFloorId,
+      name: `${nextLevel + 1}F`,
+      levelIndex: nextLevel,
+      floorHeightCm: sourceFloor.floorHeightCm,
+      slabThicknessCm: sourceFloor.slabThicknessCm,
+      visible: true,
+      slabCutouts: [],
+    };
+
+    const idMap = new Map<string, string>();
+    const sourceShapes = shapes.filter(
+      (s) => (s.floorId ?? floors[0]?.id) === sourceFloor.id
+    );
+    const clonedShapes: Shape2DItem[] = sourceShapes.map((s, idx) => {
+      const newId = `${s.type}-copy-${now}-${idx}`;
+      idMap.set(s.id, newId);
+      return {
+        ...s,
+        id: newId,
+        floorId: newFloorId,
+        points: s.points.map((pt) => ({ ...pt })),
+      };
+    });
+
+    const clonedOpenings: OpeningItem[] = openings
+      .filter((o) => idMap.has(o.wallId))
+      .map((o, idx) => ({
+        ...o,
+        id: `opening-copy-${now}-${idx}`,
+        wallId: idMap.get(o.wallId)!,
+      }));
+
+    setFloors((prev) =>
+      [...prev, newFloor].sort((a, b) => a.levelIndex - b.levelIndex)
+    );
+    if (clonedShapes.length > 0) {
+      commitShapes([...shapes, ...clonedShapes]);
+    }
+    if (clonedOpenings.length > 0) {
+      setOpenings((prev) => [...prev, ...clonedOpenings]);
+    }
+    setActiveFloorId(newFloorId);
+    setStatusMessage(
+      `已複製「${sourceFloor.name}」並向上增建「${newFloor.name}」`
+    );
+  }, [floors, activeFloorId, shapes, openings, commitShapes]);
+
+  /** 向下新增地下室 (B1 / B2...) */
+  const handleAddBasement = useCallback(() => {
+    const minLevel = floors.reduce(
+      (min, f) => Math.min(min, f.levelIndex),
+      0
+    );
+    const nextLevel = minLevel - 1;
+    const newBasement: FloorLevel = {
+      id: `floor-b${Math.abs(nextLevel)}-${Date.now()}`,
+      name: `B${Math.abs(nextLevel)}`,
+      levelIndex: nextLevel,
+      floorHeightCm: 280,
+      slabThicknessCm: 15,
+      visible: true,
+      slabCutouts: [],
+    };
+    setFloors((prev) =>
+      [...prev, newBasement].sort((a, b) => a.levelIndex - b.levelIndex)
+    );
+    setActiveFloorId(newBasement.id);
+    setStatusMessage(`已新增地下室「${newBasement.name}」並切換至此樓層`);
+  }, [floors]);
+
+  /** 切換指定樓層 3D 顯示或隱藏 */
+  const handleToggleFloorVisible = useCallback((id: string) => {
+    setFloors((prev) =>
+      prev.map((f) => (f.id === id ? { ...f, visible: !f.visible } : f))
+    );
+  }, []);
+
+  /** 刪除指定樓層與該樓層圖形/門窗/垂直動線 */
+  const handleDeleteFloor = useCallback(
+    (id: string) => {
+      const target = floors.find((f) => f.id === id);
+      if (!target || target.levelIndex === 0 || floors.length <= 1) return;
+
+      const remainingFloors = floors.filter((f) => f.id !== id);
+      const removedShapeIds = new Set(
+        shapes.filter((s) => s.floorId === id).map((s) => s.id)
+      );
+
+      setFloors(remainingFloors);
+      if (removedShapeIds.size > 0) {
+        commitShapes(shapes.filter((s) => s.floorId !== id));
+        setOpenings((prev) =>
+          prev.filter((o) => !removedShapeIds.has(o.wallId))
+        );
+      }
+      setCirculations((prev) => prev.filter((c) => c.floorId !== id));
+
+      if (activeFloorId === id) {
+        const fallback =
+          remainingFloors.find((f) => f.levelIndex === 0) ??
+          remainingFloors[0];
+        if (fallback) setActiveFloorId(fallback.id);
+      }
+      setStatusMessage(`已刪除樓層「${target.name}」`);
+    },
+    [floors, shapes, activeFloorId, commitShapes]
+  );
+
+  /** 更新樓層淨高或樓板厚度 */
+  const handleUpdateFloor = useCallback(
+    (id: string, patch: Partial<FloorLevel>) => {
+      setFloors((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, ...patch } : f))
+      );
+    },
+    []
+  );
+
+  /** 於指定樓層新增樓板開孔 / 挑高天井區域 */
+  const handleAddSlabCutout = useCallback(
+    (floorId: string, polygon: Point2D[]) => {
+      setFloors((prev) =>
+        prev.map((f) =>
+          f.id === floorId
+            ? { ...f, slabCutouts: [...f.slabCutouts, polygon] }
+            : f
+        )
+      );
+      setStatusMessage('已於目前樓層樓板建立開孔');
+    },
+    []
+  );
 
   /** 為指定樓層建立樓板（依據現有圖形包圍盒或預設 6m × 6m） */
   const buildSlabForFloor = useCallback(
@@ -348,7 +504,6 @@ export function App() {
         floors.find((f) => f.id === targetFloorId) ?? floors[0];
       const slabThicknessM = (targetFloor?.slabThicknessCm ?? 15) / 100;
 
-      // 依所有牆體計算合理樓板範圍（預設 -3m ~ +3m）
       let minX = -3;
       let maxX = 3;
       let minY = -3;
@@ -537,19 +692,21 @@ export function App() {
     if (
       shapes.length === 0 &&
       openings.length === 0 &&
-      circulations.length === 0
+      circulations.length === 0 &&
+      floors.every((f) => f.slabCutouts.length === 0)
     )
       return;
     commitShapes([]);
     setOpenings([]);
     setCirculations([]);
+    setFloors((prev) => prev.map((f) => ({ ...f, slabCutouts: [] })));
     setSelectedId(null);
     setSelectedOpeningId(null);
     setSelectedCirculationId(null);
     setPendingOpeningPreset(null);
     setPendingCirculationPreset(null);
     setStatusMessage('已清空畫布與 3D 模型');
-  }, [shapes.length, openings.length, circulations.length, commitShapes]);
+  }, [shapes.length, openings.length, circulations.length, floors, commitShapes]);
 
   const handleConvertToWall = useCallback(() => {
     if (!selectedShape || selectedShape.isWall) return;
@@ -905,9 +1062,7 @@ export function App() {
           style={{
             width: viewMode === '2d' ? '100%' : `${splitPercent}%`,
           }}
-          className={
-            viewMode === '3d' ? 'hidden' : 'min-w-0 shrink-0'
-          }
+          className={viewMode === '3d' ? 'hidden' : 'min-w-0 shrink-0'}
         >
           <Canvas2DEditor
             appMode={appMode}
@@ -937,6 +1092,7 @@ export function App() {
             onPlaceCirculation={handlePlaceCirculation}
             onMoveOpening={handleMoveOpening}
             onMoveCirculation={handleMoveCirculation}
+            onAddSlabCutout={handleAddSlabCutout}
             onChangeTool={(tool) => {
               setPendingOpeningPreset(null);
               setPendingCirculationPreset(null);
@@ -979,9 +1135,7 @@ export function App() {
 
         {/* 右側：Three.js 3D 預覽視窗 + 應用選單 */}
         <section
-          className={
-            viewMode === '2d' ? 'hidden' : 'relative min-w-0 flex-1'
-          }
+          className={viewMode === '2d' ? 'hidden' : 'relative min-w-0 flex-1'}
         >
           <SceneCanvas
             floors={floors}
@@ -1095,6 +1249,11 @@ export function App() {
               showAllFloors={showAllFloors}
               onSelectFloor={setActiveFloorId}
               onAddFloor={handleAddFloor}
+              onDuplicateFloorUp={handleDuplicateFloorUp}
+              onAddBasement={handleAddBasement}
+              onToggleFloorVisible={handleToggleFloorVisible}
+              onDeleteFloor={handleDeleteFloor}
+              onUpdateFloor={handleUpdateFloor}
               onToggleShowAllFloors={() => setShowAllFloors((v) => !v)}
               onGenerateSlabForActiveFloor={handleGenerateSlabForActiveFloor}
               wallSettings={wallSettings}

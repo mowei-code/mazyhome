@@ -38,6 +38,10 @@ function prepareExportGroup(exportRoot: THREE.Group): THREE.Group {
     // 過濾掉任何非模型輔助節點（燈光、相機、GridHelper、AxesHelper 等）
     const toRemove: THREE.Object3D[] = [];
     cloned.traverse((node) => {
+      // 確保因俯視自動隱藏的天花板在匯出時恢復完整實體
+      if (node.name.includes('天花板')) {
+        node.visible = true;
+      }
       if (
         node instanceof THREE.Light ||
         node instanceof THREE.Camera ||

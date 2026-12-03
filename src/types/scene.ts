@@ -31,10 +31,11 @@ export type DrawTool =
   | 'pentagon'
   | 'hexagon'
   | 'star'
-  | 'slab-cutout';
+  | 'slab-cutout'
+  | 'floor-zone';
 
 /** 標準化圖形/牆體類型 */
-export type ShapeType = Exclude<DrawTool, 'select' | 'slab-cutout'>;
+export type ShapeType = Exclude<DrawTool, 'select' | 'slab-cutout' | 'floor-zone'>;
 
 /**
  * 2D 轉 3D 核心標準化資料結構
@@ -60,6 +61,14 @@ export interface Shape2DItem {
   wallThickness?: number;
   /** 是否為樓板（Slab） */
   isSlab?: boolean;
+  /** 是否為手動繪製分區地板（Floor Zone） */
+  isFloorZone?: boolean;
+  /** 程式化 PBR 材質預設 ID */
+  materialId?: string;
+  /** 紋理重複縮放比例 */
+  uvScale?: number;
+  /** 擠出倒角大小（公尺，預設 0） */
+  bevelSize?: number;
 }
 
 /** 建築格局牆體全域參數設定 */
@@ -251,6 +260,77 @@ export const OPENING_PRESETS: OpeningPreset[] = [
   },
 ];
 
+/** 地板層設定 */
+export interface FlooringConfig {
+  enabled: boolean;
+  thicknessCm: number; // 預設 5 cm
+  materialId: string;
+  tintColor: string;
+  roughness: number;
+  uvScale: number;
+}
+
+/** 天花板層設定 */
+export interface CeilingConfig {
+  enabled: boolean;
+  thicknessCm: number; // 預設 10 cm
+  heightOffsetCm: number; // 挑高(+)或降板(-)偏移，預設 0 cm
+  materialId: string;
+  tintColor: string;
+  roughness: number;
+  uvScale: number;
+  /** 俯視檢視時是否維持顯示（false = 俯視或室內檢視時自動隱藏） */
+  visibleInTopView: boolean;
+}
+
+/** 屋頂類型 */
+export type RoofType = 'flat' | 'gable' | 'hip' | 'shed';
+
+/** 屋頂結構設定 */
+export interface RoofConfig {
+  enabled: boolean;
+  type: RoofType;
+  pitchAngle: number; // 坡度 0 ~ 45 度
+  overhangCm: number; // 屋簷出挑深度，預設 40 cm
+  thicknessCm: number; // 屋頂厚度，預設 15 cm
+  materialId: string;
+  tintColor: string;
+  roughness: number;
+  uvScale: number;
+}
+
+export const DEFAULT_FLOORING_CONFIG: FlooringConfig = {
+  enabled: true,
+  thicknessCm: 5,
+  materialId: 'oak-wood',
+  tintColor: '#ffffff',
+  roughness: 0.65,
+  uvScale: 1.0,
+};
+
+export const DEFAULT_CEILING_CONFIG: CeilingConfig = {
+  enabled: true,
+  thicknessCm: 10,
+  heightOffsetCm: 0,
+  materialId: 'white-latex',
+  tintColor: '#ffffff',
+  roughness: 0.88,
+  uvScale: 1.0,
+  visibleInTopView: false,
+};
+
+export const DEFAULT_ROOF_CONFIG: RoofConfig = {
+  enabled: false,
+  type: 'gable',
+  pitchAngle: 25,
+  overhangCm: 40,
+  thicknessCm: 15,
+  materialId: 'asphalt-shingle',
+  tintColor: '#ffffff',
+  roughness: 0.85,
+  uvScale: 1.0,
+};
+
 /** 樓層定義 */
 export interface FloorLevel {
   id: string;
@@ -260,7 +340,78 @@ export interface FloorLevel {
   slabThicknessCm: number; // 樓板厚度（預設 15 cm）
   visible: boolean; // 3D 視圖顯示開關
   slabCutouts: Point2D[][]; // 手動繪製的樓板開孔 / 挑高天井
+  flooring: FlooringConfig;
+  ceiling: CeilingConfig;
+  roof: RoofConfig;
 }
+
+/** 不同規格地板預設清單 */
+export interface FloorSpecPreset {
+  id: string;
+  label: string;
+  desc: string;
+  materialId: string;
+  thicknessCm: number;
+  roughness: number;
+  uvScale: number;
+}
+
+export const FLOOR_SPEC_PRESETS: FloorSpecPreset[] = [
+  {
+    id: 'spec-oak-thin',
+    label: '超耐磨實木地板',
+    desc: '厚 2 cm · 原木拼縫',
+    materialId: 'oak-wood',
+    thicknessCm: 2,
+    roughness: 0.62,
+    uvScale: 1.4,
+  },
+  {
+    id: 'spec-oak-raised',
+    label: '架高和室木地板',
+    desc: '厚 12 cm · 架高收納',
+    materialId: 'oak-wood',
+    thicknessCm: 12,
+    roughness: 0.65,
+    uvScale: 1.2,
+  },
+  {
+    id: 'spec-marble',
+    label: '拋光大理石磚',
+    desc: '厚 3 cm · 80×80 大磚',
+    materialId: 'marble-tile',
+    thicknessCm: 3,
+    roughness: 0.22,
+    uvScale: 1.0,
+  },
+  {
+    id: 'spec-concrete',
+    label: '清水模無縫地坪',
+    desc: '厚 5 cm · 霧面微粒',
+    materialId: 'matte-concrete',
+    thicknessCm: 5,
+    roughness: 0.88,
+    uvScale: 1.0,
+  },
+  {
+    id: 'spec-hex',
+    label: '復古六角花磚',
+    desc: '厚 2 cm · 衛浴/玄關',
+    materialId: 'hex-mosaic',
+    thicknessCm: 2,
+    roughness: 0.45,
+    uvScale: 1.8,
+  },
+  {
+    id: 'spec-deck',
+    label: '戶外防腐木甲板',
+    desc: '厚 6 cm · 陽台/露台',
+    materialId: 'deck-wood',
+    thicknessCm: 6,
+    roughness: 0.78,
+    uvScale: 1.2,
+  },
+];
 
 export const DEFAULT_FLOORS: FloorLevel[] = [
   {
@@ -271,15 +422,9 @@ export const DEFAULT_FLOORS: FloorLevel[] = [
     slabThicknessCm: 15,
     visible: true,
     slabCutouts: [],
-  },
-  {
-    id: 'floor-2',
-    name: '2F 二樓',
-    levelIndex: 1,
-    floorHeightCm: 280,
-    slabThicknessCm: 15,
-    visible: true,
-    slabCutouts: [],
+    flooring: { ...DEFAULT_FLOORING_CONFIG },
+    ceiling: { ...DEFAULT_CEILING_CONFIG },
+    roof: { ...DEFAULT_ROOF_CONFIG },
   },
 ];
 

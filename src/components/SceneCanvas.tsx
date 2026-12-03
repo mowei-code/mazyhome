@@ -1,7 +1,8 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import { Canvas, useThree, type ThreeEvent } from '@react-three/fiber';
+import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { Environment, Grid, OrbitControls } from '@react-three/drei';
+import { Eye, Layers } from 'lucide-react';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type {
   FloorLevel,
@@ -16,18 +17,25 @@ import {
   computeOpenWallOutline,
 } from '../utils/wallGeometry';
 import {
+  computeAutoSlabContour,
   getCirculationWorldFootprint,
   getFloorClimbInfo,
   getFloorElevationM,
 } from '../utils/circulationGeometry';
+import {
+  findMaterialPreset,
+  getScaledTexturePair,
+} from '../utils/proceduralMaterials';
 import { getOpeningWorldPose } from '../utils/openingPlacement';
 import { CirculationMesh } from './CirculationMesh';
 import { OpeningMesh } from './OpeningMesh';
+import { RoofMesh } from './RoofMesh';
 
 interface SceneCanvasProps {
   floors: FloorLevel[];
   activeFloorId: string;
   showAllFloors: boolean;
+  onToggleShowAllFloors: () => void;
   shapes: Shape2DItem[];
   openings: OpeningItem[];
   circulations: VerticalItem[];
@@ -77,7 +85,10 @@ const CanvasResizeSync: React.FC<{
 };
 
 /** 將 2D 點陣列轉換為指定繞向（CCW 或 CW）的 Vector2 陣列 */
-function toOrientedVec2(points: Point2D[], wantClockwise: boolean): THREE.Vector2[] {
+function toOrientedVec2(
+  points: Point2D[],
+  wantClockwise: boolean
+): THREE.Vector2[] {
   const vecs = points.map((p) => new THREE.Vector2(p.x, -p.y));
   const isCW = THREE.ShapeUtils.isClockWise(vecs);
   if (isCW !== wantClockwise) {
@@ -114,8 +125,152 @@ function createArchCutoutGeometry(
   return geo;
 }
 
+/** 計算樓板、地板與天花板需要自動避讓的樓梯井/電梯井與手動挖洞開孔 */
+function computeFloorCutoutHoles(
+  floor: FloorLevel,
+  floors: FloorLevel[],
+  circulations: VerticalItem[],
+  forCeiling: boolean
+): Point2D[][] {
+  const holes: Point2D[][] = forCeiling ? [] : [...floor.slabCutouts];
+
+  // 若為天花板，也需避讓上層樓層的手動樓板開孔
+  if (forCeiling) {
+    const upperFloor = floors.find((f) => f.levelIndex === floor.levelIndex + 1);
+    if (upperFloor) {
+      holes.push(...upperFloor.slabCutouts);
+    }
+  }
+
+  for (const c of circulations) {
+    if (!c.autoCutSlab) continue;
+    if (c.type === 'elevator') {
+      const startLvl = floors[c.startFloorIndex]?.levelIndex ?? 0;
+      const endLvl = floors[c.endFloorIndex]?.levelIndex ?? 1;
+      const hit = forCeiling
+        ? floor.levelIndex >= startLvl && floor.levelIndex < endLvl
+        : floor.levelIndex > startLvl && floor.levelIndex <= endLvl;
+      if (hit) {
+        holes.push(getCirculationWorldFootprint(c, 2.95, 0.03));
+      }
+    } else {
+      const climb = getFloorClimbInfo(floors, c.floorId);
+      const hit = forCeiling
+        ? climb.levelIndex === floor.levelIndex
+        : climb.levelIndex === floor.levelIndex - 1;
+      if (hit) {
+        holes.push(getCirculationWorldFootprint(c, climb.totalRiseM, 0.06));
+      }
+    }
+  }
+  return holes;
+}
+
+interface FloorSurfaceMeshProps {
+  kind: 'flooring' | 'ceiling';
+  floor: FloorLevel;
+  floors: FloorLevel[];
+  elevY: number;
+  contour: Point2D[];
+  circulations: VerticalItem[];
+}
+
+/** 樓層獨立地板層與天花板層 Mesh（套用程式化 PBR 材質，並支援俯視自動隱藏天花板） */
+const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
+  kind,
+  floor,
+  floors,
+  elevY,
+  contour,
+  circulations,
+}) => {
+  const meshRef = useRef<THREE.Mesh>(null);
+  const isCeiling = kind === 'ceiling';
+  const cfg = isCeiling ? floor.ceiling : floor.flooring;
+
+  const holes = useMemo(
+    () => computeFloorCutoutHoles(floor, floors, circulations, isCeiling),
+    [floor, floors, circulations, isCeiling]
+  );
+
+  const thicknessM = Math.max(0.01, cfg.thicknessCm / 100);
+
+  const geometry = useMemo(() => {
+    const shape = new THREE.Shape();
+    shape.setFromPoints(toOrientedVec2(contour, false));
+    shape.closePath();
+
+    for (const hPts of holes) {
+      if (hPts.length < 3) continue;
+      const holePath = new THREE.Path();
+      holePath.setFromPoints(toOrientedVec2(hPts, true));
+      holePath.closePath();
+      shape.holes.push(holePath);
+    }
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+      depth: thicknessM,
+      bevelEnabled: false,
+    });
+    geo.rotateX(-Math.PI / 2);
+    return geo;
+  }, [contour, holes, thicknessM]);
+
+  useEffect(() => {
+    return () => {
+      geometry.dispose();
+    };
+  }, [geometry]);
+
+  const preset = findMaterialPreset(cfg.materialId);
+  const texPair = useMemo(
+    () => getScaledTexturePair(cfg.materialId, cfg.uvScale),
+    [cfg.materialId, cfg.uvScale]
+  );
+
+  // 智慧視角穿透：相機位於該樓層上方俯視時自動隱藏天花板（匯出時仍保留完整實體）
+  useFrame(({ camera }) => {
+    if (!isCeiling || !meshRef.current) return;
+    if (floor.ceiling.visibleInTopView) {
+      meshRef.current.visible = true;
+      return;
+    }
+    const ceilingTopWorldY =
+      elevY +
+      (floor.floorHeightCm - floor.ceiling.heightOffsetCm) / 100;
+    meshRef.current.visible = camera.position.y < ceilingTopWorldY - 0.15;
+  });
+
+  if (!cfg.enabled || contour.length < 3) return null;
+
+  const localY = isCeiling
+    ? (floor.floorHeightCm - floor.ceiling.heightOffsetCm) / 100 - thicknessM
+    : 0.001;
+
+  return (
+    <mesh
+      ref={meshRef}
+      name={`${floor.name}-${isCeiling ? '天花板' : '地板'}`}
+      geometry={geometry}
+      position={[0, localY, 0]}
+      castShadow={!isCeiling}
+      receiveShadow
+    >
+      <meshStandardMaterial
+        color={cfg.tintColor}
+        map={texPair.map}
+        bumpMap={texPair.bumpMap}
+        bumpScale={preset.bumpScale}
+        roughness={cfg.roughness}
+        metalness={preset.metalness}
+      />
+    </mesh>
+  );
+};
+
 interface ExtrudedShapeMeshProps {
   item: Shape2DItem;
+  floor: FloorLevel;
   floors: FloorLevel[];
   circulations: VerticalItem[];
   wallOpenings: OpeningItem[];
@@ -124,51 +279,23 @@ interface ExtrudedShapeMeshProps {
 }
 
 /**
- * 單一 2D 圖形、樓板或建築牆體對應的 3D 擠出網格
+ * 單一 2D 圖形、樓板或建築牆體對應的 3D 擠出網格（位於所屬樓層群組的局部原點上）
  * - 牆體上有門窗時，使用 three-bvh-csg 執行真正的幾何體減法挖洞
- * - 樓板（isSlab）會自動偵測穿過該樓層的樓梯/電梯輪廓並加入 holes 挖空
+ * - 樓板（isSlab）會自動合併該樓層的手動挖洞（slabCutouts）與樓梯/電梯井自動開孔
  */
 const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
   item,
+  floor,
   floors,
   circulations,
   wallOpenings,
   isSelected,
   onSelect,
 }) => {
-  const floorId = item.floorId ?? floors[0]?.id ?? 'floor-1';
-  const floorIndex = Math.max(
-    0,
-    floors.findIndex((f) => f.id === floorId)
-  );
-  const baseElevationM = useMemo(
-    () => getFloorElevationM(floors, floorId),
-    [floors, floorId]
-  );
-
-  // 若為樓板，計算需要自動挖空的樓梯井/電梯井投影輪廓
   const slabCutHoles = useMemo(() => {
-    if (!item.isSlab || floorIndex <= 0) return [];
-    const holes: Point2D[][] = [];
-
-    for (const c of circulations) {
-      if (!c.autoCutSlab) continue;
-      if (c.type === 'elevator') {
-        if (floorIndex > c.startFloorIndex && floorIndex <= c.endFloorIndex) {
-          holes.push(getCirculationWorldFootprint(c, 2.95, 0.03));
-        }
-      } else {
-        const climb = getFloorClimbInfo(floors, c.floorId);
-        // 若樓梯位於下一層 (floorIndex - 1)，則在上層樓板自動挖出樓梯井
-        if (climb.floorIndex === floorIndex - 1) {
-          holes.push(
-            getCirculationWorldFootprint(c, climb.totalRiseM, 0.06)
-          );
-        }
-      }
-    }
-    return holes;
-  }, [item.isSlab, floorIndex, circulations, floors]);
+    if (!item.isSlab && !item.isFloorZone) return [];
+    return computeFloorCutoutHoles(floor, floors, circulations, false);
+  }, [item.isSlab, item.isFloorZone, floor, circulations, floors]);
 
   const geometry = useMemo(() => {
     const thickness = item.wallThickness ?? 0.15;
@@ -178,33 +305,28 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       if (item.isOpenPath) {
         const outline = computeOpenWallOutline(item.points, thickness);
         if (outline.length >= 3) {
-          const vecs = toOrientedVec2(outline, false);
-          shape.setFromPoints(vecs);
+          shape.setFromPoints(toOrientedVec2(outline, false));
           shape.closePath();
         }
       } else {
         const { outer, inner } = computeClosedWallRings(item.points, thickness);
         if (outer.length >= 3) {
-          const outerVecs = toOrientedVec2(outer, false);
-          shape.setFromPoints(outerVecs);
+          shape.setFromPoints(toOrientedVec2(outer, false));
           shape.closePath();
 
           if (inner.length >= 3) {
             const hole = new THREE.Path();
-            const innerVecs = toOrientedVec2(inner, true);
-            hole.setFromPoints(innerVecs);
+            hole.setFromPoints(toOrientedVec2(inner, true));
             hole.closePath();
             shape.holes.push(hole);
           }
         }
       }
     } else if (item.points.length >= 3) {
-      const vecs = toOrientedVec2(item.points, false);
-      shape.setFromPoints(vecs);
+      shape.setFromPoints(toOrientedVec2(item.points, false));
       shape.closePath();
 
-      // 若為樓板，將自動開孔輪廓加入 holes
-      if (item.isSlab && slabCutHoles.length > 0) {
+      if ((item.isSlab || item.isFloorZone) && slabCutHoles.length > 0) {
         for (const holePts of slabCutHoles) {
           if (holePts.length < 3) continue;
           const holePath = new THREE.Path();
@@ -215,14 +337,19 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       }
     }
 
+    const bevel =
+      !item.isWall && !item.isSlab && !item.isFloorZone
+        ? item.bevelSize ?? 0
+        : 0;
     const baseGeo = new THREE.ExtrudeGeometry(shape, {
       depth: item.depth,
-      bevelEnabled: false,
+      bevelEnabled: bevel > 0.001,
+      bevelSize: bevel,
+      bevelThickness: bevel,
+      bevelSegments: 2,
     });
-    // 將 -90 度旋轉直接烘培至頂點，使模型站立於 Y >= 0 地面
     baseGeo.rotateX(-Math.PI / 2);
 
-    // 若為牆體且有門窗，執行 CSG 實體挖洞
     if (item.isWall && wallOpenings.length > 0) {
       try {
         const evaluator = new Evaluator();
@@ -279,14 +406,30 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
     onSelect(item.id);
   };
 
-  // 樓板頂面齊平該樓層基準高度（即從 baseElevationM - depth 往上擠出 depth）
-  const yOffset = item.isSlab ? baseElevationM - item.depth : baseElevationM;
+  const floorZoneTex = useMemo(() => {
+    if (!item.isFloorZone || !item.materialId) return null;
+    return getScaledTexturePair(item.materialId, item.uvScale ?? 1);
+  }, [item.isFloorZone, item.materialId, item.uvScale]);
+
+  const floorZonePreset = useMemo(() => {
+    if (!item.isFloorZone || !item.materialId) return null;
+    return findMaterialPreset(item.materialId);
+  }, [item.isFloorZone, item.materialId]);
+
+  // 樓板頂面齊平該樓層地板基準高度；分區地板略微抬高 0.004m 避免 Z-fighting
+  const localY = item.isSlab
+    ? -item.depth
+    : item.isFloorZone
+      ? floor.flooring.enabled
+        ? floor.flooring.thicknessCm / 100 + 0.004
+        : 0.004
+      : 0;
 
   return (
     <mesh
       name={item.name}
       geometry={geometry}
-      position={[0, yOffset, 0]}
+      position={[0, localY, 0]}
       castShadow
       receiveShadow
       onClick={handleClick}
@@ -303,6 +446,9 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       ) : (
         <meshStandardMaterial
           color={item.color}
+          map={floorZoneTex?.map ?? null}
+          bumpMap={floorZoneTex?.bumpMap ?? null}
+          bumpScale={floorZonePreset?.bumpScale ?? 0.01}
           roughness={item.roughness}
           metalness={item.metalness}
           emissive={isSelected ? '#312e81' : '#000000'}
@@ -316,13 +462,14 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
 /**
  * 右側 Three.js 3D 即時預覽視窗
  * 規範：
- * 1. 所有使用者建立的 3D 模型、CSG 挖洞牆體與門窗統一放在獨立的 <group name="export-root"> 中。
+ * 1. 所有樓層 <group>、牆體、門窗、樓板與樓梯電梯統一放在獨立的 <group name="export-root"> 中。
  * 2. 網格地板、座標軸與燈光皆置於 export-root 之外，匯出時嚴禁包含。
  */
 export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   floors,
   activeFloorId,
   showAllFloors,
+  onToggleShowAllFloors,
   shapes,
   openings,
   circulations,
@@ -339,33 +486,55 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
-  const visibleShapes = useMemo(() => {
-    if (showAllFloors) return shapes;
-    return shapes.filter((s) => (s.floorId ?? floors[0]?.id) === activeFloorId);
-  }, [shapes, showAllFloors, floors, activeFloorId]);
-
-  const visibleCirculations = useMemo(() => {
-    if (showAllFloors) return circulations;
-    return circulations.filter((c) => c.floorId === activeFloorId || c.type === 'elevator');
-  }, [circulations, showAllFloors, activeFloorId]);
-
-  // 依據水平角與仰角計算方向光位置
   const lightPosition = useMemo<[number, number, number]>(() => {
     const dist = 16;
     const az = (lightConfig.azimuthDeg * Math.PI) / 180;
     const el = (lightConfig.elevationDeg * Math.PI) / 180;
-    const x = dist * Math.cos(el) * Math.cos(az);
-    const y = dist * Math.sin(el);
-    const z = dist * Math.cos(el) * Math.sin(az);
-    return [x, y, z];
+    return [
+      dist * Math.cos(el) * Math.cos(az),
+      dist * Math.sin(el),
+      dist * Math.cos(el) * Math.sin(az),
+    ];
   }, [lightConfig.azimuthDeg, lightConfig.elevationDeg]);
 
+  // 依據各樓層計算自動樓板（2F 以上若尚未手動建置樓板則依外牆輪廓自動生成）
+  const autoSlabsByFloorId = useMemo(() => {
+    const map = new Map<string, Shape2DItem>();
+    for (const floor of floors) {
+      if (floor.levelIndex <= 0) continue;
+      const hasManualSlab = shapes.some(
+        (s) => s.isSlab && (s.floorId ?? floors[0]?.id) === floor.id
+      );
+      if (hasManualSlab) continue;
+
+      const contour = computeAutoSlabContour(shapes, floors, floor);
+      if (!contour) continue;
+
+      map.set(floor.id, {
+        id: `auto-slab-${floor.id}`,
+        name: `${floor.name} 自動樓板`,
+        type: 'rectangle',
+        points: contour,
+        depth: floor.slabThicknessCm / 100,
+        color: '#64748b',
+        materialKind: 'standard',
+        roughness: 0.85,
+        metalness: 0.05,
+        floorId: floor.id,
+        isWall: false,
+        isOpenPath: false,
+        isSlab: true,
+      });
+    }
+    return map;
+  }, [floors, shapes]);
+
   return (
-    <div ref={containerRef} className="relative h-full w-full bg-slate-950">
+    <div ref={containerRef} className="relative h-full w-full touch-none bg-slate-950">
       <Canvas
         shadows
         dpr={[1, 2]}
-        camera={{ position: [6.5, 6.2, 6.5], fov: 45, near: 0.1, far: 100 }}
+        camera={{ position: [7, 7, 7], fov: 45, near: 0.1, far: 120 }}
         onPointerMissed={() => {
           onSelectShape(null);
           onSelectOpening(null);
@@ -403,67 +572,131 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         )}
         {showAxes && <axesHelper args={[3]} />}
 
-        {/* 獨立的匯出根節點：僅包含使用者建立的 3D 模型、挖洞牆體、門窗、樓板與樓梯電梯 */}
+        {/* 獨立的匯出根節點：依樓層垂直疊加 */}
         <group name="export-root" ref={exportRootRef}>
-          {visibleShapes.map((item) => {
-            const validCount = item.isWall && item.isOpenPath ? 2 : 3;
-            if (item.points.length < validCount) return null;
-            const wallOpenings = item.isWall
-              ? openings.filter((o) => o.wallId === item.id)
-              : [];
-            return (
-              <ExtrudedShapeMesh
-                key={item.id}
-                item={item}
-                floors={floors}
-                circulations={circulations}
-                wallOpenings={wallOpenings}
-                isSelected={item.id === selectedId}
-                onSelect={(id) => {
-                  onSelectOpening(null);
-                  onSelectCirculation(null);
-                  onSelectShape(id);
-                }}
-              />
-            );
-          })}
+          {floors.map((floor) => {
+            const elevY = getFloorElevationM(floors, floor.id);
+            const isFloorVisible =
+              floor.visible && (showAllFloors || floor.id === activeFloorId);
 
-          {openings.map((opening) => {
-            const wall = visibleShapes.find((s) => s.id === opening.wallId);
-            if (!wall || !wall.isWall) return null;
-            const wallElev = getFloorElevationM(
-              floors,
-              wall.floorId ?? floors[0]?.id ?? 'floor-1'
+            const floorShapes = shapes.filter(
+              (s) => (s.floorId ?? floors[0]?.id) === floor.id
             );
+            const autoSlab = autoSlabsByFloorId.get(floor.id);
+            const allFloorShapes = autoSlab
+              ? [...floorShapes, autoSlab]
+              : floorShapes;
+
+            const floorOpenings = openings.filter((op) =>
+              floorShapes.some((s) => s.id === op.wallId)
+            );
+            const surfaceContour = computeAutoSlabContour(
+              shapes,
+              floors,
+              floor
+            );
+
             return (
-              <group key={opening.id} position={[0, wallElev, 0]}>
-                <OpeningMesh
-                  opening={opening}
-                  wall={wall}
-                  isSelected={opening.id === selectedOpeningId}
-                  onSelect={(id) => {
-                    onSelectShape(null);
-                    onSelectCirculation(null);
-                    onSelectOpening(id);
-                  }}
-                />
+              <group
+                key={floor.id}
+                name={floor.name}
+                position={[0, elevY, 0]}
+                visible={isFloorVisible}
+              >
+                {/* 樓層獨立地板層與天花板層（自動避讓樓梯井/電梯井開孔） */}
+                {surfaceContour && (
+                  <>
+                    <FloorSurfaceMesh
+                      kind="flooring"
+                      floor={floor}
+                      floors={floors}
+                      elevY={elevY}
+                      contour={surfaceContour}
+                      circulations={circulations}
+                    />
+                    <FloorSurfaceMesh
+                      kind="ceiling"
+                      floor={floor}
+                      floors={floors}
+                      elevY={elevY}
+                      contour={surfaceContour}
+                      circulations={circulations}
+                    />
+                  </>
+                )}
+
+                {/* 樓層屋頂結構 */}
+                <RoofMesh floor={floor} floorShapes={floorShapes} />
+
+                {allFloorShapes.map((item) => {
+                  const validCount = item.isWall && item.isOpenPath ? 2 : 3;
+                  if (item.points.length < validCount) return null;
+                  const wallOpenings = item.isWall
+                    ? floorOpenings.filter((o) => o.wallId === item.id)
+                    : [];
+                  return (
+                    <ExtrudedShapeMesh
+                      key={item.id}
+                      item={item}
+                      floor={floor}
+                      floors={floors}
+                      circulations={circulations}
+                      wallOpenings={wallOpenings}
+                      isSelected={item.id === selectedId}
+                      onSelect={(id) => {
+                        onSelectOpening(null);
+                        onSelectCirculation(null);
+                        onSelectShape(id);
+                      }}
+                    />
+                  );
+                })}
+
+                {floorOpenings.map((opening) => {
+                  const wall = floorShapes.find((s) => s.id === opening.wallId);
+                  if (!wall || !wall.isWall) return null;
+                  return (
+                    <OpeningMesh
+                      key={opening.id}
+                      opening={opening}
+                      wall={wall}
+                      isSelected={opening.id === selectedOpeningId}
+                      onSelect={(id) => {
+                        onSelectShape(null);
+                        onSelectCirculation(null);
+                        onSelectOpening(id);
+                      }}
+                    />
+                  );
+                })}
               </group>
             );
           })}
 
-          {visibleCirculations.map((item) => (
-            <CirculationMesh
-              key={item.id}
-              item={item}
-              floors={floors}
-              isSelected={item.id === selectedCirculationId}
-              onSelect={(id) => {
-                onSelectShape(null);
-                onSelectOpening(null);
-                onSelectCirculation(id);
-              }}
-            />
-          ))}
+          {/* 樓梯與電梯（內部已依樓層基準高度定位） */}
+          {circulations.map((item) => {
+            const floor = floors.find((f) => f.id === item.floorId);
+            const isVisible =
+              (floor?.visible ?? true) &&
+              (showAllFloors ||
+                item.floorId === activeFloorId ||
+                item.type === 'elevator');
+            if (!isVisible) return null;
+
+            return (
+              <CirculationMesh
+                key={item.id}
+                item={item}
+                floors={floors}
+                isSelected={item.id === selectedCirculationId}
+                onSelect={(id) => {
+                  onSelectShape(null);
+                  onSelectOpening(null);
+                  onSelectCirculation(id);
+                }}
+              />
+            );
+          })}
         </group>
 
         <OrbitControls
@@ -474,18 +707,42 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       </Canvas>
 
       {/* 空狀態提示 */}
-      {shapes.length === 0 && (
+      {shapes.length === 0 && circulations.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3 text-center text-xs text-slate-300 backdrop-blur">
             請在左側 2D 畫布繪製圖形或建築牆體，
             <br />
-            右側將即時透過 ExtrudeGeometry 生成 3D 立體模型。
+            右側將即時透過 ExtrudeGeometry 生成多樓層 3D 立體模型。
           </div>
         </div>
       )}
 
+      {/* 3D 視窗角落快速切換鈕：顯示全部樓層 vs 僅顯示目前編輯樓層（一鍵掀頂） */}
+      <button
+        type="button"
+        onClick={onToggleShowAllFloors}
+        className={`absolute bottom-11 left-3 z-10 flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium shadow-lg backdrop-blur-md transition ${
+          showAllFloors
+            ? 'border-slate-700/80 bg-slate-900/80 text-slate-200 hover:bg-slate-800'
+            : 'border-amber-500/60 bg-amber-600/90 text-white hover:bg-amber-500'
+        }`}
+        title="切換顯示全部樓層或僅檢視目前樓層（一鍵掀頂）"
+      >
+        {showAllFloors ? (
+          <>
+            <Layers className="h-3.5 w-3.5 text-indigo-400" />
+            <span>顯示全部樓層</span>
+          </>
+        ) : (
+          <>
+            <Eye className="h-3.5 w-3.5" />
+            <span>僅顯示目前樓層（已掀頂）</span>
+          </>
+        )}
+      </button>
+
       <div className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
-        左鍵拖曳旋轉視角 · 右鍵平移 · 滾輪縮放 · 點擊牆體或門窗選取
+        左鍵拖曳旋轉視角 · 右鍵平移 · 滾輪縮放 · 點擊牆體、門窗或樓梯選取
       </div>
     </div>
   );

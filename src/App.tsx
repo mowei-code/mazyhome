@@ -10,16 +10,18 @@ import {
   Grid3x3,
   PenTool,
   Shapes,
-  Sliders,
   Sun,
-  Wand2,
 } from 'lucide-react';
 import { ArchitecturePanel } from './components/ArchitecturePanel';
 import { Canvas2DEditor } from './components/Canvas2DEditor';
 import { FloatingPanel } from './components/FloatingPanel';
+import { PropertiesInspector } from './components/PropertiesInspector';
 import { SceneCanvas } from './components/SceneCanvas';
 import {
+  DEFAULT_CEILING_CONFIG,
+  DEFAULT_FLOORING_CONFIG,
   DEFAULT_FLOORS,
+  DEFAULT_ROOF_CONFIG,
   DEFAULT_WALL_SETTINGS,
   SHAPE_LABELS,
   SHAPE_PALETTE,
@@ -176,56 +178,79 @@ export function App() {
     (
       type: ShapeType,
       points: Point2D[],
-      options?: { isWall?: boolean; isOpenPath?: boolean }
+      options?: { isWall?: boolean; isOpenPath?: boolean; isFloorZone?: boolean }
     ) => {
       const isWall = Boolean(options?.isWall);
       const isOpenPath = Boolean(options?.isOpenPath);
+      const isFloorZone = Boolean(options?.isFloorZone);
+      const activeFloor =
+        floors.find((f) => f.id === activeFloorId) ?? floors[0];
       const count =
         shapes.filter((s) => s.type === type && Boolean(s.isWall) === isWall)
           .length + 1;
 
-      const newItem: Shape2DItem = isWall
+      const newItem: Shape2DItem = isFloorZone
         ? {
-            id: `wall-${Date.now()}`,
-            name: `${SHAPE_LABELS[type]}牆體 ${count}`,
+            id: `floor-zone-${Date.now()}`,
+            name: `分區地板 ${count} (${activeFloor.flooring.thicknessCm}cm)`,
             type,
             points,
-            depth: wallSettings.heightCm / 100,
-            color: wallSettings.color,
+            depth: activeFloor.flooring.thicknessCm / 100,
+            color: activeFloor.flooring.tintColor,
             materialKind: 'standard',
-            roughness: wallSettings.roughness,
-            metalness: wallSettings.metalness,
-            floorId: activeFloorId,
-            isWall: true,
-            isOpenPath,
-            wallThickness: wallSettings.thicknessCm / 100,
-          }
-        : {
-            id: `${type}-${Date.now()}`,
-            name: `${SHAPE_LABELS[type]} ${count}`,
-            type,
-            points,
-            depth: 1.2,
-            color: SHAPE_PALETTE[shapes.length % SHAPE_PALETTE.length],
-            materialKind: 'standard',
-            roughness: 0.45,
-            metalness: 0.1,
+            roughness: activeFloor.flooring.roughness,
+            metalness: 0.04,
             floorId: activeFloorId,
             isWall: false,
             isOpenPath: false,
-          };
+            isFloorZone: true,
+            materialId: activeFloor.flooring.materialId,
+            uvScale: activeFloor.flooring.uvScale,
+          }
+        : isWall
+          ? {
+              id: `wall-${Date.now()}`,
+              name: `${SHAPE_LABELS[type]}牆體 ${count}`,
+              type,
+              points,
+              depth: wallSettings.heightCm / 100,
+              color: wallSettings.color,
+              materialKind: 'standard',
+              roughness: wallSettings.roughness,
+              metalness: wallSettings.metalness,
+              floorId: activeFloorId,
+              isWall: true,
+              isOpenPath,
+              wallThickness: wallSettings.thicknessCm / 100,
+            }
+          : {
+              id: `${type}-${Date.now()}`,
+              name: `${SHAPE_LABELS[type]} ${count}`,
+              type,
+              points,
+              depth: 1.2,
+              color: SHAPE_PALETTE[shapes.length % SHAPE_PALETTE.length],
+              materialKind: 'standard',
+              roughness: 0.45,
+              metalness: 0.1,
+              floorId: activeFloorId,
+              isWall: false,
+              isOpenPath: false,
+            };
 
       commitShapes([...shapes, newItem]);
       setSelectedId(newItem.id);
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
       setStatusMessage(
-        isWall
-          ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
-          : `已建立「${newItem.name}」並即時擠出 3D 模型`
+        isFloorZone
+          ? `已建立「${newItem.name}」`
+          : isWall
+            ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
+            : `已建立「${newItem.name}」並即時擠出 3D 模型`
       );
     },
-    [shapes, wallSettings, activeFloorId, commitShapes]
+    [shapes, wallSettings, floors, activeFloorId, commitShapes]
   );
 
   const handleMoveShape = useCallback(
@@ -260,6 +285,58 @@ export function App() {
     },
     [shapes, historyIndex, replaceCurrentShapes]
   );
+
+  /** 支援 2D 控制點縮放/旋轉/頂點編輯的即時與提交更新 */
+  const handleUpdateShapePoints = useCallback(
+    (id: string, nextPoints: Point2D[], commit: boolean) => {
+      if (!commit) {
+        if (!moveStartSnapshotRef.current) {
+          moveStartSnapshotRef.current = shapes;
+        }
+        replaceCurrentShapes((curr) =>
+          curr.map((item) =>
+            item.id === id ? { ...item, points: nextPoints } : item
+          )
+        );
+      } else {
+        if (moveStartSnapshotRef.current) {
+          const snapshotBefore = moveStartSnapshotRef.current;
+          moveStartSnapshotRef.current = null;
+          const updated = shapes.map((item) =>
+            item.id === id ? { ...item, points: nextPoints } : item
+          );
+          setHistory((prev) => {
+            const sliced = prev.slice(0, historyIndex);
+            return [...sliced, snapshotBefore, updated];
+          });
+          setHistoryIndex((idx) => idx + 1);
+        } else {
+          commitShapes(
+            shapes.map((item) =>
+              item.id === id ? { ...item, points: nextPoints } : item
+            )
+          );
+        }
+      }
+    },
+    [shapes, historyIndex, replaceCurrentShapes, commitShapes]
+  );
+
+  /** 更新指定造型/牆體屬性 */
+  const handleUpdateShapeById = useCallback(
+    (id: string, patch: Partial<Shape2DItem>) => {
+      replaceCurrentShapes((curr) =>
+        curr.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      );
+    },
+    [replaceCurrentShapes]
+  );
+
+  /** 清除指定牆體上的所有門窗 */
+  const handleClearWallOpenings = useCallback((wallId: string) => {
+    setOpenings((prev) => prev.filter((o) => o.wallId !== wallId));
+    setStatusMessage('已清除該牆體上的所有門窗');
+  }, []);
 
   /** 放置門窗並觸發 3D CSG 挖洞 */
   const handlePlaceOpening = useCallback(
@@ -342,6 +419,9 @@ export function App() {
       slabThicknessCm: 15,
       visible: true,
       slabCutouts: [],
+      flooring: { ...DEFAULT_FLOORING_CONFIG },
+      ceiling: { ...DEFAULT_CEILING_CONFIG },
+      roof: { ...DEFAULT_ROOF_CONFIG },
     };
     setFloors((prev) =>
       [...prev, newFloor].sort((a, b) => a.levelIndex - b.levelIndex)
@@ -371,6 +451,9 @@ export function App() {
       slabThicknessCm: sourceFloor.slabThicknessCm,
       visible: true,
       slabCutouts: [],
+      flooring: { ...sourceFloor.flooring },
+      ceiling: { ...sourceFloor.ceiling },
+      roof: { ...sourceFloor.roof, enabled: false },
     };
 
     const idMap = new Map<string, string>();
@@ -426,6 +509,9 @@ export function App() {
       slabThicknessCm: 15,
       visible: true,
       slabCutouts: [],
+      flooring: { ...DEFAULT_FLOORING_CONFIG },
+      ceiling: { ...DEFAULT_CEILING_CONFIG },
+      roof: { ...DEFAULT_ROOF_CONFIG },
     };
     setFloors((prev) =>
       [...prev, newBasement].sort((a, b) => a.levelIndex - b.levelIndex)
@@ -767,13 +853,6 @@ export function App() {
     setStatusMessage(`已套用牆體材質：${preset.label}`);
   };
 
-  const updateSelectedShape = (patch: Partial<Shape2DItem>) => {
-    if (!selectedId) return;
-    replaceCurrentShapes((curr) =>
-      curr.map((item) => (item.id === selectedId ? { ...item, ...patch } : item))
-    );
-  };
-
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -838,21 +917,23 @@ export function App() {
   ]);
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (!isResizingRef.current || !workspaceRef.current) return;
       const rect = workspaceRef.current.getBoundingClientRect();
       const pct = ((e.clientX - rect.left) / rect.width) * 100;
       setSplitPercent(Math.min(75, Math.max(25, pct)));
     };
-    const handleMouseUp = () => {
+    const handlePointerUp = () => {
       isResizingRef.current = false;
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, []);
 
@@ -1083,9 +1164,18 @@ export function App() {
             snapEnabled={snapEnabled}
             canUndo={canUndo}
             canRedo={canRedo}
-            onSelectShape={setSelectedId}
-            onSelectOpening={setSelectedOpeningId}
-            onSelectCirculation={setSelectedCirculationId}
+            onSelectShape={(id) => {
+              setSelectedId(id);
+              if (id) setIsPanelOpen(true);
+            }}
+            onSelectOpening={(id) => {
+              setSelectedOpeningId(id);
+              if (id) setIsPanelOpen(true);
+            }}
+            onSelectCirculation={(id) => {
+              setSelectedCirculationId(id);
+              if (id) setIsPanelOpen(true);
+            }}
             onCancelPendingOpening={() => setPendingOpeningPreset(null)}
             onCancelPendingCirculation={() => setPendingCirculationPreset(null)}
             onPlaceOpening={handlePlaceOpening}
@@ -1101,25 +1191,50 @@ export function App() {
             onToggleSnap={() => setSnapEnabled((v) => !v)}
             onCreateShape={handleCreateShape}
             onMoveShape={handleMoveShape}
+            onUpdateShapePoints={handleUpdateShapePoints}
             onDuplicateSelected={handleDuplicateSelected}
             onDeleteSelected={handleDeleteSelected}
+            onConvertShapeToWall={(id) => {
+              const target = shapes.find((s) => s.id === id);
+              if (target && !target.isWall) {
+                setSelectedId(id);
+                const next = shapes.map((item) =>
+                  item.id === id
+                    ? {
+                        ...item,
+                        name: `${item.name} (牆體)`,
+                        isWall: true,
+                        isOpenPath: false,
+                        wallThickness: wallSettings.thicknessCm / 100,
+                        depth: wallSettings.heightCm / 100,
+                        color: wallSettings.color,
+                        materialKind: 'standard' as const,
+                        roughness: wallSettings.roughness,
+                        metalness: wallSettings.metalness,
+                      }
+                    : item
+                );
+                commitShapes(next);
+                setStatusMessage(`已將「${target.name}」轉換為中空環形 3D 牆體`);
+              }
+            }}
             onUndo={handleUndo}
             onRedo={handleRedo}
             onClearAll={handleClearAll}
           />
         </section>
 
-        {/* 中央可拖曳分隔條與一鍵重設 50/50 比例按鈕（僅雙分割模式顯示） */}
+        {/* 中央可拖曳分隔條與一鍵重設 50/50 比例按鈕（支援滑鼠與 iPad 觸控） */}
         {viewMode === 'split' && (
           <div
-            onMouseDown={(e) => {
+            onPointerDown={(e) => {
               if ((e.target as HTMLElement).closest('button')) return;
               isResizingRef.current = true;
             }}
-            className="group relative flex w-2 shrink-0 cursor-col-resize items-center justify-center bg-slate-800 transition hover:bg-indigo-500"
+            className="group relative flex w-3 shrink-0 cursor-col-resize touch-none select-none items-center justify-center bg-slate-800 transition hover:bg-indigo-500"
             title="左右拖曳調整分割視窗比例"
           >
-            <div className="h-10 w-0.5 rounded-full bg-slate-500 group-hover:bg-white" />
+            <div className="h-12 w-1 rounded-full bg-slate-500 group-hover:bg-white" />
             {Math.abs(splitPercent - 50) > 1 && (
               <button
                 type="button"
@@ -1141,6 +1256,7 @@ export function App() {
             floors={floors}
             activeFloorId={activeFloorId}
             showAllFloors={showAllFloors}
+            onToggleShowAllFloors={() => setShowAllFloors((v) => !v)}
             shapes={shapes}
             openings={openings}
             circulations={circulations}
@@ -1151,9 +1267,18 @@ export function App() {
             showAxes={showAxes}
             lightConfig={lightConfig}
             exportRootRef={exportRootRef}
-            onSelectShape={setSelectedId}
-            onSelectOpening={setSelectedOpeningId}
-            onSelectCirculation={setSelectedCirculationId}
+            onSelectShape={(id) => {
+              setSelectedId(id);
+              if (id) setIsPanelOpen(true);
+            }}
+            onSelectOpening={(id) => {
+              setSelectedOpeningId(id);
+              if (id) setIsPanelOpen(true);
+            }}
+            onSelectCirculation={(id) => {
+              setSelectedCirculationId(id);
+              if (id) setIsPanelOpen(true);
+            }}
           />
 
           {/* 3D 檢視模式下的燈光角度與匯出快捷面板（無其他面板或一般模式未選取時顯示） */}
@@ -1240,7 +1365,24 @@ export function App() {
             </FloatingPanel>
           )}
 
-          {appMode === 'architecture' && (
+          {selectedShape && (
+            <PropertiesInspector
+              isOpen={isPanelOpen}
+              onToggleOpen={setIsPanelOpen}
+              shape={selectedShape}
+              wallOpenings={openings.filter(
+                (o) => o.wallId === selectedShape.id
+              )}
+              onUpdateShape={handleUpdateShapeById}
+              onUpdateShapePoints={handleUpdateShapePoints}
+              onDuplicate={handleDuplicateSelected}
+              onDelete={handleDeleteSelected}
+              onConvertToWall={handleConvertToWall}
+              onClearWallOpenings={handleClearWallOpenings}
+            />
+          )}
+
+          {appMode === 'architecture' && !selectedShape && (
             <ArchitecturePanel
               isOpen={isPanelOpen}
               onToggleOpen={setIsPanelOpen}
@@ -1287,139 +1429,13 @@ export function App() {
               onDeleteOpening={handleDeleteOpening}
               onUpdateCirculation={handleUpdateCirculation}
               onDeleteCirculation={handleDeleteCirculation}
+              onStartDrawFloorZone={() => {
+                setPendingOpeningPreset(null);
+                setPendingCirculationPreset(null);
+                setActiveTool('floor-zone');
+                setStatusMessage('請在左側 2D 畫布拖曳框選繪製分區地板');
+              }}
             />
-          )}
-
-          {appMode === 'shape' && selectedShape && (
-            <FloatingPanel
-              title={
-                <span className="flex items-center gap-1.5">
-                  <Sliders className="h-3.5 w-3.5 text-indigo-400" />
-                  {selectedShape.name}
-                </span>
-              }
-              reopenLabel="屬性面板"
-              reopenIcon={<Sliders className="h-3.5 w-3.5 text-indigo-400" />}
-              isOpen={isPanelOpen}
-              onToggleOpen={setIsPanelOpen}
-              widthClass="w-64"
-            >
-              <div className="space-y-2.5">
-                <div className="flex items-center justify-between text-[11px] text-slate-400">
-                  <span>外輪廓頂點數</span>
-                  <span className="rounded bg-slate-800 px-1.5 py-0.5 text-slate-300">
-                    {selectedShape.points.length} 點
-                  </span>
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
-                    <span>擠出厚度 (Depth)</span>
-                    <span className="font-mono text-indigo-300">
-                      {selectedShape.depth.toFixed(1)}m
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0.1}
-                    max={6}
-                    step={0.1}
-                    value={selectedShape.depth}
-                    onChange={(e) =>
-                      updateSelectedShape({ depth: parseFloat(e.target.value) })
-                    }
-                    className="w-full accent-indigo-500"
-                  />
-                </div>
-
-                <div className="flex items-center justify-between">
-                  <span className="text-slate-300">材質顏色</span>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="color"
-                      value={selectedShape.color}
-                      onChange={(e) =>
-                        updateSelectedShape({ color: e.target.value })
-                      }
-                      className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-                    />
-                    <span className="font-mono text-[11px] text-slate-400">
-                      {selectedShape.color}
-                    </span>
-                  </div>
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
-                    <span>金屬度 (Metalness)</span>
-                    <span className="font-mono text-slate-400">
-                      {selectedShape.metalness.toFixed(2)}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={selectedShape.metalness}
-                    onChange={(e) =>
-                      updateSelectedShape({
-                        metalness: parseFloat(e.target.value),
-                      })
-                    }
-                    className="w-full accent-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
-                    <span>粗糙度 (Roughness)</span>
-                    <span className="font-mono text-slate-400">
-                      {selectedShape.roughness.toFixed(2)}
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={1}
-                    step={0.01}
-                    value={selectedShape.roughness}
-                    onChange={(e) =>
-                      updateSelectedShape({
-                        roughness: parseFloat(e.target.value),
-                      })
-                    }
-                    className="w-full accent-indigo-500"
-                  />
-                </div>
-
-                <div>
-                  <select
-                    value={selectedShape.materialKind}
-                    onChange={(e) =>
-                      updateSelectedShape({
-                        materialKind: e.target.value as MaterialKind,
-                      })
-                    }
-                    className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-xs text-slate-200 focus:border-indigo-500 focus:outline-none"
-                  >
-                    <option value="standard">MeshStandardMaterial</option>
-                    <option value="physical">MeshPhysicalMaterial</option>
-                  </select>
-                </div>
-
-                {!selectedShape.isWall && (
-                  <button
-                    type="button"
-                    onClick={handleConvertToWall}
-                    className="flex w-full items-center justify-center gap-1.5 rounded-md bg-amber-600/90 py-1.5 text-xs font-medium text-white transition hover:bg-amber-500"
-                  >
-                    <Wand2 className="h-3.5 w-3.5" />
-                    一鍵轉為 3D 牆體
-                  </button>
-                )}
-              </div>
-            </FloatingPanel>
           )}
         </section>
       </div>

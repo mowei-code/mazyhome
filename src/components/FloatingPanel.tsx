@@ -12,7 +12,7 @@ interface FloatingPanelProps {
 }
 
 /**
- * 可自由拖曳移動且可手動關閉/重開的毛玻璃浮動面板
+ * 可自由拖曳移動且可手動關閉/重開的毛玻璃浮動面板（支援滑鼠與 iPad 觸控）
  */
 export const FloatingPanel: React.FC<FloatingPanelProps> = ({
   title,
@@ -25,28 +25,30 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
 }) => {
   const [offset, setOffset] = useState({ x: 0, y: 0 });
   const isDraggingRef = useRef(false);
-  const dragStartRef = useRef({ mouseX: 0, mouseY: 0, origX: 0, origY: 0 });
+  const dragStartRef = useRef({ pointerX: 0, pointerY: 0, origX: 0, origY: 0 });
 
   useEffect(() => {
-    const handleMouseMove = (e: MouseEvent) => {
+    const handlePointerMove = (e: PointerEvent) => {
       if (!isDraggingRef.current) return;
-      const dx = e.clientX - dragStartRef.current.mouseX;
-      const dy = e.clientY - dragStartRef.current.mouseY;
+      const dx = e.clientX - dragStartRef.current.pointerX;
+      const dy = e.clientY - dragStartRef.current.pointerY;
       setOffset({
         x: dragStartRef.current.origX + dx,
         y: dragStartRef.current.origY + dy,
       });
     };
 
-    const handleMouseUp = () => {
+    const handlePointerUp = () => {
       isDraggingRef.current = false;
     };
 
-    window.addEventListener('mousemove', handleMouseMove);
-    window.addEventListener('mouseup', handleMouseUp);
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerUp);
+    window.addEventListener('pointercancel', handlePointerUp);
     return () => {
-      window.removeEventListener('mousemove', handleMouseMove);
-      window.removeEventListener('mouseup', handleMouseUp);
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerUp);
+      window.removeEventListener('pointercancel', handlePointerUp);
     };
   }, []);
 
@@ -73,18 +75,17 @@ export const FloatingPanel: React.FC<FloatingPanelProps> = ({
     >
       {/* 可拖曳標題列與關閉按鈕 */}
       <div
-        onMouseDown={(e) => {
-          // 點擊關閉按鈕時不觸發拖曳
+        onPointerDown={(e) => {
           if ((e.target as HTMLElement).closest('button')) return;
           isDraggingRef.current = true;
           dragStartRef.current = {
-            mouseX: e.clientX,
-            mouseY: e.clientY,
+            pointerX: e.clientX,
+            pointerY: e.clientY,
             origX: offset.x,
             origY: offset.y,
           };
         }}
-        className="flex shrink-0 cursor-move select-none items-center justify-between border-b border-slate-800 px-3.5 py-2.5"
+        className="flex shrink-0 cursor-move touch-none select-none items-center justify-between border-b border-slate-800 px-3.5 py-2.5"
         title="按住標題列可自由拖曳移動面板位置"
       >
         <div className="flex items-center gap-1.5 font-semibold text-slate-100">

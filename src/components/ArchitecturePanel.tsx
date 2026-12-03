@@ -1,15 +1,19 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowDownToLine,
   ArrowUpDown,
   Building2,
+  ChevronDown,
+  ChevronRight,
   CopyPlus,
   DoorOpen,
   Eye,
   EyeOff,
   FlipHorizontal2,
+  Home,
   Layers,
   Magnet,
+  PaintBucket,
   Plus,
   RotateCw,
   Ruler,
@@ -19,6 +23,7 @@ import {
 import {
   CIRCULATION_MATERIALS,
   CIRCULATION_PRESETS,
+  FLOOR_SPEC_PRESETS,
   OPENING_PRESETS,
   WALL_MATERIAL_PRESETS,
   type CirculationMaterialId,
@@ -27,16 +32,111 @@ import {
   type HandrailStyle,
   type OpeningItem,
   type OpeningPreset,
+  type RoofType,
   type Shape2DItem,
   type VerticalItem,
   type WallMaterialPreset,
   type WallSettings,
 } from '../types/scene';
 import {
+  CEILING_MATERIALS,
+  FLOOR_MATERIALS,
+  ROOF_MATERIALS,
+  type ProceduralMaterialPreset,
+} from '../utils/proceduralMaterials';
+import {
   computeStairMetrics,
   getFloorClimbInfo,
 } from '../utils/circulationGeometry';
 import { FloatingPanel } from './FloatingPanel';
+
+/** 共用的程式化材質設定控制元件（支援材質選擇、色調、粗糙度與紋理重複縮放） */
+const SurfaceMaterialControl: React.FC<{
+  presets: ProceduralMaterialPreset[];
+  materialId: string;
+  tintColor: string;
+  roughness: number;
+  uvScale: number;
+  onChange: (patch: {
+    materialId?: string;
+    tintColor?: string;
+    roughness?: number;
+    uvScale?: number;
+  }) => void;
+}> = ({ presets, materialId, tintColor, roughness, uvScale, onChange }) => (
+  <div className="space-y-2 pt-1">
+    <div className="grid grid-cols-2 gap-1">
+      {presets.map((p) => (
+        <button
+          key={p.id}
+          type="button"
+          onClick={() =>
+            onChange({
+              materialId: p.id,
+              roughness: p.defaultRoughness,
+            })
+          }
+          className={`flex items-center gap-1.5 rounded border px-2 py-1 text-left text-[10px] transition ${
+            materialId === p.id
+              ? 'border-indigo-500 bg-indigo-500/20 text-indigo-200'
+              : 'border-slate-700/80 bg-slate-800/60 text-slate-300 hover:bg-slate-800'
+          }`}
+        >
+          <span
+            className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
+            style={{ backgroundColor: p.baseColor }}
+          />
+          <span className="truncate">{p.label}</span>
+        </button>
+      ))}
+    </div>
+
+    <div className="flex items-center justify-between text-[11px]">
+      <span className="text-slate-400">基礎色調 (Tint)</span>
+      <div className="flex items-center gap-1.5">
+        <input
+          type="color"
+          value={tintColor}
+          onChange={(e) => onChange({ tintColor: e.target.value })}
+          className="h-5 w-7 cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+        />
+        <span className="font-mono text-[10px] text-slate-400">{tintColor}</span>
+      </div>
+    </div>
+
+    <div>
+      <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
+        <span>粗糙度 (Roughness)</span>
+        <span className="font-mono text-slate-300">{roughness.toFixed(2)}</span>
+      </div>
+      <input
+        type="range"
+        min={0.05}
+        max={1}
+        step={0.01}
+        value={roughness}
+        onChange={(e) => onChange({ roughness: parseFloat(e.target.value) })}
+        className="w-full accent-indigo-500"
+      />
+    </div>
+
+    <div>
+      <div className="mb-0.5 flex justify-between text-[11px] text-slate-400">
+        <span>紋理縮放 (UV Scale)</span>
+        <span className="font-mono text-slate-300">{uvScale.toFixed(1)}x</span>
+      </div>
+      <input
+        type="range"
+        min={0.3}
+        max={4}
+        step={0.1}
+        value={uvScale}
+        onChange={(e) => onChange({ uvScale: parseFloat(e.target.value) })}
+        className="w-full accent-indigo-500"
+      />
+    </div>
+  </div>
+);
 
 interface ArchitecturePanelProps {
   isOpen: boolean;
@@ -68,6 +168,7 @@ interface ArchitecturePanelProps {
   onDeleteOpening: (id: string) => void;
   onUpdateCirculation: (id: string, patch: Partial<VerticalItem>) => void;
   onDeleteCirculation: (id: string) => void;
+  onStartDrawFloorZone: () => void;
 }
 
 export const ArchitecturePanel: React.FC<ArchitecturePanelProps> = ({
@@ -100,7 +201,11 @@ export const ArchitecturePanel: React.FC<ArchitecturePanelProps> = ({
   onDeleteOpening,
   onUpdateCirculation,
   onDeleteCirculation,
+  onStartDrawFloorZone,
 }) => {
+  const [openSection, setOpenSection] = useState<
+    'flooring' | 'ceiling' | 'roof' | null
+  >(null);
   const canConvert =
     selectedShape !== null && !selectedShape.isWall && !selectedShape.isSlab;
 
@@ -693,6 +798,379 @@ export const ArchitecturePanel: React.FC<ArchitecturePanelProps> = ({
                       >
                         為 {activeFloor.name} 生成實體樓板
                       </button>
+
+                      {/* 地板 / 天花板 / 屋頂可展開設定區塊 */}
+                      <div className="space-y-1.5 border-t border-slate-800 pt-2">
+                        {/* A. 地板設定 (Flooring) */}
+                        <div className="rounded border border-slate-800 bg-slate-900/70">
+                          <div className="flex items-center justify-between px-2 py-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenSection((s) =>
+                                  s === 'flooring' ? null : 'flooring'
+                                )
+                              }
+                              className="flex items-center gap-1 font-medium text-slate-200"
+                            >
+                              {openSection === 'flooring' ? (
+                                <ChevronDown className="h-3.5 w-3.5 text-amber-400" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              )}
+                              <span>地板設定 (Flooring)</span>
+                            </button>
+                            <input
+                              type="checkbox"
+                              checked={activeFloor.flooring.enabled}
+                              onChange={(e) =>
+                                onUpdateFloor(activeFloor.id, {
+                                  flooring: {
+                                    ...activeFloor.flooring,
+                                    enabled: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="rounded border-slate-600 bg-slate-800 accent-amber-500"
+                            />
+                          </div>
+                          {openSection === 'flooring' && (
+                            <div className="space-y-2 border-t border-slate-800 p-2">
+                              <div>
+                                <div className="mb-1 text-[11px] font-medium text-slate-300">
+                                  選擇地板規格（套用至整層或分區地板）
+                                </div>
+                                <div className="grid grid-cols-2 gap-1">
+                                  {FLOOR_SPEC_PRESETS.map((spec) => {
+                                    const active =
+                                      activeFloor.flooring.materialId ===
+                                        spec.materialId &&
+                                      activeFloor.flooring.thicknessCm ===
+                                        spec.thicknessCm;
+                                    return (
+                                      <button
+                                        key={spec.id}
+                                        type="button"
+                                        onClick={() =>
+                                          onUpdateFloor(activeFloor.id, {
+                                            flooring: {
+                                              ...activeFloor.flooring,
+                                              enabled: true,
+                                              materialId: spec.materialId,
+                                              thicknessCm: spec.thicknessCm,
+                                              roughness: spec.roughness,
+                                              uvScale: spec.uvScale,
+                                            },
+                                          })
+                                        }
+                                        className={`flex flex-col rounded border px-2 py-1 text-left transition ${
+                                          active
+                                            ? 'border-amber-500 bg-amber-500/20 text-amber-200'
+                                            : 'border-slate-700/80 bg-slate-800/70 text-slate-300 hover:bg-slate-800'
+                                        }`}
+                                      >
+                                        <span className="truncate text-[10px] font-medium">
+                                          {spec.label}
+                                        </span>
+                                        <span className="truncate text-[9px] text-slate-400">
+                                          {spec.desc}
+                                        </span>
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              </div>
+
+                              <button
+                                type="button"
+                                onClick={onStartDrawFloorZone}
+                                className="flex w-full items-center justify-center gap-1 rounded border border-sky-500/50 bg-sky-500/15 py-1 text-[11px] text-sky-200 hover:bg-sky-500/25"
+                              >
+                                <PaintBucket className="h-3 w-3" />
+                                依此規格手動框選分區地板
+                              </button>
+                              <div>
+                                <div className="mb-0.5 flex justify-between text-slate-400">
+                                  <span>地板厚度</span>
+                                  <span className="font-mono text-amber-300">
+                                    {activeFloor.flooring.thicknessCm} cm
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={1}
+                                  max={15}
+                                  step={1}
+                                  value={activeFloor.flooring.thicknessCm}
+                                  onChange={(e) =>
+                                    onUpdateFloor(activeFloor.id, {
+                                      flooring: {
+                                        ...activeFloor.flooring,
+                                        thicknessCm: parseInt(e.target.value, 10),
+                                      },
+                                    })
+                                  }
+                                  className="w-full accent-amber-500"
+                                />
+                              </div>
+                              <SurfaceMaterialControl
+                                presets={FLOOR_MATERIALS}
+                                materialId={activeFloor.flooring.materialId}
+                                tintColor={activeFloor.flooring.tintColor}
+                                roughness={activeFloor.flooring.roughness}
+                                uvScale={activeFloor.flooring.uvScale}
+                                onChange={(patch) =>
+                                  onUpdateFloor(activeFloor.id, {
+                                    flooring: {
+                                      ...activeFloor.flooring,
+                                      ...patch,
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* B. 天花板設定 (Ceiling) */}
+                        <div className="rounded border border-slate-800 bg-slate-900/70">
+                          <div className="flex items-center justify-between px-2 py-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenSection((s) =>
+                                  s === 'ceiling' ? null : 'ceiling'
+                                )
+                              }
+                              className="flex items-center gap-1 font-medium text-slate-200"
+                            >
+                              {openSection === 'ceiling' ? (
+                                <ChevronDown className="h-3.5 w-3.5 text-sky-400" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              )}
+                              <span>天花板設定 (Ceiling)</span>
+                            </button>
+                            <input
+                              type="checkbox"
+                              checked={activeFloor.ceiling.enabled}
+                              onChange={(e) =>
+                                onUpdateFloor(activeFloor.id, {
+                                  ceiling: {
+                                    ...activeFloor.ceiling,
+                                    enabled: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="rounded border-slate-600 bg-slate-800 accent-sky-500"
+                            />
+                          </div>
+                          {openSection === 'ceiling' && (
+                            <div className="space-y-2 border-t border-slate-800 p-2">
+                              <label className="flex cursor-pointer items-center justify-between text-[11px] text-slate-300">
+                                <span>俯視檢視時仍顯示天花板</span>
+                                <input
+                                  type="checkbox"
+                                  checked={activeFloor.ceiling.visibleInTopView}
+                                  onChange={(e) =>
+                                    onUpdateFloor(activeFloor.id, {
+                                      ceiling: {
+                                        ...activeFloor.ceiling,
+                                        visibleInTopView: e.target.checked,
+                                      },
+                                    })
+                                  }
+                                  className="rounded border-slate-600 bg-slate-800 accent-sky-500"
+                                />
+                              </label>
+                              <div>
+                                <div className="mb-0.5 flex justify-between text-slate-400">
+                                  <span>天花板降板偏移</span>
+                                  <span className="font-mono text-sky-300">
+                                    {activeFloor.ceiling.heightOffsetCm} cm
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={60}
+                                  step={2}
+                                  value={activeFloor.ceiling.heightOffsetCm}
+                                  onChange={(e) =>
+                                    onUpdateFloor(activeFloor.id, {
+                                      ceiling: {
+                                        ...activeFloor.ceiling,
+                                        heightOffsetCm: parseInt(
+                                          e.target.value,
+                                          10
+                                        ),
+                                      },
+                                    })
+                                  }
+                                  className="w-full accent-sky-500"
+                                />
+                              </div>
+                              <SurfaceMaterialControl
+                                presets={CEILING_MATERIALS}
+                                materialId={activeFloor.ceiling.materialId}
+                                tintColor={activeFloor.ceiling.tintColor}
+                                roughness={activeFloor.ceiling.roughness}
+                                uvScale={activeFloor.ceiling.uvScale}
+                                onChange={(patch) =>
+                                  onUpdateFloor(activeFloor.id, {
+                                    ceiling: {
+                                      ...activeFloor.ceiling,
+                                      ...patch,
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+
+                        {/* C. 屋頂生成器 (Roof Generator) */}
+                        <div className="rounded border border-slate-800 bg-slate-900/70">
+                          <div className="flex items-center justify-between px-2 py-1.5">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setOpenSection((s) =>
+                                  s === 'roof' ? null : 'roof'
+                                )
+                              }
+                              className="flex items-center gap-1 font-medium text-slate-200"
+                            >
+                              {openSection === 'roof' ? (
+                                <ChevronDown className="h-3.5 w-3.5 text-emerald-400" />
+                              ) : (
+                                <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                              )}
+                              <Home className="h-3 w-3 text-emerald-400" />
+                              <span>屋頂生成器 (Roof)</span>
+                            </button>
+                            <input
+                              type="checkbox"
+                              checked={activeFloor.roof.enabled}
+                              onChange={(e) =>
+                                onUpdateFloor(activeFloor.id, {
+                                  roof: {
+                                    ...activeFloor.roof,
+                                    enabled: e.target.checked,
+                                  },
+                                })
+                              }
+                              className="rounded border-slate-600 bg-slate-800 accent-emerald-500"
+                            />
+                          </div>
+                          {openSection === 'roof' && (
+                            <div className="space-y-2 border-t border-slate-800 p-2">
+                              <div className="grid grid-cols-2 gap-1">
+                                {(
+                                  [
+                                    { id: 'flat', label: '平屋頂(女兒牆)' },
+                                    { id: 'gable', label: '雙坡斜屋頂' },
+                                    { id: 'hip', label: '四坡屋頂' },
+                                    { id: 'shed', label: '單坡屋頂' },
+                                  ] as const
+                                ).map((rt) => (
+                                  <button
+                                    key={rt.id}
+                                    type="button"
+                                    onClick={() =>
+                                      onUpdateFloor(activeFloor.id, {
+                                        roof: {
+                                          ...activeFloor.roof,
+                                          enabled: true,
+                                          type: rt.id as RoofType,
+                                        },
+                                      })
+                                    }
+                                    className={`rounded border py-1 text-[10px] ${
+                                      activeFloor.roof.type === rt.id
+                                        ? 'border-emerald-500 bg-emerald-500/20 text-emerald-200'
+                                        : 'border-slate-700 bg-slate-800 text-slate-300'
+                                    }`}
+                                  >
+                                    {rt.label}
+                                  </button>
+                                ))}
+                              </div>
+
+                              {activeFloor.roof.type !== 'flat' && (
+                                <div>
+                                  <div className="mb-0.5 flex justify-between text-slate-400">
+                                    <span>屋頂坡度</span>
+                                    <span className="font-mono text-emerald-300">
+                                      {activeFloor.roof.pitchAngle}°
+                                    </span>
+                                  </div>
+                                  <input
+                                    type="range"
+                                    min={5}
+                                    max={45}
+                                    step={1}
+                                    value={activeFloor.roof.pitchAngle}
+                                    onChange={(e) =>
+                                      onUpdateFloor(activeFloor.id, {
+                                        roof: {
+                                          ...activeFloor.roof,
+                                          pitchAngle: parseInt(
+                                            e.target.value,
+                                            10
+                                          ),
+                                        },
+                                      })
+                                    }
+                                    className="w-full accent-emerald-500"
+                                  />
+                                </div>
+                              )}
+
+                              <div>
+                                <div className="mb-0.5 flex justify-between text-slate-400">
+                                  <span>屋簷出挑深度</span>
+                                  <span className="font-mono text-emerald-300">
+                                    {activeFloor.roof.overhangCm} cm
+                                  </span>
+                                </div>
+                                <input
+                                  type="range"
+                                  min={0}
+                                  max={120}
+                                  step={5}
+                                  value={activeFloor.roof.overhangCm}
+                                  onChange={(e) =>
+                                    onUpdateFloor(activeFloor.id, {
+                                      roof: {
+                                        ...activeFloor.roof,
+                                        overhangCm: parseInt(e.target.value, 10),
+                                      },
+                                    })
+                                  }
+                                  className="w-full accent-emerald-500"
+                                />
+                              </div>
+
+                              <SurfaceMaterialControl
+                                presets={ROOF_MATERIALS}
+                                materialId={activeFloor.roof.materialId}
+                                tintColor={activeFloor.roof.tintColor}
+                                roughness={activeFloor.roof.roughness}
+                                uvScale={activeFloor.roof.uvScale}
+                                onChange={(patch) =>
+                                  onUpdateFloor(activeFloor.id, {
+                                    roof: {
+                                      ...activeFloor.roof,
+                                      ...patch,
+                                    },
+                                  })
+                                }
+                              />
+                            </div>
+                          )}
+                        </div>
+                      </div>
                     </div>
                   )}
                 </div>

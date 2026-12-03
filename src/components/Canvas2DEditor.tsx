@@ -9,13 +9,17 @@ import {
   PenTool,
   Pentagon,
   Redo2,
+  RotateCcw,
   Scissors,
   Spline,
   Square,
   Star,
   Trash2,
   Undo2,
+  Wand2,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import type {
   AppMode,
@@ -37,8 +41,11 @@ import {
   generateRegularPolygonPoints,
   generateSemicirclePoints,
   generateStarPoints,
+  getPolygonBounds,
   hasValidBounds,
   isPointInPolygon,
+  rotatePolygon,
+  scalePolygon,
   simplifyFreehandPoints,
   snapPoint,
 } from '../utils/geometry2d';
@@ -97,11 +104,13 @@ interface Canvas2DEditorProps {
   onCreateShape: (
     type: ShapeType,
     points: Point2D[],
-    options?: { isWall?: boolean; isOpenPath?: boolean }
+    options?: { isWall?: boolean; isOpenPath?: boolean; isFloorZone?: boolean }
   ) => void;
   onMoveShape: (id: string, deltaX: number, deltaY: number, commit: boolean) => void;
+  onUpdateShapePoints: (id: string, nextPoints: Point2D[], commit: boolean) => void;
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
+  onConvertShapeToWall?: (id: string) => void;
   onUndo: () => void;
   onRedo: () => void;
   onClearAll: () => void;
@@ -196,8 +205,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onToggleSnap,
   onCreateShape,
   onMoveShape,
+  onUpdateShapePoints,
   onDuplicateSelected,
   onDeleteSelected,
+  onConvertShapeToWall,
   onUndo,
   onRedo,
   onClearAll,
@@ -231,6 +242,66 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [isMovingCirculation, setIsMovingCirculation] = useState(false);
   const moveLastWorldRef = useRef<Point2D | null>(null);
   const hasMovedRef = useRef(false);
+
+  // 互動式控制點編輯狀態（頂點拖曳 / 包圍盒縮放 / 旋轉桿）
+  const [activeEditHandle, setActiveEditHandle] = useState<
+    | { kind: 'vertex'; index: number }
+    | {
+        kind: 'scale';
+        handleId: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+        anchor: Point2D;
+        origWidth: number;
+        origHeight: number;
+        origPoints: Point2D[];
+      }
+    | {
+        kind: 'rotate';
+        center: Point2D;
+        startAngle: number;
+        origPoints: Point2D[];
+      }
+    | null
+  >(null);
+  const [liveRotateDeg, setLiveRotateDeg] = useState<number | null>(null);
+
+  // 2D 畫布縮放與平移狀態（預設 100%, 無位移）
+  const [zoom, setZoom] = useState(1);
+  const [panOffset, setPanOffset] = useState<{ x: number; y: number }>({
+    x: 0,
+    y: 0,
+  });
+  const [isPanning, setIsPanning] = useState(false);
+  const panStartRef = useRef<{
+    clientX: number;
+    clientY: number;
+    origPanX: number;
+    origPanY: number;
+  } | null>(null);
+
+  // 右鍵 / 平板長按功能選單狀態
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    targetKind: 'shape' | 'opening' | 'circulation' | 'canvas';
+    targetId?: string;
+  } | null>(null);
+
+  // 多點觸控（iPad 雙指捏合縮放平移）與長按計時器
+  const activePointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map()
+  );
+  const pinchStartRef = useRef<{
+    dist: number;
+    midX: number;
+    midY: number;
+    origZoom: number;
+    origPanX: number;
+    origPanY: number;
+  } | null>(null);
+  const longPressTimerRef = useRef<number | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number } | null>(null);
+
+  const pixelsPerMeter = PIXELS_PER_METER * zoom;
 
   const isDirectWall = appMode === 'architecture' && wallSettings.directWallMode;
 
@@ -300,19 +371,53 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
   const worldToScreen = useCallback(
     (pt: Point2D) => ({
-      x: canvasSize.width / 2 + pt.x * PIXELS_PER_METER,
-      y: canvasSize.height / 2 + pt.y * PIXELS_PER_METER,
+      x: canvasSize.width / 2 + panOffset.x + pt.x * pixelsPerMeter,
+      y: canvasSize.height / 2 + panOffset.y + pt.y * pixelsPerMeter,
     }),
-    [canvasSize]
+    [canvasSize, panOffset, pixelsPerMeter]
   );
 
   const screenToWorld = useCallback(
     (sx: number, sy: number): Point2D => ({
-      x: (sx - canvasSize.width / 2) / PIXELS_PER_METER,
-      y: (sy - canvasSize.height / 2) / PIXELS_PER_METER,
+      x: (sx - canvasSize.width / 2 - panOffset.x) / pixelsPerMeter,
+      y: (sy - canvasSize.height / 2 - panOffset.y) / pixelsPerMeter,
     }),
-    [canvasSize]
+    [canvasSize, panOffset, pixelsPerMeter]
   );
+
+  /** 以指定螢幕座標為中心縮放畫布 */
+  const zoomAtScreenPoint = useCallback(
+    (nextZoomRaw: number, sx: number, sy: number) => {
+      const nextZoom = Math.min(4, Math.max(0.25, nextZoomRaw));
+      const worldX = (sx - canvasSize.width / 2 - panOffset.x) / pixelsPerMeter;
+      const worldY = (sy - canvasSize.height / 2 - panOffset.y) / pixelsPerMeter;
+      const nextPpm = PIXELS_PER_METER * nextZoom;
+      setZoom(nextZoom);
+      setPanOffset({
+        x: sx - canvasSize.width / 2 - worldX * nextPpm,
+        y: sy - canvasSize.height / 2 - worldY * nextPpm,
+      });
+    },
+    [canvasSize, panOffset, pixelsPerMeter]
+  );
+
+  /** 監聽滑鼠滾輪縮放（使用 passive: false 防止頁面跟著捲動） */
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      const rect = canvas.getBoundingClientRect();
+      const sx = e.clientX - rect.left;
+      const sy = e.clientY - rect.top;
+      const factor = e.deltaY < 0 ? 1.12 : 0.89;
+      zoomAtScreenPoint(zoom * factor, sx, sy);
+    };
+
+    canvas.addEventListener('wheel', handleWheel, { passive: false });
+    return () => canvas.removeEventListener('wheel', handleWheel);
+  }, [zoom, zoomAtScreenPoint]);
 
   useEffect(() => {
     setPolyPoints([]);
@@ -351,6 +456,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           setPendingCircPreview(null);
           return;
         }
+        onSelectShape(null);
+        onSelectOpening(null);
+        onSelectCirculation(null);
       }
       if (e.key === 'Enter' && activeTool === 'polygon' && polyPoints.length >= 2) {
         if (isDirectWall) {
@@ -416,8 +524,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       showDistLabel: boolean
     ) => {
       const sc = worldToScreen(pose.center);
-      const wPx = (spec.widthCm / 100) * PIXELS_PER_METER;
-      const tPx = pose.wallThickness * PIXELS_PER_METER;
+      const wPx = (spec.widthCm / 100) * pixelsPerMeter;
+      const tPx = pose.wallThickness * pixelsPerMeter;
 
       ctx.save();
       ctx.translate(sc.x, sc.y);
@@ -532,7 +640,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.restore();
       }
     },
-    [worldToScreen]
+    [worldToScreen, pixelsPerMeter]
   );
 
   const drawDimensionsForPolyline = useCallback(
@@ -588,7 +696,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       }
       ctx.restore();
     },
-    [worldToScreen]
+    [worldToScreen, pixelsPerMeter]
   );
 
   /** 繪製標準 2D 樓梯與電梯建築平面符號（踏階線條、UP 箭頭、折斷線、電梯 X 符號） */
@@ -608,8 +716,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       const sc = worldToScreen(item.position);
       const rad = (item.rotationDeg * Math.PI) / 180;
       const m = item.mirror ? -1 : 1;
-      const wPx = metrics.widthM * PIXELS_PER_METER;
-      const dPx = metrics.treadDepthM * PIXELS_PER_METER;
+      const wPx = metrics.widthM * pixelsPerMeter;
+      const dPx = metrics.treadDepthM * pixelsPerMeter;
 
       ctx.save();
       ctx.translate(sc.x, sc.y);
@@ -695,7 +803,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       }
 
       if (item.type === 'spiral-stair') {
-        const rPx = (metrics.widthM + 0.15) * PIXELS_PER_METER;
+        const rPx = (metrics.widthM + 0.15) * pixelsPerMeter;
         ctx.fillStyle = fillBg;
         ctx.beginPath();
         ctx.arc(0, 0, rPx, 0, Math.PI * 2);
@@ -751,7 +859,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.restore();
       }
     },
-    [floors, worldToScreen]
+    [floors, worldToScreen, pixelsPerMeter]
   );
 
   /** 畫布繪製主迴圈 */
@@ -767,8 +875,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
     const { width, height } = canvasSize;
-    const cx = width / 2;
-    const cy = height / 2;
+    const cx = width / 2 + panOffset.x;
+    const cy = height / 2 + panOffset.y;
 
     ctx.fillStyle = '#0b1120';
     ctx.fillRect(0, 0, width, height);
@@ -776,20 +884,22 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     const drawGrid = (step: number, stroke: string) => {
       ctx.strokeStyle = stroke;
       ctx.lineWidth = 1;
+      const startX = ((cx % step) + step) % step;
+      const startY = ((cy % step) + step) % step;
       ctx.beginPath();
-      for (let x = cx % step; x < width; x += step) {
+      for (let x = startX; x < width; x += step) {
         ctx.moveTo(x, 0);
         ctx.lineTo(x, height);
       }
-      for (let y = cy % step; y < height; y += step) {
+      for (let y = startY; y < height; y += step) {
         ctx.moveTo(0, y);
         ctx.lineTo(width, y);
       }
       ctx.stroke();
     };
 
-    drawGrid(PIXELS_PER_METER * 0.25, 'rgba(148, 163, 184, 0.08)');
-    drawGrid(PIXELS_PER_METER, 'rgba(148, 163, 184, 0.18)');
+    drawGrid(pixelsPerMeter * 0.25, 'rgba(148, 163, 184, 0.08)');
+    drawGrid(pixelsPerMeter, 'rgba(148, 163, 184, 0.18)');
 
     ctx.strokeStyle = 'rgba(99, 102, 241, 0.5)';
     ctx.lineWidth = 1.25;
@@ -1129,9 +1239,125 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.fillText('吸附端點', sc.x + 10, sc.y - 10);
       ctx.restore();
     }
+
+    // 7. 繪製選取圖形的互動式控制點（外框包圍盒、8 縮放方塊、旋轉控制桿、頂點與中點 +）
+    const selectedShape = activeFloorShapes.find((s) => s.id === selectedId);
+    if (
+      activeTool === 'select' &&
+      selectedShape &&
+      selectedShape.points.length >= 2 &&
+      !pendingOpeningPreset &&
+      !pendingCirculationPreset
+    ) {
+      const bounds = getPolygonBounds(selectedShape.points);
+      const tl = worldToScreen({ x: bounds.minX, y: bounds.minY });
+      const br = worldToScreen({ x: bounds.maxX, y: bounds.maxY });
+      const pad = 6;
+      const bx = tl.x - pad;
+      const by = tl.y - pad;
+      const bw = Math.max(12, br.x - tl.x + pad * 2);
+      const bh = Math.max(12, br.y - tl.y + pad * 2);
+
+      // 藍色高亮包圍盒
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 4]);
+      ctx.strokeRect(bx, by, bw, bh);
+      ctx.restore();
+
+      // 正上方旋轉控制桿
+      const rotAnchorX = bx + bw / 2;
+      const rotHandleY = by - 24;
+      ctx.save();
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(rotAnchorX, by);
+      ctx.lineTo(rotAnchorX, rotHandleY);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.arc(rotAnchorX, rotHandleY, 6, 0, Math.PI * 2);
+      ctx.fillStyle = '#0ea5e9';
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = '#ffffff';
+      ctx.stroke();
+
+      if (liveRotateDeg !== null) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.fillText(`${liveRotateDeg}°`, rotAnchorX + 10, rotHandleY + 4);
+      }
+      ctx.restore();
+
+      // 8 個縮放白色小方塊
+      const scaleHandles = [
+        { x: bx, y: by },
+        { x: bx + bw / 2, y: by },
+        { x: bx + bw, y: by },
+        { x: bx + bw, y: by + bh / 2 },
+        { x: bx + bw, y: by + bh },
+        { x: bx + bw / 2, y: by + bh },
+        { x: bx, y: by + bh },
+        { x: bx, y: by + bh / 2 },
+      ];
+      ctx.save();
+      scaleHandles.forEach((h) => {
+        ctx.fillStyle = '#ffffff';
+        ctx.strokeStyle = '#0284c7';
+        ctx.lineWidth = 1.5;
+        ctx.fillRect(h.x - 4, h.y - 4, 8, 8);
+        ctx.strokeRect(h.x - 4, h.y - 4, 8, 8);
+      });
+      ctx.restore();
+
+      // 頂點圓形控制點與邊線中點 '+' 號（僅於頂點數 <= 36 顯示以維持清晰）
+      if (selectedShape.points.length <= 36) {
+        const sPts = selectedShape.points.map(worldToScreen);
+        const segCount = selectedShape.isOpenPath
+          ? sPts.length - 1
+          : sPts.length;
+
+        ctx.save();
+        for (let i = 0; i < segCount; i++) {
+          const a = sPts[i];
+          const b = sPts[(i + 1) % sPts.length];
+          if (Math.hypot(b.x - a.x, b.y - a.y) < 26) continue;
+          const mx = (a.x + b.x) / 2;
+          const my = (a.y + b.y) / 2;
+          ctx.beginPath();
+          ctx.arc(mx, my, 6, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(56, 189, 248, 0.25)';
+          ctx.fill();
+          ctx.strokeStyle = 'rgba(56, 189, 248, 0.8)';
+          ctx.lineWidth = 1.2;
+          ctx.stroke();
+          ctx.fillStyle = '#e0f2fe';
+          ctx.font = 'bold 11px sans-serif';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText('+', mx, my + 0.5);
+        }
+
+        sPts.forEach((pt) => {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 5.5, 0, Math.PI * 2);
+          ctx.fillStyle = '#f8fafc';
+          ctx.fill();
+          ctx.lineWidth = 2;
+          ctx.strokeStyle = '#6366f1';
+          ctx.stroke();
+        });
+        ctx.restore();
+      }
+    }
   }, [
     canvasSize,
     floors,
+    activeFloor,
+    lowerFloor,
     activeFloorId,
     activeFloorIndex,
     shapes,
@@ -1161,6 +1387,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     drawDimensionsForPolyline,
     drawOpeningSymbol,
     drawCirculationSymbol,
+    liveRotateDeg,
   ]);
 
   const finishPolyline = (pts: Point2D[], forceClosed: boolean) => {
@@ -1178,30 +1405,287 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     setIsSnappingStart(false);
   };
 
-  const handleMouseDown = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    if (e.button !== 0) return;
-    setShowGeoMenu(false);
-    const { sx, sy, rawWorld, snappedWorld } = getCoords(e);
+  /** 清除長按計時器 */
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current !== null) {
+      window.clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
 
-    // 1. 若處於門窗放置模式，點擊牆體吸附位置即放置門窗
+  /** 在指定畫布位置彈出功能選單（同時選取命中的物件） */
+  const openContextMenuAt = useCallback(
+    (sx: number, sy: number, rawWorld: Point2D) => {
+      for (const op of [...openings].reverse()) {
+        const wall = activeFloorShapes.find((s) => s.id === op.wallId);
+        if (!wall) continue;
+        const pose = getOpeningWorldPose(op, wall);
+        if (!pose) continue;
+        const hitRadius = Math.max(0.25, op.widthCm / 200);
+        if (Math.hypot(rawWorld.x - pose.center.x, rawWorld.y - pose.center.y) <= hitRadius) {
+          onSelectShape(null);
+          onSelectCirculation(null);
+          onSelectOpening(op.id);
+          setContextMenu({ x: sx, y: sy, targetKind: 'opening', targetId: op.id });
+          return;
+        }
+      }
+
+      for (const circ of [...activeFloorCirculations].reverse()) {
+        const climb = getFloorClimbInfo(floors, circ.floorId);
+        const fp = getCirculationWorldFootprint(circ, climb.totalRiseM, 0.12);
+        if (isPointInPolygon(rawWorld, fp)) {
+          onSelectShape(null);
+          onSelectOpening(null);
+          onSelectCirculation(circ.id);
+          setContextMenu({ x: sx, y: sy, targetKind: 'circulation', targetId: circ.id });
+          return;
+        }
+      }
+
+      const hit = [...activeFloorShapes].reverse().find((s) => {
+        if (s.isWall && s.isOpenPath) {
+          const tol = Math.max(0.18, (s.wallThickness ?? 0.15) / 2 + 0.1);
+          return isPointNearPolyline(rawWorld, s.points, tol);
+        }
+        return isPointInPolygon(rawWorld, s.points);
+      });
+
+      if (hit) {
+        onSelectOpening(null);
+        onSelectCirculation(null);
+        onSelectShape(hit.id);
+        setContextMenu({ x: sx, y: sy, targetKind: 'shape', targetId: hit.id });
+        return;
+      }
+
+      setContextMenu({ x: sx, y: sy, targetKind: 'canvas' });
+    },
+    [
+      openings,
+      activeFloorShapes,
+      activeFloorCirculations,
+      floors,
+      onSelectShape,
+      onSelectOpening,
+      onSelectCirculation,
+    ]
+  );
+
+  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    setContextMenu(null);
+    setShowGeoMenu(false);
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    // 記錄活躍指標（支援多點觸控）
+    activePointersRef.current.set(e.pointerId, { x: sx, y: sy });
+
+    // 雙指觸控（iPad 雙指捏合縮放與平移）
+    if (activePointersRef.current.size === 2) {
+      clearLongPress();
+      setIsDrawingDrag(false);
+      setIsMovingShape(false);
+      setIsMovingOpening(false);
+      setIsMovingCirculation(false);
+      setActiveEditHandle(null);
+
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+      pinchStartRef.current = {
+        dist: Math.max(10, dist),
+        midX,
+        midY,
+        origZoom: zoom,
+        origPanX: panOffset.x,
+        origPanY: panOffset.y,
+      };
+      return;
+    }
+
+    // 滑鼠中鍵拖曳平移畫布
+    if (e.button === 1) {
+      e.preventDefault();
+      setIsPanning(true);
+      panStartRef.current = {
+        clientX: e.clientX,
+        clientY: e.clientY,
+        origPanX: panOffset.x,
+        origPanY: panOffset.y,
+      };
+      return;
+    }
+
+    if (e.button !== 0) return;
+
+    const { rawWorld, snappedWorld } = getCoords(e);
+
+    // iPad 單指觸控長按 500ms 彈出右鍵功能選單
+    if (e.pointerType === 'touch') {
+      clearLongPress();
+      touchOriginRef.current = { x: sx, y: sy };
+      longPressTimerRef.current = window.setTimeout(() => {
+        setIsDrawingDrag(false);
+        setIsMovingShape(false);
+        setIsMovingOpening(false);
+        setIsMovingCirculation(false);
+        setActiveEditHandle(null);
+        openContextMenuAt(sx, sy, rawWorld);
+      }, 500);
+    }
+
+    // 1. 門窗放置模式：按下當下即時計算吸附位置（支援 iPad 無 hover 直接點擊牆體放置）
     if (pendingOpeningPreset) {
-      if (pendingWallSnap) {
-        onPlaceOpening(pendingOpeningPreset, pendingWallSnap);
+      const immediateSnap =
+        pendingWallSnap ??
+        findNearestWallSnap(
+          rawWorld,
+          activeFloorShapes,
+          pendingOpeningPreset.widthCm / 100,
+          1.5
+        );
+      if (immediateSnap) {
+        onPlaceOpening(pendingOpeningPreset, immediateSnap);
+        setPendingWallSnap(null);
       }
       return;
     }
 
-    // 1.5 若處於樓梯/電梯放置模式，點擊即放置（靠近牆體時自動平行對齊）
+    // 1.5 樓梯/電梯放置模式：按下當下即時計算牆體平行吸附（支援 iPad 直接點擊放置）
     if (pendingCirculationPreset) {
+      const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.9);
       const pos = pendingCircPreview?.position ?? snappedWorld;
-      const rot = pendingCircPreview?.rotationDeg ?? 0;
+      const rot =
+        pendingCircPreview?.rotationDeg ??
+        (wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : 0);
       onPlaceCirculation(pendingCirculationPreset, pos, rot);
       setPendingCircPreview(null);
       return;
     }
 
-    // 2. 選取工具：優先檢查是否點擊到已放置的門窗或樓梯/電梯
+    // 2. 選取工具：優先檢查是否命中已選取圖形的互動控制點（旋轉桿 / 縮放方塊 / 頂點 / 中點+）
     if (activeTool === 'select') {
+      const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
+      if (currentSelected && currentSelected.points.length >= 2) {
+        // 2a. 檢查頂點與中點 '+'（<= 36 頂點時）
+        if (currentSelected.points.length <= 36) {
+          const sPts = currentSelected.points.map(worldToScreen);
+          for (let i = 0; i < sPts.length; i++) {
+            if (Math.hypot(sx - sPts[i].x, sy - sPts[i].y) <= 9) {
+              // Alt + Click 刪除節點
+              if (e.altKey) {
+                const minPts = currentSelected.isOpenPath ? 2 : 3;
+                if (currentSelected.points.length > minPts) {
+                  const nextPts = currentSelected.points.filter(
+                    (_, idx) => idx !== i
+                  );
+                  onUpdateShapePoints(currentSelected.id, nextPts, true);
+                }
+                return;
+              }
+              setActiveEditHandle({ kind: 'vertex', index: i });
+              hasMovedRef.current = false;
+              return;
+            }
+          }
+
+          const segCount = currentSelected.isOpenPath
+            ? sPts.length - 1
+            : sPts.length;
+          for (let i = 0; i < segCount; i++) {
+            const a = sPts[i];
+            const b = sPts[(i + 1) % sPts.length];
+            if (Math.hypot(b.x - a.x, b.y - a.y) < 26) continue;
+            const mx = (a.x + b.x) / 2;
+            const my = (a.y + b.y) / 2;
+            if (Math.hypot(sx - mx, sy - my) <= 9) {
+              const pa = currentSelected.points[i];
+              const pb =
+                currentSelected.points[(i + 1) % currentSelected.points.length];
+              const midWorld = {
+                x: Number(((pa.x + pb.x) / 2).toFixed(3)),
+                y: Number(((pa.y + pb.y) / 2).toFixed(3)),
+              };
+              const nextPts = [
+                ...currentSelected.points.slice(0, i + 1),
+                midWorld,
+                ...currentSelected.points.slice(i + 1),
+              ];
+              onUpdateShapePoints(currentSelected.id, nextPts, false);
+              setActiveEditHandle({ kind: 'vertex', index: i + 1 });
+              hasMovedRef.current = true;
+              return;
+            }
+          }
+        }
+
+        // 2b. 檢查旋轉控制桿與 8 個縮放方塊
+        const bounds = getPolygonBounds(currentSelected.points);
+        const tl = worldToScreen({ x: bounds.minX, y: bounds.minY });
+        const br = worldToScreen({ x: bounds.maxX, y: bounds.maxY });
+        const pad = 6;
+        const bx = tl.x - pad;
+        const by = tl.y - pad;
+        const bw = Math.max(12, br.x - tl.x + pad * 2);
+        const bh = Math.max(12, br.y - tl.y + pad * 2);
+
+        const rotAnchorX = bx + bw / 2;
+        const rotHandleY = by - 24;
+        if (Math.hypot(sx - rotAnchorX, sy - rotHandleY) <= 10) {
+          const center = { x: bounds.cx, y: bounds.cy };
+          const startAngle = Math.atan2(
+            rawWorld.y - center.y,
+            rawWorld.x - center.x
+          );
+          setActiveEditHandle({
+            kind: 'rotate',
+            center,
+            startAngle,
+            origPoints: currentSelected.points,
+          });
+          setLiveRotateDeg(0);
+          hasMovedRef.current = false;
+          return;
+        }
+
+        const scaleSpecs: Array<{
+          id: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w';
+          sx: number;
+          sy: number;
+          anchor: Point2D;
+        }> = [
+          { id: 'nw', sx: bx, sy: by, anchor: { x: bounds.maxX, y: bounds.maxY } },
+          { id: 'n', sx: bx + bw / 2, sy: by, anchor: { x: bounds.cx, y: bounds.maxY } },
+          { id: 'ne', sx: bx + bw, sy: by, anchor: { x: bounds.minX, y: bounds.maxY } },
+          { id: 'e', sx: bx + bw, sy: by + bh / 2, anchor: { x: bounds.minX, y: bounds.cy } },
+          { id: 'se', sx: bx + bw, sy: by + bh, anchor: { x: bounds.minX, y: bounds.minY } },
+          { id: 's', sx: bx + bw / 2, sy: by + bh, anchor: { x: bounds.cx, y: bounds.minY } },
+          { id: 'sw', sx: bx, sy: by + bh, anchor: { x: bounds.maxX, y: bounds.minY } },
+          { id: 'w', sx: bx, sy: by + bh / 2, anchor: { x: bounds.maxX, y: bounds.cy } },
+        ];
+
+        for (const h of scaleSpecs) {
+          if (Math.abs(sx - h.sx) <= 7 && Math.abs(sy - h.sy) <= 7) {
+            setActiveEditHandle({
+              kind: 'scale',
+              handleId: h.id,
+              anchor: h.anchor,
+              origWidth: bounds.width,
+              origHeight: bounds.height,
+              origPoints: currentSelected.points,
+            });
+            hasMovedRef.current = false;
+            return;
+          }
+        }
+      }
+
       for (const op of [...openings].reverse()) {
         const wall = activeFloorShapes.find((s) => s.id === op.wallId);
         if (!wall) continue;
@@ -1267,10 +1751,132 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     setPreviewPoints([snappedWorld]);
   };
 
-  const handleMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
-    const { sx, sy, rawWorld, snappedWorld, cornerHit } = getCoords(e);
+  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const sx = e.clientX - rect.left;
+    const sy = e.clientY - rect.top;
+
+    if (activePointersRef.current.has(e.pointerId)) {
+      activePointersRef.current.set(e.pointerId, { x: sx, y: sy });
+    }
+
+    // 若觸控移動超過 8px，取消長按計時器
+    if (
+      e.pointerType === 'touch' &&
+      touchOriginRef.current &&
+      Math.hypot(sx - touchOriginRef.current.x, sy - touchOriginRef.current.y) > 8
+    ) {
+      clearLongPress();
+    }
+
+    // iPad 雙指捏合縮放與平移
+    if (activePointersRef.current.size === 2 && pinchStartRef.current) {
+      const pts = Array.from(activePointersRef.current.values());
+      const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+      const midX = (pts[0].x + pts[1].x) / 2;
+      const midY = (pts[0].y + pts[1].y) / 2;
+
+      const ps = pinchStartRef.current;
+      const nextZoom = Math.min(4, Math.max(0.25, ps.origZoom * (dist / ps.dist)));
+      const worldMidX =
+        (ps.midX - canvasSize.width / 2 - ps.origPanX) /
+        (PIXELS_PER_METER * ps.origZoom);
+      const worldMidY =
+        (ps.midY - canvasSize.height / 2 - ps.origPanY) /
+        (PIXELS_PER_METER * ps.origZoom);
+      const nextPpm = PIXELS_PER_METER * nextZoom;
+
+      setZoom(nextZoom);
+      setPanOffset({
+        x: midX - canvasSize.width / 2 - worldMidX * nextPpm,
+        y: midY - canvasSize.height / 2 - worldMidY * nextPpm,
+      });
+      return;
+    }
+
+    // 滑鼠中鍵平移畫布
+    if (isPanning && panStartRef.current) {
+      const dx = e.clientX - panStartRef.current.clientX;
+      const dy = e.clientY - panStartRef.current.clientY;
+      setPanOffset({
+        x: panStartRef.current.origPanX + dx,
+        y: panStartRef.current.origPanY + dy,
+      });
+      return;
+    }
+
+    const { rawWorld, snappedWorld, cornerHit } = getCoords(e);
     setHoverWorld(snappedWorld);
     setSnappedCornerTarget(cornerHit);
+
+    // 處理互動控制點拖曳（頂點移動 / 外框縮放 / 旋轉桿）
+    if (activeTool === 'select' && activeEditHandle && selectedId) {
+      const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
+      if (!currentSelected) return;
+
+      if (activeEditHandle.kind === 'vertex') {
+        const nextPts = currentSelected.points.map((pt, idx) =>
+          idx === activeEditHandle.index ? snappedWorld : pt
+        );
+        onUpdateShapePoints(selectedId, nextPts, false);
+        hasMovedRef.current = true;
+        return;
+      }
+
+      if (activeEditHandle.kind === 'rotate') {
+        let delta =
+          Math.atan2(
+            rawWorld.y - activeEditHandle.center.y,
+            rawWorld.x - activeEditHandle.center.x
+          ) - activeEditHandle.startAngle;
+        if (e.shiftKey) {
+          const step = (15 * Math.PI) / 180;
+          delta = Math.round(delta / step) * step;
+        }
+        setLiveRotateDeg(Math.round((delta * 180) / Math.PI));
+        const nextPts = rotatePolygon(
+          activeEditHandle.origPoints,
+          activeEditHandle.center,
+          delta
+        );
+        onUpdateShapePoints(selectedId, nextPts, false);
+        hasMovedRef.current = true;
+        return;
+      }
+
+      if (activeEditHandle.kind === 'scale') {
+        const { handleId, anchor, origWidth, origHeight, origPoints } =
+          activeEditHandle;
+        let sxScale = 1;
+        let syScale = 1;
+        if (handleId.includes('e') || handleId.includes('w')) {
+          sxScale = Math.max(
+            0.08,
+            Math.abs(snappedWorld.x - anchor.x) / Math.max(0.05, origWidth)
+          );
+        }
+        if (handleId.includes('n') || handleId.includes('s')) {
+          syScale = Math.max(
+            0.08,
+            Math.abs(snappedWorld.y - anchor.y) / Math.max(0.05, origHeight)
+          );
+        }
+        if (
+          e.shiftKey &&
+          handleId.length === 2
+        ) {
+          const uni = Math.max(sxScale, syScale);
+          sxScale = uni;
+          syScale = uni;
+        }
+        const nextPts = scalePolygon(origPoints, anchor, sxScale, syScale);
+        onUpdateShapePoints(selectedId, nextPts, false);
+        hasMovedRef.current = true;
+        return;
+      }
+    }
 
     // 門窗放置預覽沿牆吸附
     if (pendingOpeningPreset) {
@@ -1358,6 +1964,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     switch (activeTool) {
       case 'rectangle':
       case 'slab-cutout':
+      case 'floor-zone':
         setPreviewPoints(
           generateRectanglePoints(dragStartWorld, snappedWorld, e.shiftKey)
         );
@@ -1380,7 +1987,30 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     }
   };
 
-  const handleMouseUp = () => {
+  const handlePointerUp = (e: React.PointerEvent<HTMLCanvasElement>) => {
+    clearLongPress();
+    activePointersRef.current.delete(e.pointerId);
+    if (activePointersRef.current.size < 2) {
+      pinchStartRef.current = null;
+    }
+
+    if (isPanning) {
+      setIsPanning(false);
+      panStartRef.current = null;
+      return;
+    }
+
+    if (activeEditHandle && selectedId) {
+      const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
+      if (hasMovedRef.current && currentSelected) {
+        onUpdateShapePoints(selectedId, currentSelected.points, true);
+      }
+      setActiveEditHandle(null);
+      setLiveRotateDeg(null);
+      hasMovedRef.current = false;
+      return;
+    }
+
     if (isMovingOpening) {
       setIsMovingOpening(false);
       return;
@@ -1437,6 +2067,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    if (activeTool === 'floor-zone') {
+      if (hasValidBounds(previewPoints)) {
+        onCreateShape('rectangle', previewPoints, { isFloorZone: true });
+      }
+      setPreviewPoints([]);
+      return;
+    }
+
     if (activeTool !== 'select' && activeTool !== 'polygon') {
       if (hasValidBounds(previewPoints)) {
         onCreateShape(activeTool, previewPoints, {
@@ -1458,6 +2096,31 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     }
   };
 
+  /** 滑鼠右鍵：先檢查是否點擊到頂點刪點，否則彈出物件功能選單 */
+  const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
+    e.preventDefault();
+    const { sx, sy, rawWorld } = getCoords(e);
+
+    if (activeTool === 'select' && selectedId) {
+      const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
+      if (currentSelected && currentSelected.points.length <= 36) {
+        const sPts = currentSelected.points.map(worldToScreen);
+        for (let i = 0; i < sPts.length; i++) {
+          if (Math.hypot(sx - sPts[i].x, sy - sPts[i].y) <= 9) {
+            const minPts = currentSelected.isOpenPath ? 2 : 3;
+            if (currentSelected.points.length > minPts) {
+              const nextPts = currentSelected.points.filter((_, idx) => idx !== i);
+              onUpdateShapePoints(currentSelected.id, nextPts, true);
+            }
+            return;
+          }
+        }
+      }
+    }
+
+    openContextMenuAt(sx, sy, rawWorld);
+  };
+
   const isGeoToolActive =
     activeTool === 'pentagon' || activeTool === 'hexagon' || activeTool === 'star';
 
@@ -1475,22 +2138,25 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     >
       <canvas
         ref={canvasRef}
-        onMouseDown={handleMouseDown}
-        onMouseMove={handleMouseMove}
-        onMouseUp={handleMouseUp}
-        onMouseLeave={() => {
+        onPointerDown={handlePointerDown}
+        onPointerMove={handlePointerMove}
+        onPointerUp={handlePointerUp}
+        onPointerCancel={handlePointerUp}
+        onPointerLeave={() => {
           setHoverWorld(null);
           setSnappedCornerTarget(null);
           setPendingWallSnap(null);
-          if (isDrawingDrag) handleMouseUp();
         }}
         onDoubleClick={handleDoubleClick}
-        className={`block h-full w-full ${
-          pendingOpeningPreset
-            ? 'cursor-cell'
-            : activeTool === 'select'
-              ? 'cursor-default'
-              : 'cursor-crosshair'
+        onContextMenu={handleContextMenu}
+        className={`block h-full w-full touch-none ${
+          isPanning
+            ? 'cursor-grabbing'
+            : pendingOpeningPreset
+              ? 'cursor-cell'
+              : activeTool === 'select'
+                ? 'cursor-default'
+                : 'cursor-crosshair'
         }`}
       />
 
@@ -1768,12 +2434,154 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 右鍵 / 平板長按彈出功能選單 */}
+      {contextMenu && (
+        <div
+          style={{
+            left: Math.min(contextMenu.x, Math.max(12, canvasSize.width - 170)),
+            top: Math.min(contextMenu.y, Math.max(12, canvasSize.height - 210)),
+          }}
+          className="absolute z-30 w-40 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95 p-1 text-xs shadow-2xl backdrop-blur-md"
+        >
+          {contextMenu.targetKind === 'shape' && contextMenu.targetId && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  onDuplicateSelected();
+                  setContextMenu(null);
+                }}
+                className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5 text-sky-400" />
+                複製物件
+              </button>
+              {onConvertShapeToWall &&
+                !activeFloorShapes.find((s) => s.id === contextMenu.targetId)
+                  ?.isWall && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onConvertShapeToWall(contextMenu.targetId!);
+                      setContextMenu(null);
+                    }}
+                    className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-slate-800"
+                  >
+                    <Wand2 className="h-3.5 w-3.5" />
+                    轉為建築牆體
+                  </button>
+                )}
+            </>
+          )}
+
+          {contextMenu.targetKind !== 'canvas' && (
+            <button
+              type="button"
+              onClick={() => {
+                onDeleteSelected();
+                setContextMenu(null);
+              }}
+              className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300 hover:bg-rose-500/20"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              刪除選取項目
+            </button>
+          )}
+
+          {contextMenu.targetKind !== 'canvas' && (
+            <div className="my-1 h-px bg-slate-800" />
+          )}
+
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={() => {
+              onUndo();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-35"
+          >
+            <Undo2 className="h-3.5 w-3.5 text-indigo-400" />
+            回復上一步
+          </button>
+
+          <button
+            type="button"
+            disabled={!canRedo}
+            onClick={() => {
+              onRedo();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-35"
+          >
+            <Redo2 className="h-3.5 w-3.5 text-indigo-400" />
+            重做下一步
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setZoom(1);
+              setPanOffset({ x: 0, y: 0 });
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-300 hover:bg-slate-800"
+          >
+            <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
+            重設畫布視角
+          </button>
+        </div>
+      )}
+
+      {/* 右下角 2D 縮放與重設視角控制列 */}
+      <div className="absolute bottom-3 right-3 z-10 flex items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/80 px-1.5 py-1 text-xs text-slate-200 shadow-lg backdrop-blur-md">
+        <button
+          type="button"
+          onClick={() =>
+            zoomAtScreenPoint(
+              zoom * 0.85,
+              canvasSize.width / 2,
+              canvasSize.height / 2
+            )
+          }
+          className="rounded p-1 hover:bg-slate-800"
+          title="縮小 2D 畫布"
+        >
+          <ZoomOut className="h-3.5 w-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={() => {
+            setZoom(1);
+            setPanOffset({ x: 0, y: 0 });
+          }}
+          className="min-w-[44px] rounded px-1.5 py-0.5 text-center font-mono text-[11px] hover:bg-slate-800"
+          title="點擊重設為 100% 並置中"
+        >
+          {Math.round(zoom * 100)}%
+        </button>
+        <button
+          type="button"
+          onClick={() =>
+            zoomAtScreenPoint(
+              zoom * 1.18,
+              canvasSize.width / 2,
+              canvasSize.height / 2
+            )
+          }
+          className="rounded p-1 hover:bg-slate-800"
+          title="放大 2D 畫布"
+        >
+          <ZoomIn className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
       <div className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
         {pendingOpeningPreset
-          ? '移動滑鼠至牆體中心線即可自動吸附並對齊角度，點擊完成挖洞放置'
+          ? '點擊牆體即可自動吸附放置門窗（支援 iPad 觸控）'
           : isDirectWall
-            ? '直接畫牆：繪製牆體後可從右側「門窗元件庫」選取門窗並點擊牆體挖洞'
-            : '按住左鍵拖曳繪製閉合圖形，右側 3D 視窗將即時擠出生成'}
+            ? '滾輪/雙指縮放 · 右鍵/長按開啟功能選單 · 繪製牆體後可放置門窗與樓梯'
+            : '滾輪/雙指縮放 · 右鍵/長按物件可開啟刪除/複製/回復選單'}
       </div>
     </div>
   );

@@ -6,6 +6,8 @@ import {
   Hexagon,
   Magnet,
   MousePointer2,
+  PanelLeft,
+  PanelTop,
   PenTool,
   Pentagon,
   Redo2,
@@ -26,6 +28,8 @@ import type {
   CirculationPreset,
   DrawTool,
   FloorLevel,
+  FurnitureItem,
+  FurniturePreset,
   OpeningItem,
   OpeningPreset,
   Point2D,
@@ -34,6 +38,7 @@ import type {
   VerticalItem,
   WallSettings,
 } from '../types/scene';
+import { drawFurnitureSymbol, getFurnitureFootprint } from '../utils/furniture2d';
 import {
   generateArcPoints,
   generateCirclePoints,
@@ -76,11 +81,14 @@ interface Canvas2DEditorProps {
   shapes: Shape2DItem[];
   openings: OpeningItem[];
   circulations: VerticalItem[];
+  furnitures: FurnitureItem[];
   selectedId: string | null;
   selectedOpeningId: string | null;
   selectedCirculationId: string | null;
+  selectedFurnitureId: string | null;
   pendingOpeningPreset: OpeningPreset | null;
   pendingCirculationPreset: CirculationPreset | null;
+  pendingFurniturePreset: FurniturePreset | null;
   activeTool: DrawTool;
   snapEnabled: boolean;
   canUndo: boolean;
@@ -88,16 +96,24 @@ interface Canvas2DEditorProps {
   onSelectShape: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
   onSelectCirculation: (id: string | null) => void;
+  onSelectFurniture: (id: string | null) => void;
   onCancelPendingOpening: () => void;
   onCancelPendingCirculation: () => void;
+  onCancelPendingFurniture: () => void;
   onPlaceOpening: (preset: OpeningPreset, snap: WallSnapResult) => void;
   onPlaceCirculation: (
     preset: CirculationPreset,
     position: Point2D,
     rotationDeg: number
   ) => void;
+  onPlaceFurniture: (
+    preset: FurniturePreset,
+    position: Point2D,
+    rotationDeg: number
+  ) => void;
   onMoveOpening: (id: string, snap: WallSnapResult) => void;
   onMoveCirculation: (id: string, position: Point2D, rotationDeg?: number) => void;
+  onMoveFurniture: (id: string, position: Point2D, rotationDeg?: number) => void;
   onAddSlabCutout: (floorId: string, polygon: Point2D[]) => void;
   onChangeTool: (tool: DrawTool) => void;
   onToggleSnap: () => void;
@@ -182,11 +198,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   shapes,
   openings,
   circulations,
+  furnitures,
   selectedId,
   selectedOpeningId,
   selectedCirculationId,
+  selectedFurnitureId,
   pendingOpeningPreset,
   pendingCirculationPreset,
+  pendingFurniturePreset,
   activeTool,
   snapEnabled,
   canUndo,
@@ -194,12 +213,16 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onSelectShape,
   onSelectOpening,
   onSelectCirculation,
+  onSelectFurniture,
   onCancelPendingOpening,
   onCancelPendingCirculation,
+  onCancelPendingFurniture,
   onPlaceOpening,
   onPlaceCirculation,
+  onPlaceFurniture,
   onMoveOpening,
   onMoveCirculation,
+  onMoveFurniture,
   onAddSlabCutout,
   onChangeTool,
   onToggleSnap,
@@ -230,16 +253,26 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     position: Point2D;
     rotationDeg: number;
   } | null>(null);
+  const [pendingFurniturePreview, setPendingFurniturePreview] = useState<{
+    position: Point2D;
+    rotationDeg: number;
+  } | null>(null);
 
   const [isDrawingDrag, setIsDrawingDrag] = useState(false);
   const [dragStartWorld, setDragStartWorld] = useState<Point2D | null>(null);
   const [previewPoints, setPreviewPoints] = useState<Point2D[]>([]);
   const [freehandAutoClose, setFreehandAutoClose] = useState(true);
   const [showGeoMenu, setShowGeoMenu] = useState(false);
+  const [userToolbarLayout, setUserToolbarLayout] = useState<
+    'horizontal' | 'vertical' | null
+  >(null);
+  const [snapStep, setSnapStep] = useState<number>(0.5);
+  const [showSnapMenu, setShowSnapMenu] = useState(false);
 
   const [isMovingShape, setIsMovingShape] = useState(false);
   const [isMovingOpening, setIsMovingOpening] = useState(false);
   const [isMovingCirculation, setIsMovingCirculation] = useState(false);
+  const [isMovingFurniture, setIsMovingFurniture] = useState(false);
   const moveLastWorldRef = useRef<Point2D | null>(null);
   const hasMovedRef = useRef(false);
 
@@ -456,9 +489,15 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           setPendingCircPreview(null);
           return;
         }
+        if (pendingFurniturePreset) {
+          onCancelPendingFurniture();
+          setPendingFurniturePreview(null);
+          return;
+        }
         onSelectShape(null);
         onSelectOpening(null);
         onSelectCirculation(null);
+        onSelectFurniture(null);
       }
       if (e.key === 'Enter' && activeTool === 'polygon' && polyPoints.length >= 2) {
         if (isDirectWall) {
@@ -504,7 +543,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       }
     }
 
-    const snappedWorld = cornerHit ?? snapPoint(rawWorld, snapEnabled);
+    const snappedWorld =
+      cornerHit ?? snapPoint(rawWorld, snapEnabled, snapStep);
     return { sx, sy, rawWorld, snappedWorld, cornerHit };
   };
 
@@ -898,8 +938,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.stroke();
     };
 
-    drawGrid(pixelsPerMeter * 0.25, 'rgba(148, 163, 184, 0.08)');
-    drawGrid(pixelsPerMeter, 'rgba(148, 163, 184, 0.18)');
+    const minorGridPx = pixelsPerMeter * (snapEnabled ? snapStep : 0.25);
+    if (minorGridPx >= 8) {
+      drawGrid(minorGridPx, 'rgba(148, 163, 184, 0.08)');
+    }
+    const majorGridPx = pixelsPerMeter * (snapEnabled && snapStep >= 1 ? snapStep : 1);
+    if (majorGridPx >= 10) {
+      drawGrid(majorGridPx, 'rgba(148, 163, 184, 0.18)');
+    }
 
     ctx.strokeStyle = 'rgba(99, 102, 241, 0.5)';
     ctx.lineWidth = 1.25;
@@ -1075,6 +1121,44 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     activeFloorCirculations.forEach((circ) => {
       drawCirculationSymbol(ctx, circ, circ.id === selectedCirculationId, false);
     });
+
+    // 繪製目前樓層的室內家具平面圖例
+    furnitures
+      .filter((f) => f.floorId === activeFloorId)
+      .forEach((fur) => {
+        drawFurnitureSymbol(
+          ctx,
+          fur,
+          fur.id === selectedFurnitureId,
+          false,
+          worldToScreen,
+          PIXELS_PER_METER * zoom
+        );
+      });
+
+    // 繪製正在放置預覽的室內家具
+    if (pendingFurniturePreset && pendingFurniturePreview) {
+      drawFurnitureSymbol(
+        ctx,
+        {
+          id: 'preview-fur',
+          name: pendingFurniturePreset.label,
+          type: pendingFurniturePreset.type,
+          category: pendingFurniturePreset.category,
+          floorId: activeFloorId,
+          position: pendingFurniturePreview.position,
+          rotationDeg: pendingFurniturePreview.rotationDeg,
+          widthCm: pendingFurniturePreset.widthCm,
+          depthCm: pendingFurniturePreset.depthCm,
+          heightCm: pendingFurniturePreset.heightCm,
+          materialId: pendingFurniturePreset.defaultMaterialId,
+        },
+        true,
+        true,
+        worldToScreen,
+        PIXELS_PER_METER * zoom
+      );
+    }
 
     // 繪製正在放置預覽的樓梯或電梯
     if (pendingCirculationPreset && pendingCircPreview) {
@@ -1360,17 +1444,23 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     lowerFloor,
     activeFloorId,
     activeFloorIndex,
+    snapEnabled,
+    snapStep,
     shapes,
     activeFloorShapes,
     openings,
     activeFloorCirculations,
+    furnitures,
     selectedId,
     selectedOpeningId,
     selectedCirculationId,
+    selectedFurnitureId,
     pendingOpeningPreset,
     pendingWallSnap,
     pendingCirculationPreset,
     pendingCircPreview,
+    pendingFurniturePreset,
+    pendingFurniturePreview,
     activeTool,
     polyPoints,
     hoverWorld,
@@ -1569,6 +1659,18 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    // 1.6 室內家具放置模式：靠近牆體時自動平行貼牆旋轉
+    if (pendingFurniturePreset) {
+      const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.9);
+      const pos = pendingFurniturePreview?.position ?? snappedWorld;
+      const rot =
+        pendingFurniturePreview?.rotationDeg ??
+        (wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : 0);
+      onPlaceFurniture(pendingFurniturePreset, pos, rot);
+      setPendingFurniturePreview(null);
+      return;
+    }
+
     // 2. 選取工具：優先檢查是否命中已選取圖形的互動控制點（旋轉桿 / 縮放方塊 / 頂點 / 中點+）
     if (activeTool === 'select') {
       const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
@@ -1707,8 +1809,24 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (isPointInPolygon(rawWorld, fp)) {
           onSelectShape(null);
           onSelectOpening(null);
+          onSelectFurniture(null);
           onSelectCirculation(circ.id);
           setIsMovingCirculation(true);
+          return;
+        }
+      }
+
+      const activeFloorFurnitures = furnitures.filter(
+        (f) => f.floorId === activeFloorId
+      );
+      for (const fur of [...activeFloorFurnitures].reverse()) {
+        const fp = getFurnitureFootprint(fur);
+        if (isPointInPolygon(rawWorld, fp)) {
+          onSelectShape(null);
+          onSelectOpening(null);
+          onSelectCirculation(null);
+          onSelectFurniture(fur.id);
+          setIsMovingFurniture(true);
           return;
         }
       }
@@ -1723,6 +1841,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
       onSelectOpening(null);
       onSelectCirculation(null);
+      onSelectFurniture(null);
       if (hit) {
         onSelectShape(hit.id);
         setIsMovingShape(true);
@@ -1900,11 +2019,30 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    // 家具放置預覽（靠近牆體時自動平行吸附角度）
+    if (pendingFurniturePreset) {
+      const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.9);
+      const rot = wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : 0;
+      setPendingFurniturePreview({
+        position: snappedWorld,
+        rotationDeg: rot,
+      });
+      return;
+    }
+
     // 拖曳移動已放置的樓梯/電梯（靠近牆體自動平行對齊）
     if (activeTool === 'select' && isMovingCirculation && selectedCirculationId) {
       const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.55);
       const rot = wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : undefined;
       onMoveCirculation(selectedCirculationId, snappedWorld, rot);
+      return;
+    }
+
+    // 拖曳移動已放置的家具（靠近牆體自動平行對齊）
+    if (activeTool === 'select' && isMovingFurniture && selectedFurnitureId) {
+      const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.55);
+      const rot = wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : undefined;
+      onMoveFurniture(selectedFurnitureId, snappedWorld, rot);
       return;
     }
 
@@ -2019,6 +2157,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       setIsMovingCirculation(false);
       return;
     }
+    if (isMovingFurniture) {
+      setIsMovingFurniture(false);
+      return;
+    }
 
     if (isMovingShape && selectedId) {
       if (hasMovedRef.current) {
@@ -2124,6 +2266,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const isGeoToolActive =
     activeTool === 'pentagon' || activeTool === 'hexagon' || activeTool === 'star';
 
+  const isNarrowCanvas = canvasSize.width > 0 && canvasSize.width < 520;
+  const toolbarLayout: 'horizontal' | 'vertical' =
+    userToolbarLayout ?? (isNarrowCanvas ? 'vertical' : 'horizontal');
+
   const toolButtonClass = (active: boolean) =>
     `relative flex h-8 w-8 items-center justify-center rounded-lg transition ${
       active
@@ -2160,9 +2306,15 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         }`}
       />
 
-      {/* 上方半透明毛玻璃浮動式工具選單（僅顯示 3D 時自動隱藏） */}
+      {/* 半透明毛玻璃浮動式工具選單（畫面縮小時自動直立，亦支援手動切換橫式 / 直立） */}
       {!hideToolbar && (
-      <div className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/75 px-2 py-1.5 shadow-xl backdrop-blur-md">
+      <div
+        className={`absolute z-20 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/75 shadow-xl backdrop-blur-md ${
+          toolbarLayout === 'horizontal'
+            ? 'left-1/2 top-3 -translate-x-1/2 flex-row px-2 py-1.5'
+            : 'left-3 top-1/2 max-h-[calc(100%-24px)] -translate-y-1/2 flex-col overflow-y-auto px-1.5 py-2'
+        }`}
+      >
         <button
           type="button"
           onClick={() => onChangeTool('select')}
@@ -2172,7 +2324,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           <MousePointer2 className="h-4 w-4" />
         </button>
 
-        <div className="mx-0.5 h-5 w-px bg-slate-700/70" />
+        <div
+          className={
+            toolbarLayout === 'horizontal'
+              ? 'mx-0.5 h-5 w-px bg-slate-700/70'
+              : 'my-0.5 h-px w-5 bg-slate-700/70'
+          }
+        />
 
         <button
           type="button"
@@ -2260,7 +2418,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           </button>
 
           {showGeoMenu && (
-            <div className="absolute left-0 top-10 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md">
+            <div
+              className={`absolute flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md ${
+                toolbarLayout === 'horizontal' ? 'left-0 top-10' : 'left-10 top-0'
+              }`}
+            >
               <button
                 type="button"
                 onClick={() => {
@@ -2298,7 +2460,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           )}
         </div>
 
-        <div className="mx-0.5 h-5 w-px bg-slate-700/70" />
+        <div
+          className={
+            toolbarLayout === 'horizontal'
+              ? 'mx-0.5 h-5 w-px bg-slate-700/70'
+              : 'my-0.5 h-px w-5 bg-slate-700/70'
+          }
+        />
 
         <button
           type="button"
@@ -2320,14 +2488,85 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           <Redo2 className="h-4 w-4" />
         </button>
 
-        <button
-          type="button"
-          onClick={onToggleSnap}
-          className={toolButtonClass(snapEnabled)}
-          title={snapEnabled ? '網格吸附：開啟' : '網格吸附：關閉'}
-        >
-          <Magnet className="h-4 w-4" />
-        </button>
+        <div className="relative flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={onToggleSnap}
+            className={toolButtonClass(snapEnabled)}
+            title={snapEnabled ? `格線粘住：開啟 (${snapStep}m)` : '格線粘住：關閉'}
+          >
+            <Magnet className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setShowSnapMenu((v) => !v)}
+            className={`rounded px-1 py-0.5 font-mono text-[10px] transition ${
+              snapEnabled
+                ? 'bg-indigo-600/30 text-indigo-200 hover:bg-indigo-600/50'
+                : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+            }`}
+            title="設定格線粘住間距（0.1 ~ 100 m）"
+          >
+            {snapStep}m
+          </button>
+
+          {showSnapMenu && (
+            <div
+              className={`absolute z-30 w-44 rounded-lg border border-slate-700 bg-slate-900/95 p-2 shadow-xl backdrop-blur-md ${
+                toolbarLayout === 'horizontal' ? 'right-0 top-10' : 'left-10 top-0'
+              }`}
+            >
+              <div className="mb-1.5 flex items-center justify-between text-[10px] text-slate-400">
+                <span>格線間距 (m)</span>
+                <button
+                  type="button"
+                  onClick={() => setShowSnapMenu(false)}
+                  className="text-slate-400 hover:text-white"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              </div>
+              <div className="grid grid-cols-5 gap-1">
+                {[0.1, 0.25, 0.5, 1, 2, 5, 10, 25, 50, 100].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => {
+                      setSnapStep(val);
+                      if (!snapEnabled) onToggleSnap();
+                      setShowSnapMenu(false);
+                    }}
+                    className={`rounded border py-1 font-mono text-[10px] transition ${
+                      snapStep === val
+                        ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                        : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
+                    }`}
+                  >
+                    {val}
+                  </button>
+                ))}
+              </div>
+              <div className="mt-1.5 flex items-center gap-1">
+                <input
+                  type="number"
+                  min={0.1}
+                  max={100}
+                  step={0.1}
+                  value={snapStep}
+                  onChange={(e) => {
+                    const v = parseFloat(e.target.value);
+                    if (!Number.isNaN(v)) {
+                      setSnapStep(Math.min(100, Math.max(0.1, v)));
+                      if (!snapEnabled) onToggleSnap();
+                    }
+                  }}
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-slate-100"
+                />
+                <span className="text-[10px] text-slate-400">m</span>
+              </div>
+            </div>
+          )}
+        </div>
 
         <button
           type="button"
@@ -2337,6 +2576,35 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           title="清空 2D 畫布與 3D 模型"
         >
           <Trash2 className="h-4 w-4" />
+        </button>
+
+        <div
+          className={
+            toolbarLayout === 'horizontal'
+              ? 'mx-0.5 h-5 w-px bg-slate-700/70'
+              : 'my-0.5 h-px w-5 bg-slate-700/70'
+          }
+        />
+
+        <button
+          type="button"
+          onClick={() =>
+            setUserToolbarLayout(
+              toolbarLayout === 'horizontal' ? 'vertical' : 'horizontal'
+            )
+          }
+          className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-300 transition hover:bg-slate-800 hover:text-white"
+          title={
+            toolbarLayout === 'horizontal'
+              ? '切換為左側直立工具列'
+              : '切換為頂部橫式工具列'
+          }
+        >
+          {toolbarLayout === 'horizontal' ? (
+            <PanelLeft className="h-4 w-4" />
+          ) : (
+            <PanelTop className="h-4 w-4" />
+          )}
         </button>
       </div>
       )}
@@ -2371,6 +2639,25 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             onClick={() => {
               onCancelPendingCirculation();
               setPendingCircPreview(null);
+            }}
+            className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
+            title="取消放置 (Esc)"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
+      {pendingFurniturePreset && (
+        <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-emerald-500/50 bg-slate-900/90 px-3 py-1.5 text-xs text-emerald-200 shadow-lg backdrop-blur-md">
+          <span>
+            正在放置「{pendingFurniturePreset.label}」：點擊畫布放置（靠近牆體自動平行吸附）
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              onCancelPendingFurniture();
+              setPendingFurniturePreview(null);
             }}
             className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
             title="取消放置 (Esc)"

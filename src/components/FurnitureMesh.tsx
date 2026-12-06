@@ -1,0 +1,434 @@
+import React from 'react';
+import type { ThreeEvent } from '@react-three/fiber';
+import {
+  FURNITURE_MATERIAL_OPTIONS,
+  type FloorLevel,
+  type FurnitureItem,
+} from '../types/scene';
+
+interface FurnitureMeshProps {
+  item: FurnitureItem;
+  floor: FloorLevel;
+  isSelected: boolean;
+  onSelect: (id: string) => void;
+}
+
+/**
+ * 程式化低多邊形精緻 3D 家具模型（統一使用 MeshStandardMaterial，確保 GLB / USDZ 完美匯出）
+ */
+export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
+  item,
+  floor,
+  isSelected,
+  onSelect,
+}) => {
+  const w = Math.max(0.2, item.widthCm / 100);
+  const d = Math.max(0.2, item.depthCm / 100);
+  const h = Math.max(0.2, item.heightCm / 100);
+
+  const matSpec =
+    FURNITURE_MATERIAL_OPTIONS.find((m) => m.id === item.materialId) ??
+    FURNITURE_MATERIAL_OPTIONS[0];
+
+  const floorTopY = floor.flooring.enabled
+    ? floor.flooring.thicknessCm / 100 + 0.002
+    : 0.002;
+
+  const rotY = (-item.rotationDeg * Math.PI) / 180;
+  const emissive = isSelected ? '#312e81' : '#000000';
+  const emissiveIntensity = isSelected ? 0.25 : 0;
+
+  const mainMat = {
+    color: matSpec.color,
+    roughness: matSpec.roughness,
+    metalness: matSpec.metalness,
+    emissive,
+    emissiveIntensity,
+  };
+
+  const woodAccent = {
+    color: '#8b5a2b',
+    roughness: 0.68,
+    metalness: 0.04,
+    emissive,
+    emissiveIntensity,
+  };
+
+  const metalAccent = {
+    color: '#94a3b8',
+    roughness: 0.3,
+    metalness: 0.78,
+    emissive,
+    emissiveIntensity,
+  };
+
+  const whiteCeramic = {
+    color: '#f8fafc',
+    roughness: 0.28,
+    metalness: 0.05,
+    emissive,
+    emissiveIntensity,
+  };
+
+  const handleClick = (e: ThreeEvent<MouseEvent>) => {
+    e.stopPropagation();
+    onSelect(item.id);
+  };
+
+  const renderBody = () => {
+    switch (item.type) {
+      case 'sofa-3':
+      case 'armchair': {
+        const armW = item.type === 'sofa-3' ? 0.14 : 0.11;
+        const backD = 0.16;
+        const seatH = h * 0.48;
+        return (
+          <>
+            {/* 底座 */}
+            <mesh position={[0, seatH / 2 + 0.05, 0.04]} castShadow receiveShadow>
+              <boxGeometry args={[w - armW * 2, seatH - 0.05, d - backD]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 椅背 */}
+            <mesh position={[0, h / 2 + 0.02, -d / 2 + backD / 2]} castShadow receiveShadow>
+              <boxGeometry args={[w, h - 0.04, backD]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 左右扶手 */}
+            <mesh position={[-w / 2 + armW / 2, h * 0.36, 0]} castShadow receiveShadow>
+              <boxGeometry args={[armW, h * 0.62, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[w / 2 - armW / 2, h * 0.36, 0]} castShadow receiveShadow>
+              <boxGeometry args={[armW, h * 0.62, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 桌腳 */}
+            <mesh position={[-w / 2 + 0.08, 0.025, -d / 2 + 0.08]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+            <mesh position={[w / 2 - 0.08, 0.025, -d / 2 + 0.08]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+            <mesh position={[-w / 2 + 0.08, 0.025, d / 2 - 0.08]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+            <mesh position={[w / 2 - 0.08, 0.025, d / 2 - 0.08]} castShadow>
+              <boxGeometry args={[0.05, 0.05, 0.05]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+          </>
+        );
+      }
+
+      case 'coffee-table': {
+        const legH = h - 0.05;
+        return (
+          <>
+            <mesh position={[0, h - 0.025, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.05, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {[
+              [-w / 2 + 0.06, -d / 2 + 0.06],
+              [w / 2 - 0.06, -d / 2 + 0.06],
+              [-w / 2 + 0.06, d / 2 - 0.06],
+              [w / 2 - 0.06, d / 2 - 0.06],
+            ].map(([lx, lz], i) => (
+              <mesh key={i} position={[lx, legH / 2, lz]} castShadow>
+                <boxGeometry args={[0.05, legH, 0.05]} />
+                <meshStandardMaterial {...woodAccent} />
+              </mesh>
+            ))}
+          </>
+        );
+      }
+
+      case 'tv-stand':
+        return (
+          <>
+            <mesh position={[0, h * 0.45, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.8, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 電視螢幕示意 */}
+            <mesh position={[0, h + 0.36, -d * 0.15]} castShadow>
+              <boxGeometry args={[w * 0.72, 0.62, 0.04]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.25} metalness={0.35} />
+            </mesh>
+            <mesh position={[0, h + 0.03, -d * 0.15]} castShadow>
+              <boxGeometry args={[0.26, 0.06, 0.14]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+          </>
+        );
+
+      case 'double-bed':
+      case 'single-bed': {
+        const pillowCount = item.type === 'double-bed' ? 2 : 1;
+        return (
+          <>
+            {/* 床架 */}
+            <mesh position={[0, 0.16, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.24, d]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+            {/* 床頭板 */}
+            <mesh position={[0, h / 2, -d / 2 + 0.05]} castShadow receiveShadow>
+              <boxGeometry args={[w, h, 0.1]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 床墊 */}
+            <mesh position={[0, 0.36, 0.04]} castShadow receiveShadow>
+              <boxGeometry args={[w - 0.06, 0.18, d - 0.14]} />
+              <meshStandardMaterial color="#f8fafc" roughness={0.85} metalness={0.0} />
+            </mesh>
+            {/* 被子 */}
+            <mesh position={[0, 0.46, d * 0.14]} castShadow receiveShadow>
+              <boxGeometry args={[w - 0.04, 0.04, d * 0.62]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 枕頭 */}
+            {Array.from({ length: pillowCount }, (_, i) => {
+              const px =
+                pillowCount === 2 ? (i === 0 ? -w * 0.22 : w * 0.22) : 0;
+              return (
+                <mesh
+                  key={i}
+                  position={[px, 0.49, -d / 2 + 0.32]}
+                  castShadow
+                  receiveShadow
+                >
+                  <boxGeometry args={[w * 0.36, 0.08, 0.32]} />
+                  <meshStandardMaterial color="#ffffff" roughness={0.9} metalness={0.0} />
+                </mesh>
+              );
+            })}
+          </>
+        );
+      }
+
+      case 'wardrobe':
+        return (
+          <>
+            <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 雙開門縫與把手 */}
+            <mesh position={[-0.06, h * 0.5, d / 2 + 0.012]} castShadow>
+              <boxGeometry args={[0.02, 0.24, 0.02]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            <mesh position={[0.06, h * 0.5, d / 2 + 0.012]} castShadow>
+              <boxGeometry args={[0.02, 0.24, 0.02]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+          </>
+        );
+
+      case 'nightstand':
+        return (
+          <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+            <boxGeometry args={[w, h, d]} />
+            <meshStandardMaterial {...mainMat} />
+          </mesh>
+        );
+
+      case 'dining-set': {
+        const tableW = w * 0.72;
+        const tableD = d * 0.56;
+        return (
+          <>
+            {/* 餐桌面 */}
+            <mesh position={[0, h - 0.025, 0]} castShadow receiveShadow>
+              <boxGeometry args={[tableW, 0.05, tableD]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 四腳 */}
+            {[
+              [-tableW / 2 + 0.05, -tableD / 2 + 0.05],
+              [tableW / 2 - 0.05, -tableD / 2 + 0.05],
+              [-tableW / 2 + 0.05, tableD / 2 - 0.05],
+              [tableW / 2 - 0.05, tableD / 2 - 0.05],
+            ].map(([lx, lz], i) => (
+              <mesh key={i} position={[lx, (h - 0.05) / 2, lz]} castShadow>
+                <boxGeometry args={[0.05, h - 0.05, 0.05]} />
+                <meshStandardMaterial {...woodAccent} />
+              </mesh>
+            ))}
+            {/* 四張餐椅 */}
+            {[
+              [-tableW * 0.25, -tableD / 2 - 0.22, 0],
+              [tableW * 0.25, -tableD / 2 - 0.22, 0],
+              [-tableW * 0.25, tableD / 2 + 0.22, Math.PI],
+              [tableW * 0.25, tableD / 2 + 0.22, Math.PI],
+            ].map(([cx, cz, ry], idx) => (
+              <group key={idx} position={[cx, 0, cz]} rotation={[0, ry, 0]}>
+                <mesh position={[0, 0.44, 0]} castShadow>
+                  <boxGeometry args={[0.4, 0.05, 0.4]} />
+                  <meshStandardMaterial {...mainMat} />
+                </mesh>
+                <mesh position={[0, 0.68, -0.17]} castShadow>
+                  <boxGeometry args={[0.4, 0.44, 0.05]} />
+                  <meshStandardMaterial {...mainMat} />
+                </mesh>
+                <mesh position={[0, 0.22, 0]} castShadow>
+                  <boxGeometry args={[0.32, 0.44, 0.32]} />
+                  <meshStandardMaterial {...woodAccent} />
+                </mesh>
+              </group>
+            ))}
+          </>
+        );
+      }
+
+      case 'island-bar':
+        return (
+          <>
+            <mesh position={[0, (h - 0.05) / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w - 0.08, h - 0.05, d - 0.16]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[0, h - 0.025, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.05, d]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+          </>
+        );
+
+      case 'kitchen-counter':
+        return (
+          <>
+            <mesh position={[0, (h - 0.05) / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h - 0.05, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[0, h - 0.025, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w + 0.02, 0.05, d + 0.02]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 水槽與水龍頭 */}
+            <mesh position={[-w * 0.22, h + 0.004, 0]}>
+              <boxGeometry args={[0.52, 0.01, 0.38]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            <mesh position={[-w * 0.22, h + 0.14, -d * 0.3]} castShadow>
+              <boxGeometry args={[0.04, 0.26, 0.04]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+          </>
+        );
+
+      case 'fridge':
+        return (
+          <>
+            <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[w * 0.36, h * 0.55, d / 2 + 0.015]} castShadow>
+              <boxGeometry args={[0.03, 0.5, 0.02]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+          </>
+        );
+
+      case 'toilet':
+        return (
+          <>
+            {/* 底座與馬桶身 */}
+            <mesh position={[0, 0.2, 0.08]} castShadow receiveShadow>
+              <boxGeometry args={[w * 0.82, 0.4, d * 0.68]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 水箱 */}
+            <mesh position={[0, h * 0.55, -d / 2 + 0.11]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.72, 0.2]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+          </>
+        );
+
+      case 'vanity':
+        return (
+          <>
+            <mesh position={[0, h * 0.44, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.86, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[0, h - 0.03, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w + 0.02, 0.06, d + 0.02]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 鏡櫃 */}
+            <mesh position={[0, h + 0.48, -d / 2 + 0.03]} castShadow>
+              <boxGeometry args={[w * 0.88, 0.7, 0.04]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.12} metalness={0.85} />
+            </mesh>
+          </>
+        );
+
+      case 'shower':
+        return (
+          <>
+            {/* 止水門檻底座 */}
+            <mesh position={[0, 0.04, 0]} receiveShadow>
+              <boxGeometry args={[w, 0.08, d]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 兩側鋁框玻璃屏風 */}
+            <mesh position={[w / 2 - 0.015, h / 2, 0]}>
+              <boxGeometry args={[0.025, h, d]} />
+              <meshStandardMaterial
+                color="#bae6fd"
+                transparent
+                opacity={0.35}
+                roughness={0.1}
+                metalness={0.1}
+              />
+            </mesh>
+            <mesh position={[0, h / 2, d / 2 - 0.015]}>
+              <boxGeometry args={[w, h, 0.025]} />
+              <meshStandardMaterial
+                color="#bae6fd"
+                transparent
+                opacity={0.35}
+                roughness={0.1}
+                metalness={0.1}
+              />
+            </mesh>
+          </>
+        );
+
+      case 'bathtub':
+        return (
+          <>
+            <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 內凹水深示意 */}
+            <mesh position={[0, h - 0.015, 0]}>
+              <boxGeometry args={[w - 0.16, 0.03, d - 0.16]} />
+              <meshStandardMaterial color="#bae6fd" roughness={0.15} metalness={0.1} />
+            </mesh>
+          </>
+        );
+    }
+  };
+
+  return (
+    <group
+      name={item.name}
+      position={[item.position.x, floorTopY, item.position.y]}
+      rotation={[0, rotY, 0]}
+      onClick={handleClick}
+    >
+      {renderBody()}
+    </group>
+  );
+};

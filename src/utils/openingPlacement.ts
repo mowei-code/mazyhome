@@ -89,7 +89,8 @@ export function findNearestWallSnap(
       const dy = seg.b.y - seg.a.y;
       const lenSq = dx * dx + dy * dy;
       const segLen = Math.sqrt(lenSq);
-      if (segLen < 0.2) continue;
+      // 允許圓形、圓弧、自由曲線等細分牆體的短線段（門檻降為 2 cm）
+      if (segLen < 0.02) continue;
 
       const rawT = Math.max(
         0,
@@ -99,7 +100,10 @@ export function findNearestWallSnap(
 
       const cx = seg.a.x + t * dx;
       const cy = seg.a.y + t * dy;
-      const dist = Math.hypot(point.x - cx, point.y - cy);
+      // 使用點到線段投影點距離作為命中判斷，避免多段曲線牆體吸附跳動
+      const projX = seg.a.x + rawT * dx;
+      const projY = seg.a.y + rawT * dy;
+      const dist = Math.hypot(point.x - projX, point.y - projY);
 
       if (dist <= bestDist) {
         bestDist = dist;

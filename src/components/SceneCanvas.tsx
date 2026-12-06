@@ -6,6 +6,7 @@ import { Eye, Layers } from 'lucide-react';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type {
   FloorLevel,
+  FurnitureItem,
   LightConfig,
   OpeningItem,
   Point2D,
@@ -28,6 +29,7 @@ import {
 } from '../utils/proceduralMaterials';
 import { getOpeningWorldPose } from '../utils/openingPlacement';
 import { CirculationMesh } from './CirculationMesh';
+import { FurnitureMesh } from './FurnitureMesh';
 import { OpeningMesh } from './OpeningMesh';
 import { RoofMesh } from './RoofMesh';
 
@@ -39,9 +41,11 @@ interface SceneCanvasProps {
   shapes: Shape2DItem[];
   openings: OpeningItem[];
   circulations: VerticalItem[];
+  furnitures: FurnitureItem[];
   selectedId: string | null;
   selectedOpeningId: string | null;
   selectedCirculationId: string | null;
+  selectedFurnitureId: string | null;
   showGrid: boolean;
   showAxes: boolean;
   lightConfig: LightConfig;
@@ -49,6 +53,7 @@ interface SceneCanvasProps {
   onSelectShape: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
   onSelectCirculation: (id: string | null) => void;
+  onSelectFurniture: (id: string | null) => void;
 }
 
 /** 監聽容器尺寸變化並透過 R3F setSize 即時更新畫布與相機長寬比，確保切換分頁後觸控與座標精準 */
@@ -191,9 +196,10 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
   contour,
   circulations,
 }) => {
-  const meshRef = useRef<THREE.Mesh>(null);
+  const groupRef = useRef<THREE.Group>(null);
   const isCeiling = kind === 'ceiling';
   const cfg = isCeiling ? floor.ceiling : floor.flooring;
+  const ceilingStyle = isCeiling ? (floor.ceiling.style ?? 'flat') : 'flat';
 
   const holes = useMemo(
     () => computeFloorCutoutHoles(floor, floors, circulations, isCeiling),
@@ -237,41 +243,117 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
 
   // 智慧視角穿透：相機位於該樓層上方俯視時自動隱藏天花板（匯出時仍保留完整實體）
   useFrame(({ camera }) => {
-    if (!isCeiling || !meshRef.current) return;
+    if (!isCeiling || !groupRef.current) return;
     if (floor.ceiling.visibleInTopView) {
-      meshRef.current.visible = true;
+      groupRef.current.visible = true;
       return;
     }
     const ceilingTopWorldY =
       elevY +
       (floor.floorHeightCm - floor.ceiling.heightOffsetCm) / 100;
-    meshRef.current.visible = camera.position.y < ceilingTopWorldY - 0.15;
+    groupRef.current.visible = camera.position.y < ceilingTopWorldY - 0.15;
   });
 
-  if (!cfg.enabled || contour.length < 3) return null;
+  const contourBounds = useMemo(() => {
+    if (contour.length === 0) return { cx: 0, cz: 0, w: 4, d: 4 };
+    const xs = contour.map((p) => p.x);
+    const ys = contour.map((p) => p.y);
+    const minX = Math.min(...xs);
+    const maxX = Math.max(...xs);
+    const minZ = Math.min(...ys);
+    const maxZ = Math.max(...ys);
+    return {
+      cx: (minX + maxX) / 2,
+      cz: (minZ + maxZ) / 2,
+      w: Math.max(0.6, maxX - minX),
+      d: Math.max(0.6, maxZ - minZ),
+    };
+  }, [contour]);
+
+  if (!cfg.enabled || contour.length < 3 || (isCeiling && ceilingStyle === 'none')) {
+    return null;
+  }
 
   const localY = isCeiling
     ? (floor.floorHeightCm - floor.ceiling.heightOffsetCm) / 100 - thicknessM
     : 0.001;
 
+  // 木格柵條數量
+  const slatCount =
+    isCeiling && ceilingStyle === 'wood-slat'
+      ? Math.max(3, Math.floor(contourBounds.w / 0.24))
+      : 0;
+  const slatOffsets =
+    slatCount > 0
+      ? Array.from({ length: slatCount }, (_, i) => {
+          const t = slatCount === 1 ? 0 : i / (slatCount - 1) - 0.5;
+          return contourBounds.cx + t * (contourBounds.w - 0.16);
+        })
+      : [];
+
   return (
-    <mesh
-      ref={meshRef}
-      name={`${floor.name}-${isCeiling ? '天花板' : '地板'}`}
-      geometry={geometry}
-      position={[0, localY, 0]}
-      castShadow={!isCeiling}
-      receiveShadow
-    >
-      <meshStandardMaterial
-        color={cfg.tintColor}
-        map={texPair.map}
-        bumpMap={texPair.bumpMap}
-        bumpScale={preset.bumpScale}
-        roughness={cfg.roughness}
-        metalness={preset.metalness}
-      />
-    </mesh>
+    <group ref={groupRef} name={`${floor.name}-${isCeiling ? '天花板群組' : '地板群組'}`}>
+      <mesh
+        name={`${floor.name}-${isCeiling ? '天花板' : '地板'}`}
+        geometry={geometry}
+        position={[0, localY, 0]}
+        castShadow={!isCeiling}
+        receiveShadow
+      >
+        <meshStandardMaterial
+          color={cfg.tintColor}
+          map={texPair.map}
+          bumpMap={texPair.bumpMap}
+          bumpScale={preset.bumpScale}
+          roughness={cfg.roughness}
+          metalness={preset.metalness}
+        />
+      </mesh>
+
+      {/* 四周間接照明層板天花（凹槽造型） */}
+      {isCeiling && ceilingStyle === 'cove' && contourBounds.w > 1 && contourBounds.d > 1 && (
+        <group position={[contourBounds.cx, localY - 0.045, contourBounds.cz]} name="間接照明層板">
+          {/* 4 邊降板層板 */}
+          <mesh position={[0, 0, contourBounds.d / 2 - 0.22]} receiveShadow>
+            <boxGeometry args={[contourBounds.w - 0.08, 0.07, 0.42]} />
+            <meshStandardMaterial color={cfg.tintColor} roughness={cfg.roughness} metalness={0} />
+          </mesh>
+          <mesh position={[0, 0, -contourBounds.d / 2 + 0.22]} receiveShadow>
+            <boxGeometry args={[contourBounds.w - 0.08, 0.07, 0.42]} />
+            <meshStandardMaterial color={cfg.tintColor} roughness={cfg.roughness} metalness={0} />
+          </mesh>
+          <mesh position={[-contourBounds.w / 2 + 0.22, 0, 0]} receiveShadow>
+            <boxGeometry args={[0.42, 0.07, Math.max(0.2, contourBounds.d - 0.92)]} />
+            <meshStandardMaterial color={cfg.tintColor} roughness={cfg.roughness} metalness={0} />
+          </mesh>
+          <mesh position={[contourBounds.w / 2 - 0.22, 0, 0]} receiveShadow>
+            <boxGeometry args={[0.42, 0.07, Math.max(0.2, contourBounds.d - 0.92)]} />
+            <meshStandardMaterial color={cfg.tintColor} roughness={cfg.roughness} metalness={0} />
+          </mesh>
+          {/* 柔和暖白間接燈條 */}
+          <mesh position={[0, 0.038, contourBounds.d / 2 - 0.44]}>
+            <boxGeometry args={[Math.max(0.2, contourBounds.w - 0.9), 0.012, 0.03]} />
+            <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={0.45} roughness={0.4} />
+          </mesh>
+          <mesh position={[0, 0.038, -contourBounds.d / 2 + 0.44]}>
+            <boxGeometry args={[Math.max(0.2, contourBounds.w - 0.9), 0.012, 0.03]} />
+            <meshStandardMaterial color="#fef3c7" emissive="#fde68a" emissiveIntensity={0.45} roughness={0.4} />
+          </mesh>
+        </group>
+      )}
+
+      {/* 現代木格柵天花 */}
+      {isCeiling && ceilingStyle === 'wood-slat' && (
+        <group position={[0, localY - 0.028, contourBounds.cz]} name="木格柵條">
+          {slatOffsets.map((sx, idx) => (
+            <mesh key={idx} position={[sx, 0, 0]} receiveShadow>
+              <boxGeometry args={[0.04, 0.045, Math.max(0.3, contourBounds.d - 0.12)]} />
+              <meshStandardMaterial color="#9a683f" roughness={0.68} metalness={0.04} />
+            </mesh>
+          ))}
+        </group>
+      )}
+    </group>
   );
 };
 
@@ -356,6 +438,7 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       bevelSegments: 2,
     });
     baseGeo.rotateX(-Math.PI / 2);
+    baseGeo.computeVertexNormals();
 
     if (item.isWall && wallOpenings.length > 0) {
       try {
@@ -372,7 +455,12 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
           const w = opening.widthCm / 100;
           const h = opening.heightCm / 100;
           const sill = opening.sillHeightCm / 100;
-          const cutDepth = pose.wallThickness + 0.08;
+          // 在圓形、弧線或多段不規則牆體上，加大切割深度以確保完整貫穿弧面弦高
+          const isCurvedOrDense =
+            item.points.length >= 8 || pose.segmentLengthMeters < w;
+          const cutDepth = isCurvedOrDense
+            ? pose.wallThickness + Math.max(0.18, Math.min(0.65, w * 0.35))
+            : pose.wallThickness + 0.08;
 
           const cutGeo =
             opening.type === 'wall-opening' && opening.archTop
@@ -413,15 +501,17 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
     onSelect(item.id);
   };
 
-  const floorZoneTex = useMemo(() => {
-    if (!item.isFloorZone || !item.materialId) return null;
+  const surfaceTex = useMemo(() => {
+    if ((!item.isFloorZone && !item.isWall) || !item.materialId) return null;
     return getScaledTexturePair(item.materialId, item.uvScale ?? 1);
-  }, [item.isFloorZone, item.materialId, item.uvScale]);
+  }, [item.isFloorZone, item.isWall, item.materialId, item.uvScale]);
 
-  const floorZonePreset = useMemo(() => {
-    if (!item.isFloorZone || !item.materialId) return null;
+  const surfacePreset = useMemo(() => {
+    if ((!item.isFloorZone && !item.isWall) || !item.materialId) return null;
     return findMaterialPreset(item.materialId);
-  }, [item.isFloorZone, item.materialId]);
+  }, [item.isFloorZone, item.isWall, item.materialId]);
+
+  const isGlassWall = item.isWall && item.materialId === 'wall-glass-curtain';
 
   // 樓板頂面齊平該樓層地板基準高度；分區地板略微抬高 0.004m 避免 Z-fighting
   const localY = item.isSlab
@@ -437,27 +527,39 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       name={item.name}
       geometry={geometry}
       position={[0, localY, 0]}
-      castShadow
+      castShadow={!isGlassWall}
       receiveShadow
+      renderOrder={isGlassWall ? 10 : 0}
       onClick={handleClick}
     >
       {item.materialKind === 'physical' ? (
         <meshPhysicalMaterial
-          color={item.color}
+          color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+          map={surfaceTex?.map ?? null}
+          bumpMap={surfaceTex?.bumpMap ?? null}
+          bumpScale={surfacePreset?.bumpScale ?? 0.01}
           roughness={item.roughness}
           metalness={item.metalness}
           clearcoat={0.35}
+          transparent={isGlassWall}
+          opacity={isGlassWall ? 0.35 : 1}
+          depthWrite={!isGlassWall}
+          side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
           emissive={isSelected ? '#312e81' : '#000000'}
           emissiveIntensity={isSelected ? 0.18 : 0}
         />
       ) : (
         <meshStandardMaterial
-          color={item.color}
-          map={floorZoneTex?.map ?? null}
-          bumpMap={floorZoneTex?.bumpMap ?? null}
-          bumpScale={floorZonePreset?.bumpScale ?? 0.01}
+          color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+          map={surfaceTex?.map ?? null}
+          bumpMap={surfaceTex?.bumpMap ?? null}
+          bumpScale={surfacePreset?.bumpScale ?? 0.01}
           roughness={item.roughness}
           metalness={item.metalness}
+          transparent={isGlassWall}
+          opacity={isGlassWall ? 0.35 : 1}
+          depthWrite={!isGlassWall}
+          side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
           emissive={isSelected ? '#312e81' : '#000000'}
           emissiveIntensity={isSelected ? 0.18 : 0}
         />
@@ -480,9 +582,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   shapes,
   openings,
   circulations,
+  furnitures,
   selectedId,
   selectedOpeningId,
   selectedCirculationId,
+  selectedFurnitureId,
   showGrid,
   showAxes,
   lightConfig,
@@ -490,6 +594,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   onSelectShape,
   onSelectOpening,
   onSelectCirculation,
+  onSelectFurniture,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -547,6 +652,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           onSelectShape(null);
           onSelectOpening(null);
           onSelectCirculation(null);
+          onSelectFurniture(null);
         }}
       >
         <CanvasResizeSync containerRef={containerRef} />
@@ -672,11 +778,30 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       onSelect={(id) => {
                         onSelectShape(null);
                         onSelectCirculation(null);
+                        onSelectFurniture(null);
                         onSelectOpening(id);
                       }}
                     />
                   );
                 })}
+
+                {/* 該樓層室內家具 */}
+                {furnitures
+                  .filter((f) => f.floorId === floor.id)
+                  .map((fur) => (
+                    <FurnitureMesh
+                      key={fur.id}
+                      item={fur}
+                      floor={floor}
+                      isSelected={fur.id === selectedFurnitureId}
+                      onSelect={(id) => {
+                        onSelectShape(null);
+                        onSelectOpening(null);
+                        onSelectCirculation(null);
+                        onSelectFurniture(id);
+                      }}
+                    />
+                  ))}
               </group>
             );
           })}

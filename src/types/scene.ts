@@ -91,20 +91,28 @@ export interface WallSettings {
   cornerSnap: boolean;
   /** 是否顯示下層樓層參考底圖（描圖紙模式） */
   showLowerFloorRef: boolean;
+  /** 牆體程式化材質預設 ID */
+  materialId?: string;
+  /** 牆體紋理縮放倍率 */
+  uvScale?: number;
 }
 
 /** 建築牆體預設材質清單（統一使用 MeshStandardMaterial） */
 export interface WallMaterialPreset {
   id: string;
+  materialId: string;
   label: string;
   color: string;
   roughness: number;
   metalness: number;
+  transparent?: boolean;
+  opacity?: number;
 }
 
 export const WALL_MATERIAL_PRESETS: WallMaterialPreset[] = [
   {
     id: 'white-paint',
+    materialId: 'wall-white-paint',
     label: '純白乳膠漆',
     color: '#f1f5f9',
     roughness: 0.88,
@@ -112,6 +120,7 @@ export const WALL_MATERIAL_PRESETS: WallMaterialPreset[] = [
   },
   {
     id: 'concrete',
+    materialId: 'wall-concrete',
     label: '清水模灰',
     color: '#94a3b8',
     roughness: 0.92,
@@ -119,17 +128,53 @@ export const WALL_MATERIAL_PRESETS: WallMaterialPreset[] = [
   },
   {
     id: 'red-brick',
-    label: '紅磚色',
-    color: '#b45309',
+    materialId: 'wall-red-brick',
+    label: '經典紅磚牆',
+    color: '#c2593f',
     roughness: 0.9,
     metalness: 0.02,
   },
   {
+    id: 'culture-brick',
+    materialId: 'wall-culture-brick',
+    label: '淺灰文化磚',
+    color: '#cbd5e1',
+    roughness: 0.88,
+    metalness: 0.02,
+  },
+  {
     id: 'wood-partition',
+    materialId: 'wall-wood-partition',
     label: '木質隔間',
-    color: '#a16207',
+    color: '#b47b48',
     roughness: 0.75,
-    metalness: 0.05,
+    metalness: 0.04,
+  },
+  {
+    id: 'metal-brushed',
+    materialId: 'wall-metal-brushed',
+    label: '拉絲金屬板',
+    color: '#94a3b8',
+    roughness: 0.3,
+    metalness: 0.82,
+  },
+  {
+    id: 'metal-dark',
+    materialId: 'wall-metal-dark',
+    label: '黑鐵金屬牆',
+    color: '#334155',
+    roughness: 0.42,
+    metalness: 0.78,
+  },
+  {
+    id: 'glass-curtain',
+    materialId: 'wall-glass-curtain',
+    label: '玻璃帷幕牆',
+    color: '#bae6fd',
+    roughness: 0.08,
+    metalness: 0.12,
+    transparent: true,
+    opacity: 0.42,
   },
 ];
 
@@ -143,6 +188,8 @@ export const DEFAULT_WALL_SETTINGS: WallSettings = {
   showDimensions: true,
   cornerSnap: true,
   showLowerFloorRef: true,
+  materialId: WALL_MATERIAL_PRESETS[0].materialId,
+  uvScale: 1.0,
 };
 
 /** 各形狀類型的中文名稱與預設調色盤 */
@@ -228,7 +275,7 @@ export const OPENING_PRESETS: OpeningPreset[] = [
   },
   {
     type: 'standard-window',
-    label: '標準窗戶',
+    label: '標準窗',
     widthCm: 120,
     heightCm: 110,
     sillHeightCm: 90,
@@ -244,7 +291,7 @@ export const OPENING_PRESETS: OpeningPreset[] = [
   },
   {
     type: 'wall-opening',
-    label: '純牆體開孔',
+    label: '矩形開孔',
     widthCm: 100,
     heightCm: 220,
     sillHeightCm: 0,
@@ -252,7 +299,7 @@ export const OPENING_PRESETS: OpeningPreset[] = [
   },
   {
     type: 'wall-opening',
-    label: '拱門洞',
+    label: '拱形門洞',
     widthCm: 110,
     heightCm: 230,
     sillHeightCm: 0,
@@ -270,9 +317,27 @@ export interface FlooringConfig {
   uvScale: number;
 }
 
+/** 天花板造型形式 */
+export type CeilingStyle = 'flat' | 'cove' | 'wood-slat' | 'none';
+
+export const CEILING_STYLE_OPTIONS: { id: CeilingStyle; label: string }[] = [
+  { id: 'flat', label: '平釘石膏板' },
+  { id: 'cove', label: '間接照明層板' },
+  { id: 'wood-slat', label: '現代木格柵' },
+  { id: 'none', label: '無天花板(裸頂)' },
+];
+
+export const CEILING_COLOR_OPTIONS: { id: string; label: string; color: string; materialId: string }[] = [
+  { id: 'pure-white', label: '純白', color: '#ffffff', materialId: 'white-latex' },
+  { id: 'warm-white', label: '暖白', color: '#f5efe6', materialId: 'warm-gypsum' },
+  { id: 'natural-wood', label: '原木色', color: '#c89b6e', materialId: 'wood-grille' },
+  { id: 'concrete', label: '清水模', color: '#94a3b8', materialId: 'industrial-dark' },
+];
+
 /** 天花板層設定 */
 export interface CeilingConfig {
   enabled: boolean;
+  style?: CeilingStyle; // 預設 'flat'
   thicknessCm: number; // 預設 10 cm
   heightOffsetCm: number; // 挑高(+)或降板(-)偏移，預設 0 cm
   materialId: string;
@@ -283,8 +348,8 @@ export interface CeilingConfig {
   visibleInTopView: boolean;
 }
 
-/** 屋頂類型 */
-export type RoofType = 'flat' | 'gable' | 'hip' | 'shed';
+/** 屋頂類型（含 5 種建築屋頂形式） */
+export type RoofType = 'flat' | 'gable' | 'hip' | 'shed' | 'pitched-tile';
 
 /** 屋頂結構設定 */
 export interface RoofConfig {
@@ -293,6 +358,8 @@ export interface RoofConfig {
   pitchAngle: number; // 坡度 0 ~ 45 度
   overhangCm: number; // 屋簷出挑深度，預設 40 cm
   thicknessCm: number; // 屋頂厚度，預設 15 cm
+  ridgeAxis?: 'x' | 'z'; // 雙坡屋脊方向
+  shedDirection?: 'north' | 'south' | 'east' | 'west'; // 單坡傾斜方向
   materialId: string;
   tintColor: string;
   roughness: number;
@@ -310,6 +377,7 @@ export const DEFAULT_FLOORING_CONFIG: FlooringConfig = {
 
 export const DEFAULT_CEILING_CONFIG: CeilingConfig = {
   enabled: true,
+  style: 'flat',
   thicknessCm: 10,
   heightOffsetCm: 0,
   materialId: 'white-latex',
@@ -325,6 +393,8 @@ export const DEFAULT_ROOF_CONFIG: RoofConfig = {
   pitchAngle: 25,
   overhangCm: 40,
   thicknessCm: 15,
+  ridgeAxis: 'x',
+  shedDirection: 'south',
   materialId: 'asphalt-shingle',
   tintColor: '#ffffff',
   roughness: 0.85,
@@ -517,6 +587,7 @@ export interface CirculationPreset {
   desc: string;
   defaultWidthCm: number;
   defaultTreadDepthCm: number;
+  elevatorShaftType?: 'solid' | 'glass';
 }
 
 export const CIRCULATION_PRESETS: CirculationPreset[] = [
@@ -550,9 +621,114 @@ export const CIRCULATION_PRESETS: CirculationPreset[] = [
   },
   {
     type: 'elevator',
-    label: '電梯井道',
-    desc: '含井道/雙開門/車廂',
+    label: '標準家用電梯',
+    desc: '實心井道/對開門',
+    defaultWidthCm: 150,
+    defaultTreadDepthCm: 26,
+    elevatorShaftType: 'solid',
+  },
+  {
+    type: 'elevator',
+    label: '全景玻璃電梯',
+    desc: '透明井道/觀光車廂',
     defaultWidthCm: 160,
     defaultTreadDepthCm: 26,
+    elevatorShaftType: 'glass',
   },
+];
+
+/** 室內家具分類 */
+export type FurnitureCategory = 'living' | 'bedroom' | 'dining' | 'bathroom';
+
+/** 室內家具類型（16 種精選低多邊形家具） */
+export type FurnitureType =
+  | 'sofa-3'
+  | 'armchair'
+  | 'coffee-table'
+  | 'tv-stand'
+  | 'double-bed'
+  | 'single-bed'
+  | 'wardrobe'
+  | 'nightstand'
+  | 'dining-set'
+  | 'island-bar'
+  | 'kitchen-counter'
+  | 'fridge'
+  | 'toilet'
+  | 'vanity'
+  | 'shower'
+  | 'bathtub';
+
+/** 家具主要材質色票 */
+export type FurnitureMaterialId = 'wood' | 'fabric-gray' | 'leather-brown' | 'white';
+
+export interface FurnitureMaterialOption {
+  id: FurnitureMaterialId;
+  label: string;
+  color: string;
+  roughness: number;
+  metalness: number;
+}
+
+export const FURNITURE_MATERIAL_OPTIONS: FurnitureMaterialOption[] = [
+  { id: 'wood', label: '原木', color: '#b88456', roughness: 0.65, metalness: 0.04 },
+  { id: 'fabric-gray', label: '布藝灰', color: '#788292', roughness: 0.88, metalness: 0.02 },
+  { id: 'leather-brown', label: '皮革棕', color: '#6b4226', roughness: 0.48, metalness: 0.06 },
+  { id: 'white', label: '純白', color: '#f1f5f9', roughness: 0.42, metalness: 0.04 },
+];
+
+/** 家具實體資料 */
+export interface FurnitureItem {
+  id: string;
+  name: string;
+  type: FurnitureType;
+  category: FurnitureCategory;
+  floorId: string;
+  position: Point2D;
+  rotationDeg: number; // 0, 90, 180, 270 或牆邊吸附角度
+  widthCm: number; // 寬度 (X)
+  depthCm: number; // 深度 (Z/Y)
+  heightCm: number; // 高度 (Y)
+  materialId: FurnitureMaterialId;
+}
+
+/** 家具元件庫預設規格 */
+export interface FurniturePreset {
+  type: FurnitureType;
+  category: FurnitureCategory;
+  label: string;
+  widthCm: number;
+  depthCm: number;
+  heightCm: number;
+  defaultMaterialId: FurnitureMaterialId;
+}
+
+export const FURNITURE_CATEGORIES: { id: FurnitureCategory; label: string }[] = [
+  { id: 'living', label: '客廳家具' },
+  { id: 'bedroom', label: '臥室家具' },
+  { id: 'dining', label: '餐廚家具' },
+  { id: 'bathroom', label: '衛浴設備' },
+];
+
+export const FURNITURE_PRESETS: FurniturePreset[] = [
+  // 客廳
+  { type: 'sofa-3', category: 'living', label: '三人沙發', widthCm: 210, depthCm: 90, heightCm: 80, defaultMaterialId: 'fabric-gray' },
+  { type: 'armchair', category: 'living', label: '單人扶手椅', widthCm: 85, depthCm: 85, heightCm: 80, defaultMaterialId: 'leather-brown' },
+  { type: 'coffee-table', category: 'living', label: '茶幾', widthCm: 120, depthCm: 60, heightCm: 42, defaultMaterialId: 'wood' },
+  { type: 'tv-stand', category: 'living', label: '電視櫃', widthCm: 180, depthCm: 45, heightCm: 50, defaultMaterialId: 'wood' },
+  // 臥室
+  { type: 'double-bed', category: 'bedroom', label: '雙人床', widthCm: 180, depthCm: 200, heightCm: 95, defaultMaterialId: 'fabric-gray' },
+  { type: 'single-bed', category: 'bedroom', label: '單人床', widthCm: 110, depthCm: 200, heightCm: 90, defaultMaterialId: 'wood' },
+  { type: 'wardrobe', category: 'bedroom', label: '衣櫃', widthCm: 150, depthCm: 60, heightCm: 210, defaultMaterialId: 'wood' },
+  { type: 'nightstand', category: 'bedroom', label: '床頭櫃', widthCm: 50, depthCm: 45, heightCm: 55, defaultMaterialId: 'wood' },
+  // 餐廚
+  { type: 'dining-set', category: 'dining', label: '四人餐桌椅組', widthCm: 150, depthCm: 120, heightCm: 76, defaultMaterialId: 'wood' },
+  { type: 'island-bar', category: 'dining', label: '中島吧台', widthCm: 180, depthCm: 90, heightCm: 90, defaultMaterialId: 'white' },
+  { type: 'kitchen-counter', category: 'dining', label: '流理台櫥櫃', widthCm: 220, depthCm: 65, heightCm: 86, defaultMaterialId: 'white' },
+  { type: 'fridge', category: 'dining', label: '冰箱', widthCm: 80, depthCm: 75, heightCm: 180, defaultMaterialId: 'white' },
+  // 衛浴
+  { type: 'toilet', category: 'bathroom', label: '馬桶', widthCm: 45, depthCm: 70, heightCm: 78, defaultMaterialId: 'white' },
+  { type: 'vanity', category: 'bathroom', label: '洗手台浴櫃', widthCm: 90, depthCm: 50, heightCm: 85, defaultMaterialId: 'white' },
+  { type: 'shower', category: 'bathroom', label: '淋浴間', widthCm: 100, depthCm: 100, heightCm: 210, defaultMaterialId: 'white' },
+  { type: 'bathtub', category: 'bathroom', label: '浴缸', widthCm: 160, depthCm: 80, heightCm: 58, defaultMaterialId: 'white' },
 ];

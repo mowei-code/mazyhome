@@ -26,6 +26,8 @@ import {
   type CirculationPreset,
   type DrawTool,
   type FloorLevel,
+  type FurnitureItem,
+  type FurniturePreset,
   type LightConfig,
   type MaterialKind,
   type OpeningItem,
@@ -62,21 +64,27 @@ export function App() {
   const [historyIndex, setHistoryIndex] = useState(0);
   const shapes = history[historyIndex];
 
-  // 門窗與垂直動線（樓梯/電梯）實體狀態
+  // 門窗、垂直動線（樓梯/電梯）與室內家具實體狀態
   const [openings, setOpenings] = useState<OpeningItem[]>([]);
   const [circulations, setCirculations] = useState<VerticalItem[]>([]);
+  const [furnitures, setFurnitures] = useState<FurnitureItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
   const [selectedCirculationId, setSelectedCirculationId] = useState<
     string | null
   >(null);
+  const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(
+    null
+  );
   const [pendingOpeningPreset, setPendingOpeningPreset] =
     useState<OpeningPreset | null>(null);
   const [pendingCirculationPreset, setPendingCirculationPreset] =
     useState<CirculationPreset | null>(null);
+  const [pendingFurniturePreset, setPendingFurniturePreset] =
+    useState<FurniturePreset | null>(null);
 
-  const [activeTool, setActiveTool] = useState<DrawTool>('rectangle');
-  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [activeTool, setActiveTool] = useState<DrawTool>('select');
+  const [snapEnabled, setSnapEnabled] = useState(false);
 
   // 左右分割比例（預設 50% / 50%）
   const [splitPercent, setSplitPercent] = useState(50);
@@ -87,7 +95,7 @@ export function App() {
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
-  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('inspector');
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('structure');
   const [isExporting, setIsExporting] = useState<'glb' | 'usdz' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -107,6 +115,11 @@ export function App() {
   const selectedCirculation = useMemo(
     () => circulations.find((c) => c.id === selectedCirculationId) ?? null,
     [circulations, selectedCirculationId]
+  );
+
+  const selectedFurniture = useMemo(
+    () => furnitures.find((f) => f.id === selectedFurnitureId) ?? null,
+    [furnitures, selectedFurnitureId]
   );
 
   const canUndo = historyIndex > 0;
@@ -150,16 +163,18 @@ export function App() {
     setAppMode(mode);
     setPendingOpeningPreset(null);
     setPendingCirculationPreset(null);
+    setPendingFurniturePreset(null);
     if (mode === 'architecture') {
       setActiveTool('polygon');
-      setSidebarTab('library');
+      setSidebarTab('structure');
       setIsPanelOpen(true);
       setStatusMessage('已切換至「建築格局模式」：折線/曲線/圓弧可直接畫牆');
     } else {
       setActiveTool('rectangle');
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
-      setSidebarTab('inspector');
+      setSelectedFurnitureId(null);
+      setSidebarTab('structure');
       setStatusMessage('已切換至「一般造型模式」');
     }
   };
@@ -225,6 +240,8 @@ export function App() {
               isWall: true,
               isOpenPath,
               wallThickness: wallSettings.thicknessCm / 100,
+              materialId: wallSettings.materialId ?? 'wall-white-paint',
+              uvScale: wallSettings.uvScale ?? 1.0,
             }
           : {
               id: `${type}-${Date.now()}`,
@@ -334,12 +351,6 @@ export function App() {
     },
     [replaceCurrentShapes]
   );
-
-  /** 清除指定牆體上的所有門窗 */
-  const handleClearWallOpenings = useCallback((wallId: string) => {
-    setOpenings((prev) => prev.filter((o) => o.wallId !== wallId));
-    setStatusMessage('已清除該牆體上的所有門窗');
-  }, []);
 
   /** 放置門窗並觸發 3D CSG 挖洞 */
   const handlePlaceOpening = useCallback(
@@ -668,7 +679,7 @@ export function App() {
         treadDepthCm: preset.defaultTreadDepthCm,
         handrailStyle: 'double',
         materialId: 'wood',
-        elevatorShaftType: 'glass',
+        elevatorShaftType: preset.elevatorShaftType ?? 'solid',
         autoCutSlab: true,
       };
 
@@ -736,7 +747,77 @@ export function App() {
     [selectedCirculationId]
   );
 
+  const handlePlaceFurniture = useCallback(
+    (preset: FurniturePreset, position: Point2D, rotationDeg: number) => {
+      const count =
+        furnitures.filter((f) => f.type === preset.type).length + 1;
+      const newFur: FurnitureItem = {
+        id: `fur-${Date.now()}`,
+        name: `${preset.label} ${count}`,
+        type: preset.type,
+        category: preset.category,
+        floorId: activeFloorId,
+        position,
+        rotationDeg,
+        widthCm: preset.widthCm,
+        depthCm: preset.depthCm,
+        heightCm: preset.heightCm,
+        materialId: preset.defaultMaterialId,
+      };
+      setFurnitures((prev) => [...prev, newFur]);
+      setSelectedId(null);
+      setSelectedOpeningId(null);
+      setSelectedCirculationId(null);
+      setSelectedFurnitureId(newFur.id);
+      setPendingFurniturePreset(null);
+      setActiveTool('select');
+      setStatusMessage(`已擺放「${newFur.name}」`);
+    },
+    [activeFloorId, furnitures]
+  );
+
+  const handleUpdateFurniture = useCallback(
+    (id: string, patch: Partial<FurnitureItem>) => {
+      setFurnitures((prev) =>
+        prev.map((f) => (f.id === id ? { ...f, ...patch } : f))
+      );
+    },
+    []
+  );
+
+  const handleMoveFurniture = useCallback(
+    (id: string, position: Point2D, rotationDeg?: number) => {
+      setFurnitures((prev) =>
+        prev.map((f) =>
+          f.id === id
+            ? {
+                ...f,
+                position,
+                rotationDeg: rotationDeg !== undefined ? rotationDeg : f.rotationDeg,
+              }
+            : f
+        )
+      );
+    },
+    []
+  );
+
+  const handleDeleteFurniture = useCallback(
+    (id: string) => {
+      setFurnitures((prev) => prev.filter((f) => f.id !== id));
+      if (selectedFurnitureId === id) {
+        setSelectedFurnitureId(null);
+      }
+      setStatusMessage('已刪除家具');
+    },
+    [selectedFurnitureId]
+  );
+
   const handleDeleteSelected = useCallback(() => {
+    if (selectedFurnitureId) {
+      handleDeleteFurniture(selectedFurnitureId);
+      return;
+    }
     if (selectedCirculationId) {
       handleDeleteCirculation(selectedCirculationId);
       return;
@@ -755,10 +836,12 @@ export function App() {
     selectedId,
     selectedOpeningId,
     selectedCirculationId,
+    selectedFurnitureId,
     shapes,
     commitShapes,
     handleDeleteOpening,
     handleDeleteCirculation,
+    handleDeleteFurniture,
   ]);
 
   const handleDuplicateSelected = useCallback(() => {
@@ -812,6 +895,8 @@ export function App() {
             materialKind: 'standard' as MaterialKind,
             roughness: wallSettings.roughness,
             metalness: wallSettings.metalness,
+            materialId: wallSettings.materialId ?? 'wall-white-paint',
+            uvScale: wallSettings.uvScale ?? 1.0,
           }
         : item
     );
@@ -840,6 +925,8 @@ export function App() {
                 color: patch.color ?? item.color,
                 roughness: patch.roughness ?? item.roughness,
                 metalness: patch.metalness ?? item.metalness,
+                materialId: patch.materialId ?? item.materialId,
+                uvScale: patch.uvScale ?? item.uvScale,
               }
             : item
         )
@@ -852,6 +939,7 @@ export function App() {
       color: preset.color,
       roughness: preset.roughness,
       metalness: preset.metalness,
+      materialId: preset.materialId,
     });
     setStatusMessage(`已套用牆體材質：${preset.label}`);
   };
@@ -1167,11 +1255,14 @@ export function App() {
             shapes={shapes}
             openings={openings}
             circulations={circulations}
+            furnitures={furnitures}
             selectedId={selectedId}
             selectedOpeningId={selectedOpeningId}
             selectedCirculationId={selectedCirculationId}
+            selectedFurnitureId={selectedFurnitureId}
             pendingOpeningPreset={pendingOpeningPreset}
             pendingCirculationPreset={pendingCirculationPreset}
+            pendingFurniturePreset={pendingFurniturePreset}
             activeTool={activeTool}
             snapEnabled={snapEnabled}
             canUndo={canUndo}
@@ -1179,34 +1270,45 @@ export function App() {
             onSelectShape={(id) => {
               setSelectedId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('structure');
                 setIsPanelOpen(true);
               }
             }}
             onSelectOpening={(id) => {
               setSelectedOpeningId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('openings');
                 setIsPanelOpen(true);
               }
             }}
             onSelectCirculation={(id) => {
               setSelectedCirculationId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('openings');
+                setIsPanelOpen(true);
+              }
+            }}
+            onSelectFurniture={(id) => {
+              setSelectedFurnitureId(id);
+              if (id) {
+                setSidebarTab('furniture');
                 setIsPanelOpen(true);
               }
             }}
             onCancelPendingOpening={() => setPendingOpeningPreset(null)}
             onCancelPendingCirculation={() => setPendingCirculationPreset(null)}
+            onCancelPendingFurniture={() => setPendingFurniturePreset(null)}
             onPlaceOpening={handlePlaceOpening}
             onPlaceCirculation={handlePlaceCirculation}
+            onPlaceFurniture={handlePlaceFurniture}
             onMoveOpening={handleMoveOpening}
             onMoveCirculation={handleMoveCirculation}
+            onMoveFurniture={handleMoveFurniture}
             onAddSlabCutout={handleAddSlabCutout}
             onChangeTool={(tool) => {
               setPendingOpeningPreset(null);
               setPendingCirculationPreset(null);
+              setPendingFurniturePreset(null);
               setActiveTool(tool);
             }}
             onToggleSnap={() => setSnapEnabled((v) => !v)}
@@ -1285,9 +1387,11 @@ export function App() {
             shapes={shapes}
             openings={openings}
             circulations={circulations}
+            furnitures={furnitures}
             selectedId={selectedId}
             selectedOpeningId={selectedOpeningId}
             selectedCirculationId={selectedCirculationId}
+            selectedFurnitureId={selectedFurnitureId}
             showGrid={showGrid}
             showAxes={showAxes}
             lightConfig={lightConfig}
@@ -1295,47 +1399,52 @@ export function App() {
             onSelectShape={(id) => {
               setSelectedId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('structure');
                 setIsPanelOpen(true);
               }
             }}
             onSelectOpening={(id) => {
               setSelectedOpeningId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('openings');
                 setIsPanelOpen(true);
               }
             }}
             onSelectCirculation={(id) => {
               setSelectedCirculationId(id);
               if (id) {
-                setSidebarTab('inspector');
+                setSidebarTab('openings');
+                setIsPanelOpen(true);
+              }
+            }}
+            onSelectFurniture={(id) => {
+              setSelectedFurnitureId(id);
+              if (id) {
+                setSidebarTab('furniture');
                 setIsPanelOpen(true);
               }
             }}
           />
         </section>
 
-        {/* 最右側固定式專業編輯與屬性側邊欄（不遮擋 3D 畫面） */}
+        {/* 最右側極簡四分頁次目錄控制板 */}
         <RightSidebar
           isOpen={isPanelOpen}
           activeTab={sidebarTab}
-          appMode={appMode}
           onToggleOpen={setIsPanelOpen}
           onChangeTab={setSidebarTab}
           floors={floors}
           activeFloorId={activeFloorId}
           showAllFloors={showAllFloors}
-          shapes={shapes}
-          openings={openings}
-          circulations={circulations}
           selectedShape={selectedShape}
           selectedOpening={selectedOpening}
           selectedCirculation={selectedCirculation}
+          selectedFurniture={selectedFurniture}
           wallSettings={wallSettings}
           lightConfig={lightConfig}
           pendingOpeningPreset={pendingOpeningPreset}
           pendingCirculationPreset={pendingCirculationPreset}
+          pendingFurniturePreset={pendingFurniturePreset}
           onChangeLightConfig={(patch) =>
             setLightConfig((prev) => ({ ...prev, ...patch }))
           }
@@ -1344,15 +1453,17 @@ export function App() {
           onDuplicateSelected={handleDuplicateSelected}
           onDeleteSelected={handleDeleteSelected}
           onConvertToWall={handleConvertToWall}
-          onClearWallOpenings={handleClearWallOpenings}
           onUpdateOpening={handleUpdateOpening}
           onDeleteOpening={handleDeleteOpening}
           onUpdateCirculation={handleUpdateCirculation}
           onDeleteCirculation={handleDeleteCirculation}
+          onUpdateFurniture={handleUpdateFurniture}
+          onDeleteFurniture={handleDeleteFurniture}
           onChangeWallSettings={handleChangeWallSettings}
           onApplyWallPreset={handleApplyWallPreset}
           onSelectOpeningPreset={(preset) => {
             setPendingCirculationPreset(null);
+            setPendingFurniturePreset(null);
             setPendingOpeningPreset(preset);
             if (preset) {
               setStatusMessage(`已選擇「${preset.label}」，請點擊左側牆體放置`);
@@ -1360,9 +1471,20 @@ export function App() {
           }}
           onSelectCirculationPreset={(preset) => {
             setPendingOpeningPreset(null);
+            setPendingFurniturePreset(null);
             setPendingCirculationPreset(preset);
             if (preset) {
               setStatusMessage(`已選擇「${preset.label}」，請點擊左側畫布放置`);
+            }
+          }}
+          onSelectFurniturePreset={(preset) => {
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(null);
+            setPendingFurniturePreset(preset);
+            if (preset) {
+              setStatusMessage(
+                `已選擇「${preset.label}」，請點擊左側畫布擺放（靠近牆體自動對齊）`
+              );
             }
           }}
           onSelectFloor={setActiveFloorId}
@@ -1377,26 +1499,9 @@ export function App() {
           onStartDrawFloorZone={() => {
             setPendingOpeningPreset(null);
             setPendingCirculationPreset(null);
+            setPendingFurniturePreset(null);
             setActiveTool('floor-zone');
             setStatusMessage('請在左側 2D 畫布拖曳框選繪製分區地板');
-          }}
-          onSelectOutlineShape={(id) => {
-            setSelectedOpeningId(null);
-            setSelectedCirculationId(null);
-            setSelectedId(id);
-            setSidebarTab('inspector');
-          }}
-          onSelectOutlineOpening={(id) => {
-            setSelectedId(null);
-            setSelectedCirculationId(null);
-            setSelectedOpeningId(id);
-            setSidebarTab('inspector');
-          }}
-          onSelectOutlineCirculation={(id) => {
-            setSelectedId(null);
-            setSelectedOpeningId(null);
-            setSelectedCirculationId(id);
-            setSidebarTab('inspector');
           }}
         />
       </div>

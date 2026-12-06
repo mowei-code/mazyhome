@@ -123,23 +123,26 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
     [roof.materialId, roof.uvScale]
   );
 
-  // 雙坡山牆三角幾何
+  // 雙坡山牆三角幾何（支援 X 軸 / Z 軸屋脊方向）
+  const ridgeAlongZ = (roof.ridgeAxis ?? 'x') === 'z';
+  const gableSpan = ridgeAlongZ ? baseW : baseD;
+  const gableLen = ridgeAlongZ ? baseD : baseW;
+
   const gableWallGeo = useMemo(() => {
-    if (roof.type !== 'gable') return null;
-    const span = baseW;
-    const rise = (span / 2) * Math.tan(pitchRad);
+    if (roof.type !== 'gable' && roof.type !== 'pitched-tile') return null;
+    const rise = (gableSpan / 2) * Math.tan(pitchRad);
     const shape = new THREE.Shape();
-    shape.moveTo(-span / 2, 0);
-    shape.lineTo(span / 2, 0);
+    shape.moveTo(-gableSpan / 2, 0);
+    shape.lineTo(gableSpan / 2, 0);
     shape.lineTo(0, rise);
     shape.closePath();
     const geo = new THREE.ExtrudeGeometry(shape, {
-      depth: baseD,
+      depth: gableLen,
       bevelEnabled: false,
     });
-    geo.translate(0, 0, -baseD / 2);
+    geo.translate(0, 0, -gableLen / 2);
     return geo;
-  }, [roof.type, baseW, baseD, pitchRad]);
+  }, [roof.type, gableSpan, gableLen, pitchRad]);
 
   // 四坡幾何
   const hipGeo = useMemo(() => {
@@ -167,15 +170,22 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
     metalness: preset.metalness,
   };
 
-  // 1. 平屋頂（含周邊矮女兒牆）
+  // 1. 平屋頂（含周邊矮女兒牆與內層防水隔熱層）
   if (roof.type === 'flat') {
     const parapetH = 0.45;
     const parapetT = 0.14;
+    const innerW = Math.max(0.4, w - parapetT * 2.1);
+    const innerD = Math.max(0.4, d - parapetT * 2.1);
     return (
       <group position={[cx, topY, cz]} name={`${floor.name}-平屋頂`}>
         <mesh position={[0, thick / 2, 0]} castShadow receiveShadow name="屋頂平版">
           <boxGeometry args={[w, thick, d]} />
           <meshStandardMaterial {...matProps} />
+        </mesh>
+        {/* 防水隔熱層 */}
+        <mesh position={[0, thick + 0.015, 0]} receiveShadow name="防水隔熱層">
+          <boxGeometry args={[innerW, 0.03, innerD]} />
+          <meshStandardMaterial color="#cbd5e1" roughness={0.92} metalness={0.02} />
         </mesh>
         {/* 四周女兒牆 */}
         <mesh position={[0, thick + parapetH / 2, d / 2 - parapetT / 2]} castShadow receiveShadow>
@@ -198,14 +208,20 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
     );
   }
 
-  // 2. 雙坡人字斜屋頂 (Gable)
+  // 2. 雙坡人字斜屋頂 (Gable，支援切換屋脊方向 X / Z 軸)
   if (roof.type === 'gable') {
-    const halfSpan = w / 2;
+    const spanW = ridgeAlongZ ? w : d;
+    const lenD = ridgeAlongZ ? d : w;
+    const halfSpan = spanW / 2;
     const slopeLen = halfSpan / Math.cos(pitchRad);
-    const rise = (w / 2) * Math.tan(pitchRad);
+    const rise = halfSpan * Math.tan(pitchRad);
 
     return (
-      <group position={[cx, topY, cz]} name={`${floor.name}-雙坡屋頂`}>
+      <group
+        position={[cx, topY, cz]}
+        rotation={[0, ridgeAlongZ ? 0 : Math.PI / 2, 0]}
+        name={`${floor.name}-雙坡屋頂`}
+      >
         {gableWallGeo && (
           <mesh geometry={gableWallGeo} castShadow receiveShadow name="山牆結構">
             <meshStandardMaterial color="#e2e8f0" roughness={0.88} metalness={0.0} />
@@ -219,7 +235,7 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
           receiveShadow
           name="左斜坡面"
         >
-          <boxGeometry args={[slopeLen + 0.04, thick, d]} />
+          <boxGeometry args={[slopeLen + 0.04, thick, lenD]} />
           <meshStandardMaterial {...matProps} />
         </mesh>
         {/* 右斜坡 */}
@@ -230,7 +246,7 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
           receiveShadow
           name="右斜坡面"
         >
-          <boxGeometry args={[slopeLen + 0.04, thick, d]} />
+          <boxGeometry args={[slopeLen + 0.04, thick, lenD]} />
           <meshStandardMaterial {...matProps} />
         </mesh>
       </group>
@@ -252,19 +268,139 @@ export const RoofMesh: React.FC<RoofMeshProps> = ({ floor, floorShapes }) => {
     );
   }
 
-  // 4. 單坡現代屋頂 (Shed)
-  const slopeLen = d / Math.cos(pitchRad);
-  const rise = d * Math.tan(pitchRad);
+  // 4. 單坡現代屋頂 (Shed，支援 4 個傾斜方向)
+  if (roof.type === 'shed') {
+    const dir = roof.shedDirection ?? 'south';
+    const rotY =
+      dir === 'south'
+        ? 0
+        : dir === 'north'
+          ? Math.PI
+          : dir === 'east'
+            ? Math.PI / 2
+            : -Math.PI / 2;
+    const spanW = dir === 'east' || dir === 'west' ? d : w;
+    const spanD = dir === 'east' || dir === 'west' ? w : d;
+    const slopeLen = spanD / Math.cos(pitchRad);
+    const rise = spanD * Math.tan(pitchRad);
+    return (
+      <group
+        position={[cx, topY, cz]}
+        rotation={[0, rotY, 0]}
+        name={`${floor.name}-單坡屋頂`}
+      >
+        <mesh
+          position={[0, rise / 2 + thick / 2, 0]}
+          rotation={[pitchRad, 0, 0]}
+          castShadow
+          receiveShadow
+          name="單坡屋面"
+        >
+          <boxGeometry args={[spanW, thick, slopeLen]} />
+          <meshStandardMaterial {...matProps} />
+        </mesh>
+      </group>
+    );
+  }
+
+  // 5. 中式 / 日式傳統斜瓦屋頂（Pitched Tile，含飛簷起翹、瓦楞與中脊）
+  const spanW = ridgeAlongZ ? w : d;
+  const lenD = ridgeAlongZ ? d : w;
+  const halfSpan = spanW / 2;
+  const slopeLen = halfSpan / Math.cos(pitchRad);
+  const rise = halfSpan * Math.tan(pitchRad);
+  const ribCount = Math.max(4, Math.floor(lenD / 0.36));
+  const ribOffsets = Array.from({ length: ribCount }, (_, i) => {
+    const t = ribCount === 1 ? 0 : i / (ribCount - 1) - 0.5;
+    return t * (lenD - 0.14);
+  });
+
   return (
-    <group position={[cx, topY, cz]} name={`${floor.name}-單坡屋頂`}>
+    <group
+      position={[cx, topY, cz]}
+      rotation={[0, ridgeAlongZ ? 0 : Math.PI / 2, 0]}
+      name={`${floor.name}-傳統斜瓦屋頂`}
+    >
+      {gableWallGeo && (
+        <mesh geometry={gableWallGeo} castShadow receiveShadow name="傳統山牆">
+          <meshStandardMaterial color="#e2e8f0" roughness={0.88} metalness={0.0} />
+        </mesh>
+      )}
+      {/* 左斜坡 */}
       <mesh
-        position={[0, rise / 2 + thick / 2, 0]}
-        rotation={[pitchRad, 0, 0]}
+        position={[-halfSpan / 2, rise / 2 + thick / 2, 0]}
+        rotation={[0, 0, pitchRad]}
         castShadow
         receiveShadow
-        name="單坡屋面"
+        name="左斜瓦屋面"
       >
-        <boxGeometry args={[w, thick, slopeLen]} />
+        <boxGeometry args={[slopeLen + 0.06, thick, lenD]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      {/* 右斜坡 */}
+      <mesh
+        position={[halfSpan / 2, rise / 2 + thick / 2, 0]}
+        rotation={[0, 0, -pitchRad]}
+        castShadow
+        receiveShadow
+        name="右斜瓦屋面"
+      >
+        <boxGeometry args={[slopeLen + 0.06, thick, lenD]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      {/* 起翹飛簷（左右屋簷翼角） */}
+      <mesh
+        position={[-halfSpan - 0.14, 0.06, 0]}
+        rotation={[0, 0, -0.22]}
+        castShadow
+        receiveShadow
+        name="左起翹屋簷"
+      >
+        <boxGeometry args={[0.36, thick * 0.72, lenD + 0.12]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      <mesh
+        position={[halfSpan + 0.14, 0.06, 0]}
+        rotation={[0, 0, 0.22]}
+        castShadow
+        receiveShadow
+        name="右起翹屋簷"
+      >
+        <boxGeometry args={[0.36, thick * 0.72, lenD + 0.12]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      {/* 立體瓦楞條紋（避免 Z-fighting，略微凸出屋面） */}
+      {ribOffsets.map((zOff, idx) => (
+        <React.Fragment key={idx}>
+          <mesh
+            position={[-halfSpan / 2, rise / 2 + thick + 0.015, zOff]}
+            rotation={[0, 0, pitchRad]}
+            castShadow
+          >
+            <boxGeometry args={[slopeLen + 0.04, 0.032, 0.055]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+          <mesh
+            position={[halfSpan / 2, rise / 2 + thick + 0.015, zOff]}
+            rotation={[0, 0, -pitchRad]}
+            castShadow
+          >
+            <boxGeometry args={[slopeLen + 0.04, 0.032, 0.055]} />
+            <meshStandardMaterial {...matProps} />
+          </mesh>
+        </React.Fragment>
+      ))}
+      {/* 屋頂正脊與兩端翹脊飾塊 */}
+      <mesh position={[0, rise + thick + 0.07, 0]} castShadow receiveShadow name="正脊">
+        <boxGeometry args={[0.18, 0.14, lenD + 0.16]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      <mesh position={[0, rise + thick + 0.16, lenD / 2 + 0.04]} castShadow name="正脊前端飾">
+        <boxGeometry args={[0.2, 0.12, 0.14]} />
+        <meshStandardMaterial {...matProps} />
+      </mesh>
+      <mesh position={[0, rise + thick + 0.16, -lenD / 2 - 0.04]} castShadow name="正脊後端飾">
+        <boxGeometry args={[0.2, 0.12, 0.14]} />
         <meshStandardMaterial {...matProps} />
       </mesh>
     </group>

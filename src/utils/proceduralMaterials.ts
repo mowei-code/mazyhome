@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type ArchSurfaceCategory = 'floor' | 'ceiling' | 'roof';
+export type ArchSurfaceCategory = 'floor' | 'ceiling' | 'roof' | 'wall';
 
 export interface ProceduralMaterialPreset {
   id: string;
@@ -138,10 +138,86 @@ export const ROOF_MATERIALS: ProceduralMaterialPreset[] = [
   },
 ];
 
+export const WALL_TEXTURE_MATERIALS: ProceduralMaterialPreset[] = [
+  {
+    id: 'wall-white-paint',
+    category: 'wall',
+    label: '純白乳膠漆',
+    baseColor: '#f1f5f9',
+    defaultRoughness: 0.88,
+    metalness: 0.0,
+    bumpScale: 0.005,
+  },
+  {
+    id: 'wall-concrete',
+    category: 'wall',
+    label: '清水模灰',
+    baseColor: '#94a3b8',
+    defaultRoughness: 0.92,
+    metalness: 0.05,
+    bumpScale: 0.022,
+  },
+  {
+    id: 'wall-red-brick',
+    category: 'wall',
+    label: '經典紅磚牆',
+    baseColor: '#b84a39',
+    defaultRoughness: 0.9,
+    metalness: 0.02,
+    bumpScale: 0.045,
+  },
+  {
+    id: 'wall-culture-brick',
+    category: 'wall',
+    label: '淺灰文化磚',
+    baseColor: '#cbd5e1',
+    defaultRoughness: 0.88,
+    metalness: 0.02,
+    bumpScale: 0.042,
+  },
+  {
+    id: 'wall-wood-partition',
+    category: 'wall',
+    label: '木質隔間',
+    baseColor: '#b47b48',
+    defaultRoughness: 0.75,
+    metalness: 0.04,
+    bumpScale: 0.028,
+  },
+  {
+    id: 'wall-metal-brushed',
+    category: 'wall',
+    label: '拉絲金屬板',
+    baseColor: '#94a3b8',
+    defaultRoughness: 0.3,
+    metalness: 0.82,
+    bumpScale: 0.018,
+  },
+  {
+    id: 'wall-metal-dark',
+    category: 'wall',
+    label: '黑鐵金屬牆',
+    baseColor: '#334155',
+    defaultRoughness: 0.42,
+    metalness: 0.78,
+    bumpScale: 0.02,
+  },
+  {
+    id: 'wall-glass-curtain',
+    category: 'wall',
+    label: '玻璃帷幕牆',
+    baseColor: '#bae6fd',
+    defaultRoughness: 0.08,
+    metalness: 0.12,
+    bumpScale: 0.008,
+  },
+];
+
 export const ALL_ARCH_MATERIALS: ProceduralMaterialPreset[] = [
   ...FLOOR_MATERIALS,
   ...CEILING_MATERIALS,
   ...ROOF_MATERIALS,
+  ...WALL_TEXTURE_MATERIALS,
 ];
 
 export function findMaterialPreset(id: string): ProceduralMaterialPreset {
@@ -347,7 +423,7 @@ function generateBaseTexturePair(presetId: string): TexturePair {
         bctx.strokeRect(x, y, cw, rh);
       }
     }
-  } else if (presetId === 'warm-gypsum' || presetId === 'white-latex') {
+  } else if (presetId === 'warm-gypsum' || presetId === 'white-latex' || presetId === 'wall-white-paint') {
     // 微細石膏與乳膠漆質感
     for (let i = 0; i < 200; i++) {
       const x = (i * 89) % size;
@@ -357,6 +433,84 @@ function generateBaseTexturePair(presetId: string): TexturePair {
       bctx.fillStyle = '#7c7c7c';
       bctx.fillRect(x, y, 2, 2);
     }
+  } else if (presetId === 'wall-concrete') {
+    for (let i = 0; i < 500; i++) {
+      const x = (i * 73) % size;
+      const y = (i * 137) % size;
+      cctx.fillStyle = i % 2 === 0 ? 'rgba(0,0,0,0.04)' : 'rgba(255,255,255,0.04)';
+      cctx.fillRect(x, y, 2, 2);
+      bctx.fillStyle = i % 2 === 0 ? '#6a6a6a' : '#949494';
+      bctx.fillRect(x, y, 2, 2);
+    }
+    cctx.fillStyle = 'rgba(0,0,0,0.2)';
+    bctx.fillStyle = '#383838';
+    [64, 192].forEach((px) => {
+      [64, 192].forEach((py) => {
+        cctx.beginPath();
+        cctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        cctx.fill();
+        bctx.beginPath();
+        bctx.arc(px, py, 3.5, 0, Math.PI * 2);
+        bctx.fill();
+      });
+    });
+  } else if (presetId === 'wall-red-brick' || presetId === 'wall-culture-brick') {
+    // 經典交錯砌磚紋理 + 灰漿勾縫
+    const rows = 8;
+    const cols = 4;
+    const rh = size / rows;
+    const cw = size / cols;
+    const mortarColor = presetId === 'wall-red-brick' ? '#cbd5e1' : '#94a3b8';
+    cctx.fillStyle = mortarColor;
+    cctx.fillRect(0, 0, size, size);
+    bctx.fillStyle = '#242424';
+    bctx.fillRect(0, 0, size, size);
+
+    for (let r = 0; r < rows; r++) {
+      const offset = r % 2 === 0 ? 0 : cw / 2;
+      for (let c = -1; c <= cols; c++) {
+        const x = c * cw + offset;
+        const y = r * rh;
+        const tone = ((r * 7 + c * 13) % 5) - 2;
+        if (presetId === 'wall-red-brick') {
+          const red = Math.min(220, Math.max(145, 180 + tone * 8));
+          const green = Math.min(100, Math.max(58, 74 + tone * 4));
+          cctx.fillStyle = `rgb(${red}, ${green}, 54)`;
+        } else {
+          const v = Math.min(230, Math.max(175, 204 + tone * 7));
+          cctx.fillStyle = `rgb(${v}, ${v + 2}, ${v + 5})`;
+        }
+        cctx.fillRect(x + 3, y + 3, cw - 6, rh - 6);
+        bctx.fillStyle = '#b8b8b8';
+        bctx.fillRect(x + 3, y + 3, cw - 6, rh - 6);
+      }
+    }
+  } else if (presetId === 'wall-wood-partition') {
+    const slats = 8;
+    const sw = size / slats;
+    for (let i = 0; i < slats; i++) {
+      const x = i * sw;
+      cctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.06)';
+      cctx.fillRect(x, 0, sw, size);
+      cctx.fillStyle = 'rgba(0,0,0,0.25)';
+      cctx.fillRect(x, 0, 2, size);
+      bctx.fillStyle = '#2c2c2c';
+      bctx.fillRect(x, 0, 3, size);
+    }
+  } else if (presetId === 'wall-metal-brushed' || presetId === 'wall-metal-dark') {
+    // 純淨金屬拉絲紋理（無分格格線）
+    for (let y = 0; y < size; y += 2) {
+      const a = ((y * 17) % 10) * 0.008;
+      cctx.fillStyle = y % 4 === 0 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
+      cctx.fillRect(0, y, size, 1);
+      bctx.fillStyle = y % 4 === 0 ? '#8c8c8c' : '#747474';
+      bctx.fillRect(0, y, size, 1);
+    }
+  } else if (presetId === 'wall-glass-curtain') {
+    // 純淨無格線高透光淡青玻璃
+    cctx.clearRect(0, 0, size, size);
+    cctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
+    cctx.fillRect(0, 0, size, size);
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);

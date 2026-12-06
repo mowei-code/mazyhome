@@ -51,19 +51,26 @@ interface SceneCanvasProps {
   onSelectCirculation: (id: string | null) => void;
 }
 
-/** 監聽容器尺寸變化並即時更新 WebGLRenderer 與相機長寬比，避免切換視圖時變形或裁切 */
+/** 監聽容器尺寸變化並透過 R3F setSize 即時更新畫布與相機長寬比，確保切換分頁後觸控與座標精準 */
 const CanvasResizeSync: React.FC<{
   containerRef: React.RefObject<HTMLDivElement>;
 }> = ({ containerRef }) => {
-  const { gl, camera, invalidate } = useThree();
+  const gl = useThree((s) => s.gl);
+  const camera = useThree((s) => s.camera);
+  const setSize = useThree((s) => s.setSize);
+  const invalidate = useThree((s) => s.invalidate);
+
+  useEffect(() => {
+    gl.domElement.style.touchAction = 'none';
+  }, [gl]);
 
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
 
     const updateSize = (width: number, height: number) => {
-      if (width <= 0 || height <= 0) return;
-      gl.setSize(width, height, false);
+      if (width <= 1 || height <= 1) return;
+      setSize(width, height);
       if (camera instanceof THREE.PerspectiveCamera) {
         camera.aspect = width / height;
         camera.updateProjectionMatrix();
@@ -79,7 +86,7 @@ const CanvasResizeSync: React.FC<{
 
     observer.observe(el);
     return () => observer.disconnect();
-  }, [containerRef, gl, camera, invalidate]);
+  }, [containerRef, setSize, camera, invalidate]);
 
   return null;
 };
@@ -534,6 +541,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       <Canvas
         shadows
         dpr={[1, 2]}
+        style={{ width: '100%', height: '100%', touchAction: 'none' }}
         camera={{ position: [7, 7, 7], fov: 45, near: 0.1, far: 120 }}
         onPointerMissed={() => {
           onSelectShape(null);
@@ -701,6 +709,12 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
         <OrbitControls
           makeDefault
+          enableDamping
+          dampingFactor={0.08}
+          touches={{
+            ONE: THREE.TOUCH.ROTATE,
+            TWO: THREE.TOUCH.DOLLY_PAN,
+          }}
           minPolarAngle={0}
           maxPolarAngle={Math.PI / 2 - 0.03}
         />

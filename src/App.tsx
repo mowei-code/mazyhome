@@ -10,12 +10,9 @@ import {
   Grid3x3,
   PenTool,
   Shapes,
-  Sun,
 } from 'lucide-react';
-import { ArchitecturePanel } from './components/ArchitecturePanel';
 import { Canvas2DEditor } from './components/Canvas2DEditor';
-import { FloatingPanel } from './components/FloatingPanel';
-import { PropertiesInspector } from './components/PropertiesInspector';
+import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
 import {
   DEFAULT_CEILING_CONFIG,
@@ -90,6 +87,7 @@ export function App() {
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [sidebarTab, setSidebarTab] = useState<SidebarTab>('inspector');
   const [isExporting, setIsExporting] = useState<'glb' | 'usdz' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
 
@@ -151,12 +149,17 @@ export function App() {
   const handleSwitchMode = (mode: AppMode) => {
     setAppMode(mode);
     setPendingOpeningPreset(null);
+    setPendingCirculationPreset(null);
     if (mode === 'architecture') {
       setActiveTool('polygon');
+      setSidebarTab('library');
+      setIsPanelOpen(true);
       setStatusMessage('已切換至「建築格局模式」：折線/曲線/圓弧可直接畫牆');
     } else {
       setActiveTool('rectangle');
       setSelectedOpeningId(null);
+      setSelectedCirculationId(null);
+      setSidebarTab('inspector');
       setStatusMessage('已切換至「一般造型模式」');
     }
   };
@@ -965,7 +968,7 @@ export function App() {
   };
 
   return (
-    <div className="flex h-screen w-screen flex-col bg-slate-950 text-slate-100">
+    <div className="flex h-dvh w-screen flex-col overflow-hidden overscroll-none bg-slate-950 text-slate-100">
       {/* 頂部工具列 */}
       <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-1.5">
         <div className="flex shrink-0 items-center gap-2.5">
@@ -1141,9 +1144,18 @@ export function App() {
         {/* 左側：2D 繪圖畫布 */}
         <section
           style={{
-            width: viewMode === '2d' ? '100%' : `${splitPercent}%`,
+            width:
+              viewMode === '3d'
+                ? '0px'
+                : viewMode === '2d'
+                  ? '100%'
+                  : `${splitPercent}%`,
           }}
-          className={viewMode === '3d' ? 'hidden' : 'min-w-0 shrink-0'}
+          className={
+            viewMode === '3d'
+              ? 'pointer-events-none min-w-0 shrink-0 overflow-hidden opacity-0'
+              : 'min-w-0 shrink-0'
+          }
         >
           <Canvas2DEditor
             appMode={appMode}
@@ -1166,15 +1178,24 @@ export function App() {
             canRedo={canRedo}
             onSelectShape={(id) => {
               setSelectedId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
             onSelectOpening={(id) => {
               setSelectedOpeningId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
             onSelectCirculation={(id) => {
               setSelectedCirculationId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
             onCancelPendingOpening={() => setPendingOpeningPreset(null)}
             onCancelPendingCirculation={() => setPendingCirculationPreset(null)}
@@ -1250,7 +1271,11 @@ export function App() {
 
         {/* 右側：Three.js 3D 預覽視窗 + 應用選單 */}
         <section
-          className={viewMode === '2d' ? 'hidden' : 'relative min-w-0 flex-1'}
+          className={
+            viewMode === '2d'
+              ? 'pointer-events-none relative w-0 flex-none overflow-hidden opacity-0'
+              : 'relative min-w-0 flex-1'
+          }
         >
           <SceneCanvas
             floors={floors}
@@ -1269,175 +1294,111 @@ export function App() {
             exportRootRef={exportRootRef}
             onSelectShape={(id) => {
               setSelectedId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
             onSelectOpening={(id) => {
               setSelectedOpeningId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
             onSelectCirculation={(id) => {
               setSelectedCirculationId(id);
-              if (id) setIsPanelOpen(true);
+              if (id) {
+                setSidebarTab('inspector');
+                setIsPanelOpen(true);
+              }
             }}
           />
-
-          {/* 3D 檢視模式下的燈光角度與匯出快捷面板（無其他面板或一般模式未選取時顯示） */}
-          {viewMode === '3d' && appMode === 'shape' && !selectedShape && (
-            <FloatingPanel
-              title={
-                <span className="flex items-center gap-1.5">
-                  <Sun className="h-3.5 w-3.5 text-amber-400" />
-                  3D 燈光與匯出設定
-                </span>
-              }
-              reopenLabel="3D 燈光面板"
-              reopenIcon={<Sun className="h-3.5 w-3.5 text-amber-400" />}
-              isOpen={isPanelOpen}
-              onToggleOpen={setIsPanelOpen}
-              widthClass="w-64"
-            >
-              <div className="space-y-3">
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
-                    <span>方向光水平角</span>
-                    <span className="font-mono text-amber-300">
-                      {lightConfig.azimuthDeg}°
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={0}
-                    max={360}
-                    step={5}
-                    value={lightConfig.azimuthDeg}
-                    onChange={(e) =>
-                      setLightConfig((prev) => ({
-                        ...prev,
-                        azimuthDeg: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="w-full accent-amber-500"
-                  />
-                </div>
-                <div>
-                  <div className="mb-1 flex justify-between text-slate-300">
-                    <span>方向光仰角</span>
-                    <span className="font-mono text-amber-300">
-                      {lightConfig.elevationDeg}°
-                    </span>
-                  </div>
-                  <input
-                    type="range"
-                    min={10}
-                    max={85}
-                    step={1}
-                    value={lightConfig.elevationDeg}
-                    onChange={(e) =>
-                      setLightConfig((prev) => ({
-                        ...prev,
-                        elevationDeg: parseInt(e.target.value, 10),
-                      }))
-                    }
-                    className="w-full accent-amber-500"
-                  />
-                </div>
-                <div className="grid grid-cols-2 gap-1.5 border-t border-slate-800 pt-2">
-                  <button
-                    type="button"
-                    disabled={isExporting !== null || shapes.length === 0}
-                    onClick={() => handleExport('glb')}
-                    className="flex items-center justify-center gap-1 rounded bg-emerald-600 py-1.5 font-medium text-white hover:bg-emerald-500 disabled:opacity-40"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    匯出 GLB
-                  </button>
-                  <button
-                    type="button"
-                    disabled={isExporting !== null || shapes.length === 0}
-                    onClick={() => handleExport('usdz')}
-                    className="flex items-center justify-center gap-1 rounded bg-indigo-600 py-1.5 font-medium text-white hover:bg-indigo-500 disabled:opacity-40"
-                  >
-                    <Download className="h-3.5 w-3.5" />
-                    匯出 USDZ
-                  </button>
-                </div>
-              </div>
-            </FloatingPanel>
-          )}
-
-          {selectedShape && (
-            <PropertiesInspector
-              isOpen={isPanelOpen}
-              onToggleOpen={setIsPanelOpen}
-              shape={selectedShape}
-              wallOpenings={openings.filter(
-                (o) => o.wallId === selectedShape.id
-              )}
-              onUpdateShape={handleUpdateShapeById}
-              onUpdateShapePoints={handleUpdateShapePoints}
-              onDuplicate={handleDuplicateSelected}
-              onDelete={handleDeleteSelected}
-              onConvertToWall={handleConvertToWall}
-              onClearWallOpenings={handleClearWallOpenings}
-            />
-          )}
-
-          {appMode === 'architecture' && !selectedShape && (
-            <ArchitecturePanel
-              isOpen={isPanelOpen}
-              onToggleOpen={setIsPanelOpen}
-              floors={floors}
-              activeFloorId={activeFloorId}
-              showAllFloors={showAllFloors}
-              onSelectFloor={setActiveFloorId}
-              onAddFloor={handleAddFloor}
-              onDuplicateFloorUp={handleDuplicateFloorUp}
-              onAddBasement={handleAddBasement}
-              onToggleFloorVisible={handleToggleFloorVisible}
-              onDeleteFloor={handleDeleteFloor}
-              onUpdateFloor={handleUpdateFloor}
-              onToggleShowAllFloors={() => setShowAllFloors((v) => !v)}
-              onGenerateSlabForActiveFloor={handleGenerateSlabForActiveFloor}
-              wallSettings={wallSettings}
-              selectedShape={selectedShape}
-              selectedOpening={selectedOpening}
-              selectedCirculation={selectedCirculation}
-              pendingOpeningPreset={pendingOpeningPreset}
-              pendingCirculationPreset={pendingCirculationPreset}
-              onChangeSettings={handleChangeWallSettings}
-              onApplyPreset={handleApplyWallPreset}
-              onConvertToWall={handleConvertToWall}
-              onSelectOpeningPreset={(preset) => {
-                setPendingCirculationPreset(null);
-                setPendingOpeningPreset(preset);
-                if (preset) {
-                  setStatusMessage(
-                    `已選擇「${preset.label}」，請點擊左側牆體放置`
-                  );
-                }
-              }}
-              onSelectCirculationPreset={(preset) => {
-                setPendingOpeningPreset(null);
-                setPendingCirculationPreset(preset);
-                if (preset) {
-                  setStatusMessage(
-                    `已選擇「${preset.label}」，請點擊左側畫布放置`
-                  );
-                }
-              }}
-              onUpdateOpening={handleUpdateOpening}
-              onDeleteOpening={handleDeleteOpening}
-              onUpdateCirculation={handleUpdateCirculation}
-              onDeleteCirculation={handleDeleteCirculation}
-              onStartDrawFloorZone={() => {
-                setPendingOpeningPreset(null);
-                setPendingCirculationPreset(null);
-                setActiveTool('floor-zone');
-                setStatusMessage('請在左側 2D 畫布拖曳框選繪製分區地板');
-              }}
-            />
-          )}
         </section>
+
+        {/* 最右側固定式專業編輯與屬性側邊欄（不遮擋 3D 畫面） */}
+        <RightSidebar
+          isOpen={isPanelOpen}
+          activeTab={sidebarTab}
+          appMode={appMode}
+          onToggleOpen={setIsPanelOpen}
+          onChangeTab={setSidebarTab}
+          floors={floors}
+          activeFloorId={activeFloorId}
+          showAllFloors={showAllFloors}
+          shapes={shapes}
+          openings={openings}
+          circulations={circulations}
+          selectedShape={selectedShape}
+          selectedOpening={selectedOpening}
+          selectedCirculation={selectedCirculation}
+          wallSettings={wallSettings}
+          lightConfig={lightConfig}
+          pendingOpeningPreset={pendingOpeningPreset}
+          pendingCirculationPreset={pendingCirculationPreset}
+          onChangeLightConfig={(patch) =>
+            setLightConfig((prev) => ({ ...prev, ...patch }))
+          }
+          onUpdateShape={handleUpdateShapeById}
+          onUpdateShapePoints={handleUpdateShapePoints}
+          onDuplicateSelected={handleDuplicateSelected}
+          onDeleteSelected={handleDeleteSelected}
+          onConvertToWall={handleConvertToWall}
+          onClearWallOpenings={handleClearWallOpenings}
+          onUpdateOpening={handleUpdateOpening}
+          onDeleteOpening={handleDeleteOpening}
+          onUpdateCirculation={handleUpdateCirculation}
+          onDeleteCirculation={handleDeleteCirculation}
+          onChangeWallSettings={handleChangeWallSettings}
+          onApplyWallPreset={handleApplyWallPreset}
+          onSelectOpeningPreset={(preset) => {
+            setPendingCirculationPreset(null);
+            setPendingOpeningPreset(preset);
+            if (preset) {
+              setStatusMessage(`已選擇「${preset.label}」，請點擊左側牆體放置`);
+            }
+          }}
+          onSelectCirculationPreset={(preset) => {
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(preset);
+            if (preset) {
+              setStatusMessage(`已選擇「${preset.label}」，請點擊左側畫布放置`);
+            }
+          }}
+          onSelectFloor={setActiveFloorId}
+          onAddFloor={handleAddFloor}
+          onDuplicateFloorUp={handleDuplicateFloorUp}
+          onAddBasement={handleAddBasement}
+          onToggleFloorVisible={handleToggleFloorVisible}
+          onDeleteFloor={handleDeleteFloor}
+          onUpdateFloor={handleUpdateFloor}
+          onToggleShowAllFloors={() => setShowAllFloors((v) => !v)}
+          onGenerateSlabForActiveFloor={handleGenerateSlabForActiveFloor}
+          onStartDrawFloorZone={() => {
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(null);
+            setActiveTool('floor-zone');
+            setStatusMessage('請在左側 2D 畫布拖曳框選繪製分區地板');
+          }}
+          onSelectOutlineShape={(id) => {
+            setSelectedOpeningId(null);
+            setSelectedCirculationId(null);
+            setSelectedId(id);
+            setSidebarTab('inspector');
+          }}
+          onSelectOutlineOpening={(id) => {
+            setSelectedId(null);
+            setSelectedCirculationId(null);
+            setSelectedOpeningId(id);
+            setSidebarTab('inspector');
+          }}
+          onSelectOutlineCirculation={(id) => {
+            setSelectedId(null);
+            setSelectedOpeningId(null);
+            setSelectedCirculationId(id);
+            setSidebarTab('inspector');
+          }}
+        />
       </div>
     </div>
   );

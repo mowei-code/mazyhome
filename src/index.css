@@ -10,4 +10,12 @@ body,
   margin: 0;
   padding: 0;
   overflow: hidden;
+  overscroll-behavior: none;
+}
+
+/* iPad / 觸控裝置專用的內部垂直捲動區，防止帶動整頁橡皮筋回彈 */
+.ipad-scroll {
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-y: contain;
+  touch-action: pan-y;
 }

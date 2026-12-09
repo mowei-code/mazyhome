@@ -1578,16 +1578,20 @@ export function App() {
           const cfg = loadStoredAiConfig();
           setAiProviderConfig(cfg);
 
-          // 擷取當前 3D 或 2D 畫布影像作為空間底圖
-          const canvas3d = document.querySelector<HTMLCanvasElement>(
-            'canvas[data-engine]'
-          );
-          const canvas2d = document.querySelector<HTMLCanvasElement>('canvas');
+          // 擷取當前可見且尺寸 > 0 的 3D 或 2D 畫布影像作為空間底圖
+          const allCanvases = Array.from(
+            document.querySelectorAll<HTMLCanvasElement>('canvas')
+          ).filter((c) => c.width > 10 && c.height > 10);
           const targetCanvas =
-            viewMode === '2d' ? canvas2d : canvas3d || canvas2d;
+            viewMode === '2d'
+              ? allCanvases[0]
+              : allCanvases[allCanvases.length - 1] || allCanvases[0];
           let layoutImg: string | undefined;
           try {
-            layoutImg = targetCanvas?.toDataURL('image/png');
+            const rawUrl = targetCanvas?.toDataURL('image/png');
+            if (rawUrl && rawUrl.includes('base64,') && rawUrl.length > 100) {
+              layoutImg = rawUrl;
+            }
           } catch {
             layoutImg = undefined;
           }

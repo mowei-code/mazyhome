@@ -366,8 +366,9 @@ export const RenderModal: React.FC<RenderModalProps> = ({
             <aside className="flex w-full shrink-0 flex-col border-l border-slate-100 bg-white md:w-[380px]">
               <div className="flex-1 space-y-6 overflow-y-auto p-6">
                 {analysisError && (
-                  <div className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-xs text-rose-700">
-                    {analysisError}
+                  <div className="rounded-xl border border-rose-300 bg-rose-50 p-4 text-xs leading-relaxed text-rose-700">
+                    <p className="mb-1 font-bold">空間分析失敗：</p>
+                    <p className="break-words">{analysisError}</p>
                   </div>
                 )}
 

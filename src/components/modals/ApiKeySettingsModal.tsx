@@ -53,9 +53,10 @@ export const ApiKeySettingsModal: React.FC<ApiKeySettingsModalProps> = ({
     try {
       const { textModels, imageModels } = await listAvailableGeminiModels(key);
       const preferredText =
+        textModels.find((m) => m === 'gemini-2.5-flash') ||
+        textModels.find((m) => m === 'gemini-2.0-flash') ||
         textModels.find((m) => m.includes('gemini-3.8-flash')) ||
         textModels.find((m) => m.includes('gemini-3-flash')) ||
-        textModels.find((m) => m.includes('gemini-2.5-flash')) ||
         textModels[0];
       const preferredImg =
         imageModels.find((m) => m.includes('gemini-3.1-flash-image')) ||
@@ -70,9 +71,11 @@ export const ApiKeySettingsModal: React.FC<ApiKeySettingsModalProps> = ({
 
       setTestResult({
         ok: true,
-        message: `連線成功！已自動選用分析模型「${preferredText || config.geminiAnalysisModel}」${
-          preferredImg ? `與生圖模型「${preferredImg}」` : '（此金鑰未列出產圖模型，文字分析可正常使用）'
-        }。`,
+        message: `連線成功！分析模型已設為「${preferredText || config.geminiAnalysisModel}」。${
+          preferredImg
+            ? `生圖模型已設為「${preferredImg}」（注意：免費版金鑰仍可能受限於產圖配額，需於 AI Studio 啟用計費方可出圖）。`
+            : '此金鑰目前僅開放文字分析模型，未包含生圖權限；如需產圖請於 AI Studio 啟用計費或改用 OpenAI。'
+        }`,
       });
     } catch (err) {
       setTestResult({

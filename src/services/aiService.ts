@@ -52,8 +52,8 @@ export const AI_STORAGE_KEYS = {
   anthropicAnalysisModel: 'anthropic_analysis_model',
 } as const;
 
-export const DEFAULT_GEMINI_ANALYSIS_MODEL = 'gemini-3.8-flash';
-export const DEFAULT_GEMINI_RENDER_MODEL = 'gemini-3.1-flash-image';
+export const DEFAULT_GEMINI_ANALYSIS_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GEMINI_RENDER_MODEL = 'gemini-2.5-flash-image';
 
 const RETIRED_ANALYSIS_MODELS = new Set([
   'gemini-1.5-flash',
@@ -278,62 +278,63 @@ export class GoogleProvider {
       new Set(
         [
           config.modelId || DEFAULT_GEMINI_ANALYSIS_MODEL,
-          'gemini-3.8-flash',
-          'gemini-3-flash-preview',
           'gemini-2.5-flash',
           'gemini-2.0-flash',
+          'gemini-3.8-flash',
+          'gemini-3-flash-preview',
         ].filter(Boolean)
       )
     );
 
-    let lastError = 'Gemini 模型請求失敗';
+    const errors: string[] = [];
 
     for (const modelId of candidatesToTry) {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-          modelId
-        )}:generateContent`,
-        {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'x-goog-api-key': config.apiKey.trim(),
-          },
-          body: JSON.stringify({
-            system_instruction: {
-              parts: [
-                {
-                  text:
-                    config.systemInstruction || getDefaultSystemInstruction(),
-                },
-              ],
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+            modelId
+          )}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`,
+          {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
             },
-            contents: [{ role: 'user', parts }],
-            generationConfig: {
-              responseMimeType: 'application/json',
-              temperature: 0.7,
-            },
-          }),
-        }
-      );
+            body: JSON.stringify({
+              systemInstruction: {
+                parts: [
+                  {
+                    text:
+                      config.systemInstruction || getDefaultSystemInstruction(),
+                  },
+                ],
+              },
+              contents: [{ role: 'user', parts }],
+              generationConfig: {
+                responseMimeType: 'application/json',
+                temperature: 0.7,
+              },
+            }),
+          }
+        );
 
-      const data = await res.json();
-      if (!res.ok) {
-        lastError = data?.error?.message || `Gemini API 錯誤 (${res.status})`;
-        // 若是模型不存在/已下線，自動嘗試下一個備援模型
-        if (res.status === 404 || res.status === 400) {
+        const data = await res.json();
+        if (!res.ok) {
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          errors.push(`[${modelId}] ${msg}`);
           continue;
         }
-        throw new Error(lastError);
-      }
 
-      const text = extractGeminiText(data);
-      if (text) {
-        return parseJsonResponse(text, payload.aiRequest);
+        const text = extractGeminiText(data);
+        if (text) {
+          return parseJsonResponse(text, payload.aiRequest);
+        }
+        errors.push(`[${modelId}] 模型未回傳文字內容`);
+      } catch (e) {
+        errors.push(`[${modelId}] ${e instanceof Error ? e.message : '網路請求失敗'}`);
       }
     }
 
-    throw new Error(lastError);
+    throw new Error(errors[0] || 'Gemini 模型請求失敗');
   }
 
   async generateImage(
@@ -348,12 +349,11 @@ export class GoogleProvider {
           config.modelId || DEFAULT_GEMINI_RENDER_MODEL,
           'gemini-3.1-flash-image',
           'gemini-2.5-flash-image',
-          'imagen-3.0-generate-002',
         ].filter(Boolean)
       )
     );
 
-    let lastError = '影像生成無回應';
+    const errors: string[] = [];
 
     for (const modelId of candidatesToTry) {
       if (modelId.toLowerCase().startsWith('gemini')) {
@@ -376,12 +376,11 @@ export class GoogleProvider {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
             modelId
-          )}:generateContent`,
+          )}:generateContent?key=${encodeURIComponent(config.apiKey.trim())}`,
           {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': config.apiKey.trim(),
             },
             body: JSON.stringify({
               contents: [{ role: 'user', parts }],
@@ -394,7 +393,8 @@ export class GoogleProvider {
 
         const data = await res.json();
         if (!res.ok) {
-          lastError = data?.error?.message || `Gemini 生圖失敗 (${res.status})`;
+          const msg = data?.error?.message || `HTTP ${res.status}`;
+          errors.push(`[${modelId}] ${msg}`);
           continue;
         }
 
@@ -405,17 +405,16 @@ export class GoogleProvider {
             return `data:${mime};base64,${p.inlineData.data}`;
           }
         }
-        lastError = `${modelId} 未回傳影像資料`;
+        errors.push(`[${modelId}] 模型未回傳影像資料`);
       } else {
         const res = await fetch(
           `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
             modelId
-          )}:predict`,
+          )}:predict?key=${encodeURIComponent(config.apiKey.trim())}`,
           {
             method: 'POST',
             headers: {
               'Content-Type': 'application/json',
-              'x-goog-api-key': config.apiKey.trim(),
             },
             body: JSON.stringify({
               instances: [
@@ -429,13 +428,22 @@ export class GoogleProvider {
         if (data?.predictions?.[0]?.bytesBase64Encoded) {
           return `data:image/png;base64,${data.predictions[0].bytesBase64Encoded}`;
         }
-        lastError =
-          data?.error?.message ||
-          'Imagen 影像生成未授權（請確認 Google AI Studio 金鑰權限）。';
+        errors.push(
+          `[${modelId}] ${data?.error?.message || '不支援 predict 端點或無產圖權限'}`
+        );
       }
     }
 
-    throw new Error(lastError);
+    const joined = errors.join('；');
+    const isFreeTierLimit =
+      /quota|billing|limit:\s*0|RESOURCE_EXHAUSTED|free tier|not found|not supported/i.test(
+        joined
+      );
+    throw new Error(
+      isFreeTierLimit
+        ? `您的 Google AI Studio 金鑰目前為免費版或尚未啟用生圖模型計費（Free Tier 僅開放文字空間分析，產圖需啟用 Pay-as-you-go 計費，或可於齒輪設定改用 OpenAI DALL-E 3）。詳細回應：${errors[0] || joined}`
+        : joined || '影像生成失敗'
+    );
   }
 }
 

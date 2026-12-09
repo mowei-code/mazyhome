@@ -1,0 +1,1271 @@
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  AlignCenterHorizontal,
+  AlignCenterVertical,
+  AlignEndHorizontal,
+  AlignEndVertical,
+  AlignHorizontalDistributeCenter,
+  AlignStartHorizontal,
+  AlignStartVertical,
+  AlignVerticalDistributeCenter,
+  ArrowDownToLine,
+  ArrowUpToLine,
+  Box,
+  Building2,
+  ChevronDown,
+  ChevronRight,
+  Columns2,
+  Compass,
+  Copy,
+  Download,
+  FilePlus2,
+  FolderOpen,
+  Grid3x3,
+  Group,
+  History,
+  Image as ImageIcon,
+  Info,
+  Maximize2,
+  Minimize2,
+  PenTool,
+  Redo2,
+  RotateCcw,
+  Save,
+  Settings,
+  Shapes,
+  Smartphone,
+  Sparkles,
+  Trash2,
+  Type,
+  Undo2,
+  Ungroup,
+  Upload,
+} from 'lucide-react';
+import type {
+  AppMode,
+  DimensionUnit,
+  DrawTool,
+  ViewMode,
+  WallSettings,
+} from '../types/scene';
+import type { SidebarTab } from './RightSidebar';
+import versionInfo from '../version.json';
+
+export type AlignAction =
+  | 'left'
+  | 'right'
+  | 'top'
+  | 'bottom'
+  | 'centerH'
+  | 'centerV'
+  | 'distributeH'
+  | 'distributeV';
+
+interface TopMenuBarProps {
+  appMode: AppMode;
+  viewMode: ViewMode;
+  showGrid: boolean;
+  showAxes: boolean;
+  showCompass: boolean;
+  snapEnabled: boolean;
+  snapStep: number;
+  dimensionUnit: DimensionUnit;
+  wallSettings: WallSettings;
+  canUndo: boolean;
+  canRedo: boolean;
+  hasSelection: boolean;
+  selectedCount: number;
+  hasModel: boolean;
+  isExporting: 'glb' | 'usdz' | null;
+  onSwitchMode: (mode: AppMode) => void;
+  onSwitchViewMode: (mode: ViewMode) => void;
+  onNewProject: () => void;
+  onOpenProject: () => void;
+  onRestoreDraft: () => void;
+  onSaveProject: () => void;
+  onImport2D: () => void;
+  onImport3D: () => void;
+  onExportDXF: () => void;
+  onExportSVG: () => void;
+  onExportPNG: () => void;
+  onExportGLB: () => void;
+  onExportUSDZ: () => void;
+  onResetCanvas: () => void;
+  onSelectAll: () => void;
+  onUndo: () => void;
+  onRedo: () => void;
+  onCopy: () => void;
+  onPaste: () => void;
+  onDuplicate: () => void;
+  onGroup: () => void;
+  onUngroup: () => void;
+  onMoveToFront: () => void;
+  onMoveToBack: () => void;
+  onAlign: (action: AlignAction) => void;
+  onHideSelected: () => void;
+  onShowAll: () => void;
+  onDeleteSelected: () => void;
+  onSelectTool: (tool: DrawTool) => void;
+  onToggleCompass: () => void;
+  onToggleSnap: () => void;
+  onChangeSnapStep: (step: number) => void;
+  onChangeDimensionUnit: (unit: DimensionUnit) => void;
+  onOpenSidebarTab: (tab: SidebarTab) => void;
+  onToggleGrid: () => void;
+  onToggleAxes: () => void;
+  onChangeWallSettings: (patch: Partial<WallSettings>) => void;
+  onOpenAiRender: () => void;
+  onOpenAbout: () => void;
+  onOpenWebAR: () => void;
+}
+
+type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'settings' | null;
+
+/**
+ * 頂部 CAD 下拉式主選單（參考 D:\Gemini\mazydesign 導覽配置，整合檔案/編輯/工具/家具庫/AI渲染/環境設定/關於）
+ */
+export const TopMenuBar: React.FC<TopMenuBarProps> = ({
+  appMode,
+  viewMode,
+  showGrid,
+  showAxes,
+  showCompass,
+  snapEnabled,
+  snapStep,
+  dimensionUnit,
+  wallSettings,
+  canUndo,
+  canRedo,
+  hasSelection,
+  selectedCount,
+  hasModel,
+  isExporting,
+  onSwitchMode,
+  onSwitchViewMode,
+  onNewProject,
+  onOpenProject,
+  onRestoreDraft,
+  onSaveProject,
+  onImport2D,
+  onImport3D,
+  onExportDXF,
+  onExportSVG,
+  onExportPNG,
+  onExportGLB,
+  onExportUSDZ,
+  onResetCanvas,
+  onSelectAll,
+  onUndo,
+  onRedo,
+  onCopy,
+  onPaste,
+  onDuplicate,
+  onGroup,
+  onUngroup,
+  onMoveToFront,
+  onMoveToBack,
+  onAlign,
+  onHideSelected,
+  onShowAll,
+  onDeleteSelected,
+  onSelectTool,
+  onToggleCompass,
+  onToggleSnap,
+  onChangeSnapStep,
+  onChangeDimensionUnit,
+  onOpenSidebarTab,
+  onToggleGrid,
+  onToggleAxes,
+  onChangeWallSettings,
+  onOpenAiRender,
+  onOpenAbout,
+  onOpenWebAR,
+}) => {
+  const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [settingsSubmenu, setSettingsSubmenu] = useState<'snap' | 'unit' | null>(
+    null
+  );
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const navRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDocClick = (e: MouseEvent) => {
+      if (navRef.current && !navRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onDocClick);
+    return () => document.removeEventListener('mousedown', onDocClick);
+  }, []);
+
+  const toggleFullscreen = () => {
+    if (!document.fullscreenElement) {
+      document.documentElement.requestFullscreen?.().catch(() => {});
+      setIsFullscreen(true);
+    } else {
+      document.exitFullscreen?.().catch(() => {});
+      setIsFullscreen(false);
+    }
+  };
+
+  const menuBtnCls = (active: boolean) =>
+    `flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition whitespace-nowrap ${
+      active
+        ? 'bg-indigo-600/30 text-indigo-200'
+        : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+    }`;
+
+  const itemCls =
+    'flex w-full items-center justify-between gap-3 rounded-md px-2.5 py-1.5 text-left text-xs text-slate-200 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40';
+
+  return (
+    <header className="relative z-40 flex min-h-12 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/95 px-2.5 py-1 backdrop-blur-md">
+      {/* 左側：品牌標誌 + 版號 + 模式切換 */}
+      <div className="flex shrink-0 items-center gap-2">
+        <div className="flex items-center gap-2">
+          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
+            <Box className="h-4 w-4" />
+          </div>
+          <div className="hidden xl:flex xl:items-baseline xl:gap-1.5">
+            <span className="text-sm font-semibold tracking-wide text-white">
+              MazyHome
+            </span>
+            <span className="font-mono text-[10px] text-indigo-300">
+              v{versionInfo.version}
+            </span>
+          </div>
+        </div>
+
+        <div className="flex shrink-0 items-center rounded-lg border border-slate-700/80 bg-slate-950/70 p-0.5 text-[11px]">
+          <button
+            type="button"
+            onClick={() => onSwitchMode('shape')}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
+              appMode === 'shape'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Shapes className="h-3 w-3 shrink-0" />
+            一般造型
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchMode('architecture')}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
+              appMode === 'architecture'
+                ? 'bg-amber-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Building2 className="h-3 w-3 shrink-0" />
+            建築格局
+          </button>
+        </div>
+      </div>
+
+      {/* 中央：CAD 下拉式主選單 */}
+      <nav ref={navRef} className="flex flex-wrap items-center gap-0.5">
+        {/* 檔案 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'file' ? null : 'file'))}
+            className={menuBtnCls(openMenu === 'file')}
+          >
+            <span>檔案</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {openMenu === 'file' && (
+            <div className="absolute left-0 top-8 z-50 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => {
+                  onNewProject();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <FilePlus2 className="h-3.5 w-3.5 text-sky-400" />
+                  新增專案
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenProject();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
+                  開啟專案 (.json)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onRestoreDraft();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <History className="h-3.5 w-3.5 text-emerald-400" />
+                  恢復上次草稿
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSaveProject();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Save className="h-3.5 w-3.5 text-indigo-400" />
+                  儲存專案 (.json)
+                </span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  onImport2D();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Upload className="h-3.5 w-3.5 text-amber-400" />
+                  匯入 2D (.dxf / .svg)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onImport3D();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Box className="h-3.5 w-3.5 text-amber-400" />
+                  匯入 3D (.glb / .fbx / .usdz)
+                </span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  onExportDXF();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-slate-400" />
+                  匯出 2D CAD (.dxf)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onExportSVG();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-slate-400" />
+                  匯出 2D 向量 (.svg)
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onExportPNG();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
+                  匯出 2D 平面圖 (.png)
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasModel || isExporting !== null}
+                onClick={() => {
+                  onExportGLB();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-indigo-400" />
+                  匯出 3D 模型 (.glb)
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasModel || isExporting !== null}
+                onClick={() => {
+                  onExportUSDZ();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Download className="h-3.5 w-3.5 text-sky-400" />
+                  匯出 AR 模型 (.usdz)
+                </span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  onResetCanvas();
+                  setOpenMenu(null);
+                }}
+                className={`${itemCls} text-rose-300 hover:bg-rose-500/15`}
+              >
+                <span className="flex items-center gap-2">
+                  <RotateCcw className="h-3.5 w-3.5" />
+                  重置畫布
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 編輯 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'edit' ? null : 'edit'))}
+            className={menuBtnCls(openMenu === 'edit')}
+          >
+            <span>編輯</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {openMenu === 'edit' && (
+            <div className="absolute left-0 top-8 z-50 w-60 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectAll();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>全選</span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+A</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canUndo}
+                onClick={() => {
+                  onUndo();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Undo2 className="h-3.5 w-3.5" />
+                  復原
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+Z</span>
+              </button>
+              <button
+                type="button"
+                disabled={!canRedo}
+                onClick={() => {
+                  onRedo();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Redo2 className="h-3.5 w-3.5" />
+                  重做
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+Y</span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <div className="grid grid-cols-3 gap-1 px-1 py-0.5">
+                <button
+                  type="button"
+                  disabled={!hasSelection}
+                  onClick={() => {
+                    onCopy();
+                    setOpenMenu(null);
+                  }}
+                  className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                >
+                  複製
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPaste();
+                    setOpenMenu(null);
+                  }}
+                  className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800"
+                >
+                  貼上
+                </button>
+                <button
+                  type="button"
+                  disabled={!hasSelection}
+                  onClick={() => {
+                    onDuplicate();
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center gap-0.5 rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
+                >
+                  <Copy className="h-2.5 w-2.5" />
+                  再製
+                </button>
+              </div>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                disabled={selectedCount < 2}
+                onClick={() => {
+                  onGroup();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Group className="h-3.5 w-3.5 text-indigo-400" />
+                  建立群組
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+G</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onUngroup();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Ungroup className="h-3.5 w-3.5 text-indigo-400" />
+                  解散群組
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+U</span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <div className="px-2 py-0.5 text-[10px] text-slate-400">
+                對齊與等距分佈
+              </div>
+              <div className="grid grid-cols-4 gap-1 px-1 py-1">
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('left');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="靠左對齊"
+                >
+                  <AlignStartVertical className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('centerH');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="水平置中"
+                >
+                  <AlignCenterVertical className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('right');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="靠右對齊"
+                >
+                  <AlignEndVertical className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 3}
+                  onClick={() => {
+                    onAlign('distributeH');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="水平等距分佈"
+                >
+                  <AlignHorizontalDistributeCenter className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('top');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="靠上對齊"
+                >
+                  <AlignStartHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('centerV');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="垂直置中"
+                >
+                  <AlignCenterHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 2}
+                  onClick={() => {
+                    onAlign('bottom');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="靠下對齊"
+                >
+                  <AlignEndHorizontal className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  disabled={selectedCount < 3}
+                  onClick={() => {
+                    onAlign('distributeV');
+                    setOpenMenu(null);
+                  }}
+                  className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
+                  title="垂直等距分佈"
+                >
+                  <AlignVerticalDistributeCenter className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onMoveToFront();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <ArrowUpToLine className="h-3.5 w-3.5" />
+                  置前
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+]</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onMoveToBack();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <ArrowDownToLine className="h-3.5 w-3.5" />
+                  置後
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+[</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onHideSelected();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>隱藏選取</span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+H</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onShowAll();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>顯示全部</span>
+                <span className="font-mono text-[10px] text-slate-400">
+                  Shift+Ctrl+H
+                </span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onDeleteSelected();
+                  setOpenMenu(null);
+                }}
+                className={`${itemCls} text-rose-300 hover:bg-rose-500/15`}
+              >
+                <span className="flex items-center gap-2">
+                  <Trash2 className="h-3.5 w-3.5" />
+                  刪除
+                </span>
+                <span className="font-mono text-[10px]">Del</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 工具 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
+            className={menuBtnCls(openMenu === 'tools')}
+          >
+            <span>工具</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {openMenu === 'tools' && (
+            <div className="absolute left-0 top-8 z-50 w-48 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              {(
+                [
+                  ['select', '選擇 (箭頭)'],
+                  ['polygon', '牆體 / 折線'],
+                  ['freehand', '自由曲線'],
+                  ['arc', '圓弧線'],
+                  ['rectangle', '矩形'],
+                  ['circle', '圓形'],
+                  ['semicircle', '半圓形'],
+                  ['pentagon', '正五邊形'],
+                  ['hexagon', '正六邊形'],
+                  ['star', '五角星'],
+                ] as [DrawTool, string][]
+              ).map(([toolId, label]) => (
+                <button
+                  key={toolId}
+                  type="button"
+                  onClick={() => {
+                    onSelectTool(toolId);
+                    setOpenMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <span>{label}</span>
+                </button>
+              ))}
+              <div className="my-1 h-px bg-slate-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTool('text');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Type className="h-3.5 w-3.5 text-sky-400" />
+                  文字註解
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTool('dimension');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>尺寸標註線</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onSelectTool('leader');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>引線標註</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleCompass();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Compass className="h-3.5 w-3.5 text-amber-400" />
+                  {showCompass ? '✓ 右上角指南針 (開)' : '右上角指南針 (關)'}
+                </span>
+              </button>
+              <div className="my-1 h-px bg-slate-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleSnap();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>{snapEnabled ? '✓ 格線粘住已開啟' : '開啟格線粘住'}</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 設備元件庫 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setOpenMenu((m) => (m === 'library' ? null : 'library'))
+            }
+            className={menuBtnCls(openMenu === 'library')}
+          >
+            <span>設備元件</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {openMenu === 'library' && (
+            <div className="absolute left-0 top-8 z-50 w-44 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('furniture');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>設備元件與 .GLB</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('openings');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>門窗與電梯樓梯</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('structure');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>結構牆體與樓層</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('roof-ceiling');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>天花板與屋頂</span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* AI 渲染 */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            onOpenAiRender();
+          }}
+          className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/15"
+        >
+          <Sparkles className="h-3.5 w-3.5" />
+          <span>AI 渲染</span>
+        </button>
+
+        {/* 環境設定 */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsSubmenu(null);
+              setOpenMenu((m) => (m === 'settings' ? null : 'settings'));
+            }}
+            className={menuBtnCls(openMenu === 'settings')}
+          >
+            <Settings className="h-3.5 w-3.5" />
+            <span className="hidden sm:inline">環境設定</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+          {openMenu === 'settings' && (
+            <div className="absolute right-0 top-8 z-50 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleGrid();
+                }}
+                className={itemCls}
+              >
+                <span>{showGrid ? '✓ 顯示 3D 網格地板' : '顯示 3D 網格地板'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onToggleAxes();
+                }}
+                className={itemCls}
+              >
+                <span>{showAxes ? '✓ 顯示座標軸' : '顯示座標軸'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeWallSettings({
+                    showDimensions: !wallSettings.showDimensions,
+                  })
+                }
+                className={itemCls}
+              >
+                <span>
+                  {wallSettings.showDimensions ? '✓ 顯示尺寸與夾角' : '顯示尺寸與夾角'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeWallSettings({
+                    cornerSnap: !wallSettings.cornerSnap,
+                  })
+                }
+                className={itemCls}
+              >
+                <span>
+                  {wallSettings.cornerSnap ? '✓ 端點轉角吸附' : '端點轉角吸附'}
+                </span>
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeWallSettings({
+                    showLowerFloorRef: !wallSettings.showLowerFloorRef,
+                  })
+                }
+                className={itemCls}
+              >
+                <span>
+                  {wallSettings.showLowerFloorRef
+                    ? '✓ 顯示下層參考底圖'
+                    : '顯示下層參考底圖'}
+                </span>
+              </button>
+
+              <div className="my-1 border-t border-slate-800" />
+
+              {/* 格線黏住 + 格線單位次選單 */}
+              <div
+                className="relative"
+                onMouseEnter={() => setSettingsSubmenu('snap')}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettingsSubmenu((s) => (s === 'snap' ? null : 'snap'))
+                  }
+                  className={itemCls}
+                >
+                  <span>
+                    {snapEnabled ? `✓ 格線黏住 (${snapStep}m)` : '格線黏住 (關)'}
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+
+                {settingsSubmenu === 'snap' && (
+                  <div className="absolute right-full top-0 z-50 mr-1 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-2xl backdrop-blur-md">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-[11px] font-semibold text-slate-200">
+                        格線單位設定
+                      </span>
+                      <button
+                        type="button"
+                        onClick={onToggleSnap}
+                        className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                          snapEnabled
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-800 text-slate-400 hover:text-white'
+                        }`}
+                      >
+                        {snapEnabled ? '已開啟' : '已關閉'}
+                      </button>
+                    </div>
+
+                    <div className="mb-2 grid grid-cols-3 gap-1">
+                      {[0.1, 0.25, 0.5, 1, 5, 10].map((step) => (
+                        <button
+                          key={step}
+                          type="button"
+                          onClick={() => {
+                            onChangeSnapStep(step);
+                            if (!snapEnabled) onToggleSnap();
+                          }}
+                          className={`rounded border px-1.5 py-1 text-[10px] font-mono transition ${
+                            Math.abs(snapStep - step) < 0.001
+                              ? 'border-indigo-500 bg-indigo-600/30 text-indigo-100'
+                              : 'border-slate-700/80 bg-slate-800/70 text-slate-300 hover:bg-slate-700'
+                          }`}
+                        >
+                          {step} m
+                        </button>
+                      ))}
+                    </div>
+
+                    <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
+                      <span>自訂間距</span>
+                      <span className="font-mono text-sky-300">{snapStep} m</span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      step={1}
+                      value={Math.round(
+                        ((Math.log10(Math.max(0.1, snapStep)) + 1) / 3) * 100
+                      )}
+                      onChange={(e) => {
+                        const pct = parseInt(e.target.value, 10) / 100;
+                        const raw = Math.pow(10, -1 + pct * 3);
+                        const rounded =
+                          raw < 1
+                            ? Number(raw.toFixed(2))
+                            : raw < 10
+                              ? Number(raw.toFixed(1))
+                              : Math.round(raw);
+                        onChangeSnapStep(Math.min(100, Math.max(0.1, rounded)));
+                        if (!snapEnabled) onToggleSnap();
+                      }}
+                      className="w-full accent-indigo-500"
+                    />
+                    <div className="mt-0.5 flex justify-between font-mono text-[9px] text-slate-500">
+                      <span>0.1m</span>
+                      <span>1m</span>
+                      <span>10m</span>
+                      <span>100m</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* 尺寸標記線工具單位（公制 / 英制次選單） */}
+              <div
+                className="relative"
+                onMouseEnter={() => setSettingsSubmenu('unit')}
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setSettingsSubmenu((s) => (s === 'unit' ? null : 'unit'))
+                  }
+                  className={itemCls}
+                >
+                  <span>
+                    尺寸標記單位 (
+                    {dimensionUnit === 'in' || dimensionUnit === 'ft'
+                      ? `英制 ${dimensionUnit}`
+                      : `公制 ${dimensionUnit}`}
+                    )
+                  </span>
+                  <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                </button>
+
+                {settingsSubmenu === 'unit' && (
+                  <div className="absolute right-full top-0 z-50 mr-1 w-48 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+                    <div className="px-2 py-1 text-[10px] font-semibold text-slate-400">
+                      公制 (Metric)
+                    </div>
+                    {(
+                      [
+                        { id: 'cm', label: '公分 (cm)' },
+                        { id: 'm', label: '公尺 (m)' },
+                        { id: 'mm', label: '公釐 (mm)' },
+                      ] as const
+                    ).map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => onChangeDimensionUnit(u.id)}
+                        className={itemCls}
+                      >
+                        <span>
+                          {dimensionUnit === u.id ? `✓ ${u.label}` : u.label}
+                        </span>
+                      </button>
+                    ))}
+                    <div className="my-1 border-t border-slate-800" />
+                    <div className="px-2 py-1 text-[10px] font-semibold text-slate-400">
+                      英制 (Imperial)
+                    </div>
+                    {(
+                      [
+                        { id: 'in', label: '英吋 (in)' },
+                        { id: 'ft', label: '英尺 (ft)' },
+                      ] as const
+                    ).map((u) => (
+                      <button
+                        key={u.id}
+                        type="button"
+                        onClick={() => onChangeDimensionUnit(u.id)}
+                        className={itemCls}
+                      >
+                        <span>
+                          {dimensionUnit === u.id ? `✓ ${u.label}` : u.label}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* 關於 */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            onOpenAbout();
+          }}
+          className={menuBtnCls(false)}
+        >
+          <Info className="h-3.5 w-3.5 text-sky-400" />
+          <span className="hidden md:inline">關於</span>
+        </button>
+      </nav>
+
+      {/* 右側：2D / 2D/3D / 3D 視圖切換膠囊 + WebAR + 全螢幕 */}
+      <div className="flex shrink-0 items-center gap-1.5">
+        <div
+          className="flex items-center rounded-full border border-slate-700/80 bg-slate-950/90 p-0.5 text-[11px]"
+          role="group"
+          aria-label="畫布視圖模式切換"
+        >
+          <button
+            type="button"
+            onClick={() => onSwitchViewMode('2d')}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition ${
+              viewMode === '2d'
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <PenTool className="h-3 w-3" />
+            2D
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchViewMode('split')}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition ${
+              viewMode === 'split'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Columns2 className="h-3 w-3" />
+            2D/3D
+          </button>
+          <button
+            type="button"
+            onClick={() => onSwitchViewMode('3d')}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-full px-2 py-0.5 font-medium transition ${
+              viewMode === '3d'
+                ? 'bg-emerald-600 text-white shadow-sm'
+                : 'text-slate-400 hover:text-slate-200'
+            }`}
+          >
+            <Box className="h-3 w-3" />
+            3D
+          </button>
+        </div>
+
+        <button
+          type="button"
+          onClick={onOpenWebAR}
+          className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-600/20 px-2 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-600/35"
+          title="WebAR 手機預覽連線 / 匯出 AR"
+        >
+          <Smartphone className="h-3.5 w-3.5" />
+          <span className="hidden lg:inline">AR預覽</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={toggleFullscreen}
+          className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white"
+          title={isFullscreen ? '退出全螢幕' : '全螢幕模式'}
+        >
+          {isFullscreen ? (
+            <Minimize2 className="h-3.5 w-3.5" />
+          ) : (
+            <Maximize2 className="h-3.5 w-3.5" />
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onExportGLB}
+          disabled={!hasModel || isExporting !== null}
+          className="hidden items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40 xl:flex"
+          title="一鍵匯出 .glb"
+        >
+          <Grid3x3 className="hidden" />
+          <Download className="h-3.5 w-3.5" />
+          {isExporting === 'glb' ? '匯出中' : 'GLB'}
+        </button>
+      </div>
+    </header>
+  );
+};

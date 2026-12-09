@@ -1,19 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import {
-  Box,
-  Building2,
-  Columns2,
-  Download,
-  Eye,
-  EyeOff,
-  Grid3x3,
-  PenTool,
-  Shapes,
-} from 'lucide-react';
 import { Canvas2DEditor } from './components/Canvas2DEditor';
 import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
+import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
+import { AboutModal } from './components/modals/AboutModal';
+import { AiRenderModal } from './components/modals/AiRenderModal';
+import { WebARModal } from './components/modals/WebARModal';
 import {
   DEFAULT_CEILING_CONFIG,
   DEFAULT_FLOORING_CONFIG,
@@ -24,15 +17,18 @@ import {
   SHAPE_PALETTE,
   type AppMode,
   type CirculationPreset,
+  type DimensionUnit,
   type DrawTool,
   type FloorLevel,
   type FurnitureItem,
   type FurniturePreset,
+  type ImportedModelItem,
   type LightConfig,
   type MaterialKind,
   type OpeningItem,
   type OpeningPreset,
   type Point2D,
+  type ProjectSnapshot,
   type Shape2DItem,
   type ShapeType,
   type VerticalItem,
@@ -40,6 +36,15 @@ import {
   type WallMaterialPreset,
   type WallSettings,
 } from './types/scene';
+import {
+  exportShapesToDxf,
+  exportShapesToSvg,
+  import3DModelWithTopView,
+  parseDxfToShapes,
+  parseSvgToShapes,
+} from './utils/cadIo';
+import { getPolygonBounds, translatePolygonToCenter } from './utils/geometry2d';
+import versionInfo from './version.json';
 import type { WallSnapResult } from './utils/openingPlacement';
 import { exportSceneToGLB, exportSceneToUSDZ } from './utils/exporters';
 
@@ -64,11 +69,13 @@ export function App() {
   const [historyIndex, setHistoryIndex] = useState(0);
   const shapes = history[historyIndex];
 
-  // 門窗、垂直動線（樓梯/電梯）與室內家具實體狀態
+  // 門窗、垂直動線（樓梯/電梯）、室內家具與匯入 3D 模型狀態
   const [openings, setOpenings] = useState<OpeningItem[]>([]);
   const [circulations, setCirculations] = useState<VerticalItem[]>([]);
   const [furnitures, setFurnitures] = useState<FurnitureItem[]>([]);
+  const [importedModels, setImportedModels] = useState<ImportedModelItem[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
   const [selectedCirculationId, setSelectedCirculationId] = useState<
     string | null
@@ -76,6 +83,9 @@ export function App() {
   const [selectedFurnitureId, setSelectedFurnitureId] = useState<string | null>(
     null
   );
+  const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
+  const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [copiedShape, setCopiedShape] = useState<Shape2DItem | null>(null);
   const [pendingOpeningPreset, setPendingOpeningPreset] =
     useState<OpeningPreset | null>(null);
   const [pendingCirculationPreset, setPendingCirculationPreset] =
@@ -85,6 +95,8 @@ export function App() {
 
   const [activeTool, setActiveTool] = useState<DrawTool>('select');
   const [snapEnabled, setSnapEnabled] = useState(false);
+  const [snapStep, setSnapStep] = useState<number>(0.5);
+  const [dimensionUnit, setDimensionUnit] = useState<DimensionUnit>('cm');
 
   // 左右分割比例（預設 50% / 50%）
   const [splitPercent, setSplitPercent] = useState(50);
@@ -94,10 +106,19 @@ export function App() {
   // 3D 檢視與匯出狀態
   const [showGrid, setShowGrid] = useState(true);
   const [showAxes, setShowAxes] = useState(true);
+  const [showCompass, setShowCompass] = useState(false);
+  const [northAngleDeg, setNorthAngleDeg] = useState(0);
   const [isPanelOpen, setIsPanelOpen] = useState(true);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('structure');
   const [isExporting, setIsExporting] = useState<'glb' | 'usdz' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isWebAROpen, setIsWebAROpen] = useState(false);
+  const [isAiRenderOpen, setIsAiRenderOpen] = useState(false);
+
+  const projectInputRef = useRef<HTMLInputElement>(null);
+  const import2DInputRef = useRef<HTMLInputElement>(null);
+  const import3DInputRef = useRef<HTMLInputElement>(null);
 
   const exportRootRef = useRef<THREE.Group>(null);
   const moveStartSnapshotRef = useRef<Shape2DItem[] | null>(null);
@@ -164,13 +185,12 @@ export function App() {
     setPendingOpeningPreset(null);
     setPendingCirculationPreset(null);
     setPendingFurniturePreset(null);
+    setActiveTool('select');
     if (mode === 'architecture') {
-      setActiveTool('polygon');
       setSidebarTab('structure');
       setIsPanelOpen(true);
-      setStatusMessage('已切換至「建築格局模式」：折線/曲線/圓弧可直接畫牆');
+      setStatusMessage('已切換至「建築格局模式」：工具列點選牆體工具即可繪製');
     } else {
-      setActiveTool('rectangle');
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
       setSelectedFurnitureId(null);
@@ -260,8 +280,10 @@ export function App() {
 
       commitShapes([...shapes, newItem]);
       setSelectedId(newItem.id);
+      setSelectedIds([newItem.id]);
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
+      setActiveTool('select');
       setStatusMessage(
         isFloorZone
           ? `已建立「${newItem.name}」`
@@ -275,13 +297,16 @@ export function App() {
 
   const handleMoveShape = useCallback(
     (id: string, deltaX: number, deltaY: number, commit: boolean) => {
+      const moveSet = new Set(
+        selectedIds.includes(id) && selectedIds.length > 1 ? selectedIds : [id]
+      );
       if (!commit) {
         if (!moveStartSnapshotRef.current) {
           moveStartSnapshotRef.current = shapes;
         }
         replaceCurrentShapes((curr) =>
           curr.map((item) =>
-            item.id === id
+            moveSet.has(item.id)
               ? {
                   ...item,
                   points: item.points.map((pt) => ({
@@ -303,7 +328,7 @@ export function App() {
         setHistoryIndex((idx) => idx + 1);
       }
     },
-    [shapes, historyIndex, replaceCurrentShapes]
+    [shapes, selectedIds, historyIndex, replaceCurrentShapes]
   );
 
   /** 支援 2D 控制點縮放/旋轉/頂點編輯的即時與提交更新 */
@@ -592,6 +617,7 @@ export function App() {
             : f
         )
       );
+      setActiveTool('select');
       setStatusMessage('已於目前樓層樓板建立開孔');
     },
     []
@@ -814,6 +840,12 @@ export function App() {
   );
 
   const handleDeleteSelected = useCallback(() => {
+    if (selectedModelId) {
+      setImportedModels((prev) => prev.filter((m) => m.id !== selectedModelId));
+      setSelectedModelId(null);
+      setStatusMessage('已刪除匯入的 3D 模型');
+      return;
+    }
     if (selectedFurnitureId) {
       handleDeleteFurniture(selectedFurnitureId);
       return;
@@ -837,12 +869,338 @@ export function App() {
     selectedOpeningId,
     selectedCirculationId,
     selectedFurnitureId,
+    selectedModelId,
     shapes,
     commitShapes,
     handleDeleteOpening,
     handleDeleteCirculation,
     handleDeleteFurniture,
   ]);
+
+  /** 2D 標註與文字工具建立 */
+  const handleCreateAnnotation = useCallback(
+    (
+      kind: 'text' | 'dimension' | 'leader' | 'compass',
+      points: Point2D[],
+      text?: string
+    ) => {
+      const labelMap = {
+        text: text || '文字註解',
+        dimension: '尺寸標註',
+        leader: text || '引線說明',
+        compass: '指北針',
+      };
+      const item: Shape2DItem = {
+        id: `anno-${Date.now()}`,
+        name: labelMap[kind],
+        type: 'polygon',
+        points,
+        depth: 0.05,
+        color: '#f8fafc',
+        materialKind: 'standard',
+        roughness: 0.5,
+        metalness: 0,
+        floorId: activeFloorId,
+        isAnnotation: true,
+        annotationKind: kind,
+        text,
+        fontSize: 14,
+      };
+      commitShapes([...shapes, item]);
+      setSelectedId(item.id);
+      setActiveTool('select');
+      setStatusMessage(`已新增「${item.name}」`);
+    },
+    [activeFloorId, shapes, commitShapes]
+  );
+
+  /** 自動儲存草稿至 localStorage */
+  useEffect(() => {
+    const timer = window.setTimeout(() => {
+      try {
+        const snapshot: ProjectSnapshot = {
+          version: versionInfo.version,
+          savedAt: new Date().toISOString(),
+          appMode,
+          floors,
+          activeFloorId,
+          shapes,
+          openings,
+          circulations,
+          furnitures,
+          wallSettings,
+          lightConfig,
+        };
+        localStorage.setItem('mazyhome_autosave_draft', JSON.stringify(snapshot));
+      } catch {
+        // 忽略容量限制
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
+  }, [
+    appMode,
+    floors,
+    activeFloorId,
+    shapes,
+    openings,
+    circulations,
+    furnitures,
+    wallSettings,
+    lightConfig,
+  ]);
+
+  const applyProjectSnapshot = useCallback((snap: ProjectSnapshot) => {
+    if (snap.floors?.length) setFloors(snap.floors);
+    if (snap.activeFloorId) setActiveFloorId(snap.activeFloorId);
+    if (snap.appMode) setAppMode(snap.appMode);
+    if (Array.isArray(snap.shapes)) {
+      setHistory([snap.shapes]);
+      setHistoryIndex(0);
+    }
+    setOpenings(Array.isArray(snap.openings) ? snap.openings : []);
+    setCirculations(Array.isArray(snap.circulations) ? snap.circulations : []);
+    setFurnitures(Array.isArray(snap.furnitures) ? snap.furnitures : []);
+    if (snap.wallSettings) setWallSettings(snap.wallSettings);
+    if (snap.lightConfig) setLightConfig(snap.lightConfig);
+    setSelectedId(null);
+    setSelectedOpeningId(null);
+    setSelectedCirculationId(null);
+    setSelectedFurnitureId(null);
+    setSelectedModelId(null);
+  }, []);
+
+  const handleRestoreDraft = useCallback(() => {
+    try {
+      const raw = localStorage.getItem('mazyhome_autosave_draft');
+      if (!raw) {
+        setStatusMessage('目前無可用的自動草稿');
+        return;
+      }
+      const snap = JSON.parse(raw) as ProjectSnapshot;
+      applyProjectSnapshot(snap);
+      setStatusMessage('已恢復上次自動草稿');
+    } catch {
+      setStatusMessage('草稿資料已損壞，無法恢復');
+    }
+  }, [applyProjectSnapshot]);
+
+  const handleSaveProject = useCallback(() => {
+    const snapshot: ProjectSnapshot = {
+      version: versionInfo.version,
+      savedAt: new Date().toISOString(),
+      appMode,
+      floors,
+      activeFloorId,
+      shapes,
+      openings,
+      circulations,
+      furnitures,
+      wallSettings,
+      lightConfig,
+    };
+    const blob = new Blob([JSON.stringify(snapshot, null, 2)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `mazyhome-project-${Date.now()}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    setStatusMessage('已儲存專案檔案 (.json)');
+  }, [
+    appMode,
+    floors,
+    activeFloorId,
+    shapes,
+    openings,
+    circulations,
+    furnitures,
+    wallSettings,
+    lightConfig,
+  ]);
+
+  const handleNewProject = useCallback(() => {
+    setFloors(DEFAULT_FLOORS);
+    setActiveFloorId(DEFAULT_FLOORS[0].id);
+    setHistory([[]]);
+    setHistoryIndex(0);
+    setOpenings([]);
+    setCirculations([]);
+    setFurnitures([]);
+    setImportedModels([]);
+    setSelectedId(null);
+    setSelectedOpeningId(null);
+    setSelectedCirculationId(null);
+    setSelectedFurnitureId(null);
+    setSelectedModelId(null);
+    setStatusMessage('已建立全新專案');
+  }, []);
+
+  /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示 */
+  const handleGroupSelected = useCallback(() => {
+    if (selectedIds.length < 2) {
+      setStatusMessage('請先按住 Shift 點擊選取 2 個以上物件再建立群組');
+      return;
+    }
+    const gid = `grp-${Date.now()}`;
+    const setIds = new Set(selectedIds);
+    commitShapes(
+      shapes.map((s) => (setIds.has(s.id) ? { ...s, groupId: gid } : s))
+    );
+    setStatusMessage(`已將 ${selectedIds.length} 個物件建立群組`);
+  }, [selectedIds, shapes, commitShapes]);
+
+  const handleUngroupSelected = useCallback(() => {
+    const gids = new Set(
+      shapes
+        .filter((s) => selectedIds.includes(s.id) && s.groupId)
+        .map((s) => s.groupId!)
+    );
+    if (gids.size === 0 && selectedShape?.groupId) {
+      gids.add(selectedShape.groupId);
+    }
+    if (gids.size === 0) return;
+    commitShapes(
+      shapes.map((s) =>
+        s.groupId && gids.has(s.groupId) ? { ...s, groupId: undefined } : s
+      )
+    );
+    setStatusMessage('已解散群組');
+  }, [selectedIds, selectedShape, shapes, commitShapes]);
+
+  const handleMoveLayer = useCallback(
+    (dir: 'front' | 'back') => {
+      if (selectedFurnitureId) {
+        setFurnitures((prev) => {
+          const target = prev.find((f) => f.id === selectedFurnitureId);
+          if (!target) return prev;
+          const others = prev.filter((f) => f.id !== selectedFurnitureId);
+          return dir === 'front' ? [...others, target] : [target, ...others];
+        });
+        setStatusMessage(dir === 'front' ? '已將家具置於最上層' : '已將家具置於最底層');
+        return;
+      }
+
+      const activeIds = new Set(
+        selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+      );
+      if (activeIds.size === 0) return;
+
+      const targets = shapes.filter((s) => activeIds.has(s.id));
+      if (targets.length === 0) return;
+      const others = shapes.filter((s) => !activeIds.has(s.id));
+      commitShapes(dir === 'front' ? [...others, ...targets] : [...targets, ...others]);
+      setStatusMessage(dir === 'front' ? '已置於最上層' : '已置於最底層');
+    },
+    [selectedId, selectedIds, selectedFurnitureId, shapes, commitShapes]
+  );
+
+  const handleAlignShapes = useCallback(
+    (action: AlignAction) => {
+      const targetShapes =
+        selectedIds.length >= 2
+          ? shapes.filter((s) => selectedIds.includes(s.id) && !s.hidden)
+          : shapes.filter(
+              (s) =>
+                (s.floorId ?? floors[0]?.id) === activeFloorId &&
+                !s.isSlab &&
+                !s.hidden
+            );
+      if (targetShapes.length < 2) return;
+
+      const allBounds = targetShapes.map((s) => ({
+        s,
+        b: getPolygonBounds(s.points),
+      }));
+      const minX = Math.min(...allBounds.map((i) => i.b.minX));
+      const maxX = Math.max(...allBounds.map((i) => i.b.maxX));
+      const minY = Math.min(...allBounds.map((i) => i.b.minY));
+      const maxY = Math.max(...allBounds.map((i) => i.b.maxY));
+      const avgCx = (minX + maxX) / 2;
+      const avgCy = (minY + maxY) / 2;
+
+      const sortedH = [...allBounds].sort((a, b) => a.b.cx - b.b.cx);
+      const sortedV = [...allBounds].sort((a, b) => a.b.cy - b.b.cy);
+
+      const updatedMap = new Map<string, Point2D[]>();
+      allBounds.forEach(({ s, b }) => {
+        let nx = b.cx;
+        let ny = b.cy;
+        if (action === 'left') nx = minX + b.width / 2;
+        else if (action === 'right') nx = maxX - b.width / 2;
+        else if (action === 'centerH') nx = avgCx;
+        else if (action === 'top') ny = minY + b.height / 2;
+        else if (action === 'bottom') ny = maxY - b.height / 2;
+        else if (action === 'centerV') ny = avgCy;
+        else if (action === 'distributeH' && sortedH.length >= 3) {
+          const idx = sortedH.findIndex((x) => x.s.id === s.id);
+          const first = sortedH[0].b.cx;
+          const last = sortedH[sortedH.length - 1].b.cx;
+          nx = first + ((last - first) * idx) / (sortedH.length - 1);
+        } else if (action === 'distributeV' && sortedV.length >= 3) {
+          const idx = sortedV.findIndex((x) => x.s.id === s.id);
+          const first = sortedV[0].b.cy;
+          const last = sortedV[sortedV.length - 1].b.cy;
+          ny = first + ((last - first) * idx) / (sortedV.length - 1);
+        }
+        updatedMap.set(s.id, translatePolygonToCenter(s.points, nx, ny));
+      });
+
+      commitShapes(
+        shapes.map((s) =>
+          updatedMap.has(s.id) ? { ...s, points: updatedMap.get(s.id)! } : s
+        )
+      );
+      setStatusMessage('已執行圖元對齊 / 等距分佈');
+    },
+    [shapes, selectedIds, floors, activeFloorId, commitShapes]
+  );
+
+  const handleHideSelected = useCallback(() => {
+    if (!selectedId) return;
+    commitShapes(
+      shapes.map((s) => (s.id === selectedId ? { ...s, hidden: true } : s))
+    );
+    setSelectedId(null);
+    setStatusMessage('已隱藏選取圖元 (Shift+Ctrl+H 可全部顯示)');
+  }, [selectedId, shapes, commitShapes]);
+
+  const handleShowAll = useCallback(() => {
+    commitShapes(shapes.map((s) => ({ ...s, hidden: false })));
+    setImportedModels((prev) => prev.map((m) => ({ ...m, hidden: false })));
+    setStatusMessage('已顯示所有隱藏圖元');
+  }, [shapes, commitShapes]);
+
+  const handleExport2D = useCallback(
+    (fmt: 'dxf' | 'svg' | 'png') => {
+      if (fmt === 'png') {
+        const canvas = workspaceRef.current?.querySelector('canvas');
+        if (canvas) {
+          const url = canvas.toDataURL('image/png');
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `mazyhome-plan-${Date.now()}.png`;
+          a.click();
+          setStatusMessage('已匯出 2D 平面圖 (.png)');
+        }
+        return;
+      }
+      const content =
+        fmt === 'dxf' ? exportShapesToDxf(shapes) : exportShapesToSvg(shapes);
+      const blob = new Blob([content], {
+        type: fmt === 'dxf' ? 'application/dxf' : 'image/svg+xml',
+      });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `mazyhome-plan-${Date.now()}.${fmt}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      setStatusMessage(`已匯出 ${fmt.toUpperCase()} 檔案`);
+    },
+    [shapes]
+  );
 
   const handleDuplicateSelected = useCallback(() => {
     if (!selectedShape) return;
@@ -992,6 +1350,32 @@ export function App() {
         handleDuplicateSelected();
         return;
       }
+      if (mod && e.key.toLowerCase() === 'g') {
+        e.preventDefault();
+        handleGroupSelected();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'u') {
+        e.preventDefault();
+        handleUngroupSelected();
+        return;
+      }
+      if (mod && e.key === ']') {
+        e.preventDefault();
+        handleMoveLayer('front');
+        return;
+      }
+      if (mod && e.key === '[') {
+        e.preventDefault();
+        handleMoveLayer('back');
+        return;
+      }
+      if (mod && e.key.toLowerCase() === 'h') {
+        e.preventDefault();
+        if (e.shiftKey) handleShowAll();
+        else handleHideSelected();
+        return;
+      }
       if (e.key === 'Delete' || e.key === 'Backspace') {
         handleDeleteSelected();
       }
@@ -1005,6 +1389,11 @@ export function App() {
     handleRedo,
     handleDuplicateSelected,
     handleDeleteSelected,
+    handleGroupSelected,
+    handleUngroupSelected,
+    handleMoveLayer,
+    handleHideSelected,
+    handleShowAll,
   ]);
 
   useEffect(() => {
@@ -1057,175 +1446,111 @@ export function App() {
 
   return (
     <div className="flex h-dvh w-screen flex-col overflow-hidden overscroll-none bg-slate-950 text-slate-100">
-      {/* 頂部工具列 */}
-      <header className="flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b border-slate-800 bg-slate-900/90 px-3 py-1.5">
-        <div className="flex shrink-0 items-center gap-2.5">
-          <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-              <Box className="h-4 w-4" />
-            </div>
-            <div className="hidden lg:block">
-              <h1 className="text-sm font-semibold tracking-wide text-white">
-                MazyHome
-              </h1>
-              <p className="text-[11px] text-slate-400">
-                2D/3D 造型與建築門窗設計
-              </p>
-            </div>
-          </div>
-
-          <div className="flex shrink-0 items-center rounded-lg border border-slate-700/80 bg-slate-950/70 p-0.5 text-xs">
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('shape')}
-              className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition ${
-                appMode === 'shape'
-                  ? 'bg-indigo-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Shapes className="h-3.5 w-3.5 shrink-0" />
-              一般造型
-            </button>
-            <button
-              type="button"
-              onClick={() => handleSwitchMode('architecture')}
-              className={`flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 font-medium transition ${
-                appMode === 'architecture'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-slate-400 hover:text-slate-200'
-              }`}
-            >
-              <Building2 className="h-3.5 w-3.5 shrink-0" />
-              建築格局
-            </button>
-          </div>
-        </div>
-
-        {/* 中央膠囊狀 2D / 3D 畫布視圖模式切換器 */}
-        <div
-          className="flex shrink-0 items-center rounded-full border border-slate-700/80 bg-slate-950/90 p-1 text-xs shadow-inner"
-          role="group"
-          aria-label="畫布視圖模式切換"
-        >
-          <button
-            type="button"
-            onClick={() => handleSwitchViewMode('2d')}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 font-medium transition ${
-              viewMode === '2d'
-                ? 'bg-sky-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="僅顯示 2D 平面繪圖畫布（快捷鍵 1）"
-          >
-            <PenTool className="h-3.5 w-3.5 shrink-0" />
-            <span>僅顯示 2D</span>
-            <kbd className="hidden rounded bg-black/25 px-1 text-[10px] text-slate-300 xl:inline">
-              1
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSwitchViewMode('split')}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 font-medium transition ${
-              viewMode === 'split'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="2D / 3D 雙分割同時顯示（快捷鍵 2）"
-          >
-            <Columns2 className="h-3.5 w-3.5 shrink-0" />
-            <span>雙分割</span>
-            <kbd className="hidden rounded bg-black/25 px-1 text-[10px] text-slate-300 xl:inline">
-              2
-            </kbd>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleSwitchViewMode('3d')}
-            className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-1 font-medium transition ${
-              viewMode === '3d'
-                ? 'bg-emerald-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
-            }`}
-            title="僅顯示 3D 立體檢視視窗（快捷鍵 3）"
-          >
-            <Box className="h-3.5 w-3.5 shrink-0" />
-            <span>僅顯示 3D</span>
-            <kbd className="hidden rounded bg-black/25 px-1 text-[10px] text-slate-300 xl:inline">
-              3
-            </kbd>
-          </button>
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1.5">
-          {statusMessage && (
-            <span className="mr-1 hidden rounded-md bg-slate-800 px-2.5 py-1 text-xs text-slate-300 2xl:inline-block">
-              {statusMessage}
-            </span>
-          )}
-
-          <button
-            type="button"
-            onClick={() => setShowGrid((v) => !v)}
-            className={`flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1.5 text-xs font-medium transition ${
-              showGrid
-                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
-                : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            <Grid3x3 className="h-3.5 w-3.5 shrink-0" />
-            網格地板
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setShowAxes((v) => !v)}
-            className={`flex items-center gap-1 whitespace-nowrap rounded-md border px-2 py-1.5 text-xs font-medium transition ${
-              showAxes
-                ? 'border-indigo-500/50 bg-indigo-500/15 text-indigo-300'
-                : 'border-slate-700 bg-slate-800 text-slate-400 hover:text-slate-200'
-            }`}
-          >
-            {showAxes ? (
-              <Eye className="h-3.5 w-3.5 shrink-0" />
-            ) : (
-              <EyeOff className="h-3.5 w-3.5 shrink-0" />
-            )}
-            座標軸
-          </button>
-
-          <div className="mx-0.5 h-5 w-px bg-slate-800" />
-
-          <button
-            type="button"
-            disabled={
-              isExporting !== null ||
-              (shapes.length === 0 && circulations.length === 0)
-            }
-            onClick={() => handleExport('glb')}
-            className="flex items-center gap-1 whitespace-nowrap rounded-md bg-emerald-600 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            {isExporting === 'glb' ? '匯出中...' : '匯出 .glb'}
-          </button>
-
-          <button
-            type="button"
-            disabled={
-              isExporting !== null ||
-              (shapes.length === 0 && circulations.length === 0)
-            }
-            onClick={() => handleExport('usdz')}
-            className="flex items-center gap-1 whitespace-nowrap rounded-md bg-indigo-600 px-2.5 py-1.5 text-xs font-medium text-white transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-          >
-            <Download className="h-3.5 w-3.5 shrink-0" />
-            {isExporting === 'usdz' ? '匯出中...' : '匯出 .usdz'}
-          </button>
-        </div>
-      </header>
+      {/* 頂部 CAD 下拉式主選單 */}
+      <TopMenuBar
+        appMode={appMode}
+        viewMode={viewMode}
+        showGrid={showGrid}
+        showAxes={showAxes}
+        showCompass={showCompass}
+        snapEnabled={snapEnabled}
+        snapStep={snapStep}
+        dimensionUnit={dimensionUnit}
+        wallSettings={wallSettings}
+        canUndo={canUndo}
+        canRedo={canRedo}
+        hasSelection={Boolean(
+          selectedId ||
+            selectedIds.length > 0 ||
+            selectedOpeningId ||
+            selectedCirculationId ||
+            selectedFurnitureId ||
+            selectedModelId
+        )}
+        selectedCount={selectedIds.length}
+        hasModel={
+          shapes.length > 0 || circulations.length > 0 || importedModels.length > 0
+        }
+        isExporting={isExporting}
+        onSwitchMode={handleSwitchMode}
+        onSwitchViewMode={handleSwitchViewMode}
+        onNewProject={handleNewProject}
+        onOpenProject={() => projectInputRef.current?.click()}
+        onRestoreDraft={handleRestoreDraft}
+        onSaveProject={handleSaveProject}
+        onImport2D={() => import2DInputRef.current?.click()}
+        onImport3D={() => import3DInputRef.current?.click()}
+        onExportDXF={() => handleExport2D('dxf')}
+        onExportSVG={() => handleExport2D('svg')}
+        onExportPNG={() => handleExport2D('png')}
+        onExportGLB={() => handleExport('glb')}
+        onExportUSDZ={() => handleExport('usdz')}
+        onResetCanvas={handleNewProject}
+        onSelectAll={() => {
+          const allIds = shapes
+            .filter(
+              (s) =>
+                (s.floorId ?? floors[0]?.id) === activeFloorId &&
+                !s.isSlab &&
+                !s.hidden
+            )
+            .map((s) => s.id);
+          setSelectedIds(allIds);
+          setSelectedId(allIds[allIds.length - 1] ?? null);
+          if (allIds.length > 0) {
+            setStatusMessage(`已全選 ${allIds.length} 個圖元`);
+          }
+        }}
+        onUndo={handleUndo}
+        onRedo={handleRedo}
+        onCopy={() => {
+          if (selectedShape) {
+            setCopiedShape(selectedShape);
+            setStatusMessage('已複製選取圖元');
+          }
+        }}
+        onPaste={() => {
+          if (!copiedShape) return;
+          const pasted: Shape2DItem = {
+            ...copiedShape,
+            id: `${copiedShape.type}-${Date.now()}`,
+            name: `${copiedShape.name} (貼上)`,
+            points: copiedShape.points.map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 })),
+          };
+          commitShapes([...shapes, pasted]);
+          setSelectedId(pasted.id);
+          setStatusMessage('已貼上圖元');
+        }}
+        onDuplicate={handleDuplicateSelected}
+        onGroup={handleGroupSelected}
+        onUngroup={handleUngroupSelected}
+        onMoveToFront={() => handleMoveLayer('front')}
+        onMoveToBack={() => handleMoveLayer('back')}
+        onAlign={handleAlignShapes}
+        onHideSelected={handleHideSelected}
+        onShowAll={handleShowAll}
+        onDeleteSelected={handleDeleteSelected}
+        onSelectTool={(tool) => {
+          setPendingOpeningPreset(null);
+          setPendingCirculationPreset(null);
+          setPendingFurniturePreset(null);
+          setActiveTool(tool);
+        }}
+        onToggleCompass={() => setShowCompass((v) => !v)}
+        onToggleSnap={() => setSnapEnabled((v) => !v)}
+        onChangeSnapStep={setSnapStep}
+        onChangeDimensionUnit={setDimensionUnit}
+        onOpenSidebarTab={(tab) => {
+          setSidebarTab(tab);
+          setIsPanelOpen(true);
+        }}
+        onToggleGrid={() => setShowGrid((v) => !v)}
+        onToggleAxes={() => setShowAxes((v) => !v)}
+        onChangeWallSettings={handleChangeWallSettings}
+        onOpenAiRender={() => setIsAiRenderOpen(true)}
+        onOpenAbout={() => setIsAboutOpen(true)}
+        onOpenWebAR={() => setIsWebAROpen(true)}
+      />
 
       {/* 全螢幕左右分割主工作區（嚴禁卸載 Canvas，使用 CSS hidden 保留完整狀態） */}
       <div ref={workspaceRef} className="flex min-h-0 flex-1 overflow-hidden">
@@ -1256,24 +1581,42 @@ export function App() {
             openings={openings}
             circulations={circulations}
             furnitures={furnitures}
+            importedModels={importedModels}
             selectedId={selectedId}
+            selectedIds={selectedIds}
             selectedOpeningId={selectedOpeningId}
             selectedCirculationId={selectedCirculationId}
             selectedFurnitureId={selectedFurnitureId}
+            selectedModelId={selectedModelId}
             pendingOpeningPreset={pendingOpeningPreset}
             pendingCirculationPreset={pendingCirculationPreset}
             pendingFurniturePreset={pendingFurniturePreset}
             activeTool={activeTool}
+            showCompass={showCompass}
+            northAngleDeg={northAngleDeg}
+            onChangeNorthAngle={setNorthAngleDeg}
             snapEnabled={snapEnabled}
+            snapStep={snapStep}
+            dimensionUnit={dimensionUnit}
             canUndo={canUndo}
             canRedo={canRedo}
             onSelectShape={(id) => {
               setSelectedId(id);
+              setSelectedIds(id ? [id] : []);
               if (id) {
                 setSidebarTab('structure');
                 setIsPanelOpen(true);
               }
             }}
+            onSelectShapes={(ids) => {
+              setSelectedIds(ids);
+              setSelectedId(ids[ids.length - 1] ?? null);
+              if (ids.length > 0) {
+                setSidebarTab('structure');
+                setIsPanelOpen(true);
+              }
+            }}
+            onToggleCompass={() => setShowCompass((v) => !v)}
             onSelectOpening={(id) => {
               setSelectedOpeningId(id);
               if (id) {
@@ -1295,6 +1638,7 @@ export function App() {
                 setIsPanelOpen(true);
               }
             }}
+            onSelectModel={(id) => setSelectedModelId(id)}
             onCancelPendingOpening={() => setPendingOpeningPreset(null)}
             onCancelPendingCirculation={() => setPendingCirculationPreset(null)}
             onCancelPendingFurniture={() => setPendingFurniturePreset(null)}
@@ -1304,6 +1648,11 @@ export function App() {
             onMoveOpening={handleMoveOpening}
             onMoveCirculation={handleMoveCirculation}
             onMoveFurniture={handleMoveFurniture}
+            onMoveModel={(id, position) =>
+              setImportedModels((prev) =>
+                prev.map((m) => (m.id === id ? { ...m, position } : m))
+              )
+            }
             onAddSlabCutout={handleAddSlabCutout}
             onChangeTool={(tool) => {
               setPendingOpeningPreset(null);
@@ -1313,10 +1662,16 @@ export function App() {
             }}
             onToggleSnap={() => setSnapEnabled((v) => !v)}
             onCreateShape={handleCreateShape}
+            onCreateAnnotation={handleCreateAnnotation}
+            onImportFileClick={() => import2DInputRef.current?.click()}
             onMoveShape={handleMoveShape}
             onUpdateShapePoints={handleUpdateShapePoints}
             onDuplicateSelected={handleDuplicateSelected}
             onDeleteSelected={handleDeleteSelected}
+            onGroupSelected={handleGroupSelected}
+            onUngroupSelected={handleUngroupSelected}
+            onMoveToFront={() => handleMoveLayer('front')}
+            onMoveToBack={() => handleMoveLayer('back')}
             onConvertShapeToWall={(id) => {
               const target = shapes.find((s) => s.id === id);
               if (target && !target.isWall) {
@@ -1388,13 +1743,17 @@ export function App() {
             openings={openings}
             circulations={circulations}
             furnitures={furnitures}
+            importedModels={importedModels}
             selectedId={selectedId}
             selectedOpeningId={selectedOpeningId}
             selectedCirculationId={selectedCirculationId}
             selectedFurnitureId={selectedFurnitureId}
+            selectedModelId={selectedModelId}
+            selectedPartId={selectedPartId}
             showGrid={showGrid}
             showAxes={showAxes}
             lightConfig={lightConfig}
+            northAngleDeg={northAngleDeg}
             exportRootRef={exportRootRef}
             onSelectShape={(id) => {
               setSelectedId(id);
@@ -1424,6 +1783,22 @@ export function App() {
                 setIsPanelOpen(true);
               }
             }}
+            onSelectModel={(id, partId) => {
+              setSelectedModelId(id);
+              setSelectedPartId(partId ?? null);
+              if (id) {
+                setSidebarTab('furniture');
+                setIsPanelOpen(true);
+              }
+            }}
+            onUpdateModel={(id, patch) =>
+              setImportedModels((prev) =>
+                prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+              )
+            }
+            onUpdateFurniture={handleUpdateFurniture}
+            onUpdateShape={handleUpdateShapeById}
+            onUpdateCirculation={handleUpdateCirculation}
           />
         </section>
 
@@ -1440,6 +1815,9 @@ export function App() {
           selectedOpening={selectedOpening}
           selectedCirculation={selectedCirculation}
           selectedFurniture={selectedFurniture}
+          importedModels={importedModels}
+          selectedModelId={selectedModelId}
+          selectedPartId={selectedPartId}
           wallSettings={wallSettings}
           lightConfig={lightConfig}
           pendingOpeningPreset={pendingOpeningPreset}
@@ -1459,6 +1837,28 @@ export function App() {
           onDeleteCirculation={handleDeleteCirculation}
           onUpdateFurniture={handleUpdateFurniture}
           onDeleteFurniture={handleDeleteFurniture}
+          onImport3D={() => import3DInputRef.current?.click()}
+          onSelectModel={(id, partId) => {
+            setSelectedId(null);
+            setSelectedOpeningId(null);
+            setSelectedCirculationId(null);
+            setSelectedFurnitureId(null);
+            setSelectedModelId(id);
+            setSelectedPartId(partId ?? null);
+          }}
+          onUpdateModel={(id, patch) =>
+            setImportedModels((prev) =>
+              prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+            )
+          }
+          onDeleteModel={(id) => {
+            setImportedModels((prev) => prev.filter((m) => m.id !== id));
+            if (selectedModelId === id) {
+              setSelectedModelId(null);
+              setSelectedPartId(null);
+            }
+            setStatusMessage('已刪除匯入的 3D 模型');
+          }}
           onChangeWallSettings={handleChangeWallSettings}
           onApplyWallPreset={handleApplyWallPreset}
           onSelectOpeningPreset={(preset) => {
@@ -1505,6 +1905,100 @@ export function App() {
           }}
         />
       </div>
+
+      {/* 狀態通知浮條 */}
+      {statusMessage && (
+        <div className="pointer-events-none fixed bottom-3 right-4 z-30 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+          {statusMessage}
+        </div>
+      )}
+
+      {/* 隱藏檔案輸入框：開啟專案 / 匯入 2D / 匯入 3D */}
+      <input
+        ref={projectInputRef}
+        type="file"
+        accept=".json"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            const text = await file.text();
+            applyProjectSnapshot(JSON.parse(text) as ProjectSnapshot);
+            setStatusMessage(`已開啟專案：${file.name}`);
+          } catch {
+            setStatusMessage('專案檔案格式錯誤，無法開啟');
+          }
+        }}
+      />
+      <input
+        ref={import2DInputRef}
+        type="file"
+        accept=".dxf,.svg,.dwg"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          const ext = file.name.split('.').pop()?.toLowerCase();
+          if (ext === 'dwg') {
+            alert('偵測到 DWG 檔案。由於 DWG 為加密二進位格式，請先將其另存為 DXF 或 SVG 格式後匯入。');
+            return;
+          }
+          const text = await file.text();
+          const imported =
+            ext === 'svg'
+              ? parseSvgToShapes(text, activeFloorId, appMode === 'architecture')
+              : parseDxfToShapes(text, activeFloorId, appMode === 'architecture');
+          if (imported.length === 0) {
+            setStatusMessage('檔案中未解析出有效幾何線條');
+            return;
+          }
+          commitShapes([...shapes, ...imported]);
+          setStatusMessage(`已匯入 ${imported.length} 個 2D 向量圖元`);
+        }}
+      />
+      <input
+        ref={import3DInputRef}
+        type="file"
+        accept=".glb,.gltf,.fbx,.usdz"
+        className="hidden"
+        onChange={async (e) => {
+          const file = e.target.files?.[0];
+          e.target.value = '';
+          if (!file) return;
+          try {
+            setStatusMessage(`正在載入 ${file.name} 並生成 2D 上視圖...`);
+            const model = await import3DModelWithTopView(file, activeFloorId);
+            setImportedModels((prev) => [...prev, model]);
+            setSelectedModelId(model.id);
+            setSelectedPartId(null);
+            setSidebarTab('furniture');
+            setIsPanelOpen(true);
+            setStatusMessage(
+              `已匯入 3D 模型「${model.name}」${model.availableAnimations.length > 0 ? `（含 ${model.availableAnimations.length} 組動畫）` : ''}`
+            );
+          } catch {
+            setStatusMessage('匯入 3D 模型失敗，請確認檔案格式正確');
+          }
+        }}
+      />
+
+      {/* 彈窗模組：關於 / WebAR / AI 渲染 */}
+      <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+      <WebARModal
+        isOpen={isWebAROpen}
+        onClose={() => setIsWebAROpen(false)}
+        onExportGLB={() => handleExport('glb')}
+        onExportUSDZ={() => handleExport('usdz')}
+      />
+      <AiRenderModal
+        isOpen={isAiRenderOpen}
+        onClose={() => setIsAiRenderOpen(false)}
+        shapes={shapes}
+        floorCount={floors.length}
+      />
     </div>
   );
 }

@@ -13,6 +13,9 @@ export type AppMode = 'shape' | 'architecture';
 /** 畫布視圖顯示模式 */
 export type ViewMode = '2d' | 'split' | '3d';
 
+/** 尺寸標註顯示單位（公制：cm/m/mm · 英制：in/ft） */
+export type DimensionUnit = 'cm' | 'm' | 'mm' | 'in' | 'ft';
+
 /** 3D 方向光角度設定 */
 export interface LightConfig {
   azimuthDeg: number; // 水平方位角 (0 ~ 360)
@@ -32,10 +35,17 @@ export type DrawTool =
   | 'hexagon'
   | 'star'
   | 'slab-cutout'
-  | 'floor-zone';
+  | 'floor-zone'
+  | 'text'
+  | 'dimension'
+  | 'leader'
+  | 'compass';
 
 /** 標準化圖形/牆體類型 */
-export type ShapeType = Exclude<DrawTool, 'select' | 'slab-cutout' | 'floor-zone'>;
+export type ShapeType = Exclude<
+  DrawTool,
+  'select' | 'slab-cutout' | 'floor-zone' | 'text' | 'dimension' | 'leader' | 'compass'
+>;
 
 /**
  * 2D 轉 3D 核心標準化資料結構
@@ -69,6 +79,15 @@ export interface Shape2DItem {
   uvScale?: number;
   /** 擠出倒角大小（公尺，預設 0） */
   bevelSize?: number;
+  /** 群組 ID（Ctrl+G 編組） */
+  groupId?: string;
+  /** 是否隱藏（Ctrl+H 隱藏 / Shift+Ctrl+H 顯示全部） */
+  hidden?: boolean;
+  /** 2D 標註與文字圖元 */
+  isAnnotation?: boolean;
+  annotationKind?: 'text' | 'dimension' | 'leader' | 'compass';
+  text?: string;
+  fontSize?: number;
 }
 
 /** 建築格局牆體全域參數設定 */
@@ -732,3 +751,65 @@ export const FURNITURE_PRESETS: FurniturePreset[] = [
   { type: 'shower', category: 'bathroom', label: '淋浴間', widthCm: 100, depthCm: 100, heightCm: 210, defaultMaterialId: 'white' },
   { type: 'bathtub', category: 'bathroom', label: '浴缸', widthCm: 160, depthCm: 80, heightCm: 58, defaultMaterialId: 'white' },
 ];
+
+/** 匯入 3D 模型的樹狀父子組件節點資訊 */
+export interface ModelPartInfo {
+  id: string;
+  name: string;
+  children?: ModelPartInfo[];
+}
+
+/** 單一子組件的獨立編輯覆寫狀態 */
+export interface ModelPartOverride {
+  visible?: boolean;
+  color?: string;
+  roughness?: number;
+  metalness?: number;
+  positionOffset?: [number, number, number];
+  rotationOffset?: [number, number, number];
+  scaleFactor?: [number, number, number];
+}
+
+/** 匯入的外部 3D 模型（支援 .glb / .gltf / .fbx / .usdz 與骨架/形變動畫） */
+export interface ImportedModelItem {
+  id: string;
+  name: string;
+  format: 'glb' | 'gltf' | 'fbx' | 'usdz';
+  objectUrl: string;
+  floorId: string;
+  position: Point2D;
+  rotationDeg: number;
+  scale: number;
+  widthM: number;
+  depthM: number;
+  heightM: number;
+  /** 離屏正交相機自動擷取的透明底 2D 上視圖 PNG DataURL */
+  topViewDataUrl?: string;
+  /** 動畫資訊 */
+  availableAnimations: string[];
+  activeAnimation: string | null;
+  isPlaying: boolean;
+  loopMode: 'repeat' | 'once';
+  playbackSpeed: number;
+  currentTime: number;
+  duration: number;
+  hidden?: boolean;
+  /** 模型內部子組件清單與單獨覆寫設定 */
+  parts?: ModelPartInfo[];
+  partOverrides?: Record<string, ModelPartOverride>;
+}
+
+/** 專案存檔與自動草稿快照結構 */
+export interface ProjectSnapshot {
+  version: string;
+  savedAt: string;
+  appMode: AppMode;
+  floors: FloorLevel[];
+  activeFloorId: string;
+  shapes: Shape2DItem[];
+  openings: OpeningItem[];
+  circulations: VerticalItem[];
+  furnitures: FurnitureItem[];
+  wallSettings: WallSettings;
+  lightConfig: LightConfig;
+}

@@ -1,4 +1,5 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
+import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
 import {
   FURNITURE_MATERIAL_OPTIONS,
@@ -10,7 +11,9 @@ interface FurnitureMeshProps {
   item: FurnitureItem;
   floor: FloorLevel;
   isSelected: boolean;
+  wireframe?: boolean;
   onSelect: (id: string) => void;
+  onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
 }
 
 /**
@@ -20,8 +23,35 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
   item,
   floor,
   isSelected,
+  wireframe = false,
   onSelect,
+  onRegisterObject,
 }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  useEffect(() => {
+    if (!onRegisterObject) return;
+    onRegisterObject(`furniture:${item.id}`, groupRef.current);
+    return () => onRegisterObject(`furniture:${item.id}`, null);
+  }, [item.id, onRegisterObject]);
+
+  useEffect(() => {
+    const g = groupRef.current;
+    if (!g) return;
+    g.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mat = (child as THREE.Mesh).material;
+        if (Array.isArray(mat)) {
+          mat.forEach((m) => {
+            if ('wireframe' in m) {
+              (m as THREE.MeshStandardMaterial).wireframe = Boolean(wireframe);
+            }
+          });
+        } else if (mat && 'wireframe' in mat) {
+          (mat as THREE.MeshStandardMaterial).wireframe = Boolean(wireframe);
+        }
+      }
+    });
+  }, [wireframe, item.type, item.materialId]);
   const w = Math.max(0.2, item.widthCm / 100);
   const d = Math.max(0.2, item.depthCm / 100);
   const h = Math.max(0.2, item.heightCm / 100);
@@ -423,6 +453,7 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
 
   return (
     <group
+      ref={groupRef}
       name={item.name}
       position={[item.position.x, floorTopY, item.position.y]}
       rotation={[0, rotY, 0]}

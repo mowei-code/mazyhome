@@ -1,12 +1,21 @@
-import React, { useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import { Canvas, useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
-import { Environment, Grid, OrbitControls } from '@react-three/drei';
-import { Eye, Layers } from 'lucide-react';
+import { Environment, Grid, OrbitControls, TransformControls } from '@react-three/drei';
+import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
+import {
+  Eye,
+  Grid3x3,
+  Layers,
+  Move,
+  RotateCw,
+  Scaling,
+} from 'lucide-react';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
 import type {
   FloorLevel,
   FurnitureItem,
+  ImportedModelItem,
   LightConfig,
   OpeningItem,
   Point2D,
@@ -28,10 +37,25 @@ import {
   getScaledTexturePair,
 } from '../utils/proceduralMaterials';
 import { getOpeningWorldPose } from '../utils/openingPlacement';
+import { AnimationControlBar } from './AnimationControlBar';
 import { CirculationMesh } from './CirculationMesh';
 import { FurnitureMesh } from './FurnitureMesh';
+import { ImportedModelMesh } from './ImportedModelMesh';
 import { OpeningMesh } from './OpeningMesh';
 import { RoofMesh } from './RoofMesh';
+import { ViewCube } from './ViewCube';
+
+export type GizmoMode = 'none' | 'translate' | 'rotate' | 'scale';
+export type CameraViewPreset =
+  | 'home'
+  | 'iso'
+  | 'top'
+  | 'bottom'
+  | 'front'
+  | 'back'
+  | 'left'
+  | 'right'
+  | 'fit';
 
 interface SceneCanvasProps {
   floors: FloorLevel[];
@@ -42,19 +66,150 @@ interface SceneCanvasProps {
   openings: OpeningItem[];
   circulations: VerticalItem[];
   furnitures: FurnitureItem[];
+  importedModels: ImportedModelItem[];
   selectedId: string | null;
   selectedOpeningId: string | null;
   selectedCirculationId: string | null;
   selectedFurnitureId: string | null;
+  selectedModelId: string | null;
+  selectedPartId: string | null;
   showGrid: boolean;
   showAxes: boolean;
   lightConfig: LightConfig;
+  northAngleDeg?: number;
   exportRootRef: React.RefObject<THREE.Group>;
   onSelectShape: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
   onSelectCirculation: (id: string | null) => void;
   onSelectFurniture: (id: string | null) => void;
+  onSelectModel: (id: string | null, partId?: string | null) => void;
+  onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
+  onUpdateFurniture?: (id: string, patch: Partial<FurnitureItem>) => void;
+  onUpdateShape?: (id: string, patch: Partial<Shape2DItem>) => void;
+  onUpdateCirculation?: (id: string, patch: Partial<VerticalItem>) => void;
 }
+
+/** 響應 ViewCube / 標準視角切換，並即時將主相機旋轉同步至右上角 ViewCube 與羅盤 */
+const CameraPresetSync: React.FC<{
+  presetSignal: { preset: CameraViewPreset; nonce: number } | null;
+  orbitRef: React.RefObject<OrbitControlsImpl | null>;
+  exportRootRef: React.RefObject<THREE.Group>;
+  cubeRef: React.RefObject<HTMLDivElement>;
+  compassRef: React.RefObject<HTMLDivElement>;
+  pendingOrbitDeltaRef: React.MutableRefObject<{ yaw: number; pitch: number }>;
+  northAngleDeg: number;
+}> = ({
+  presetSignal,
+  orbitRef,
+  exportRootRef,
+  cubeRef,
+  compassRef,
+  pendingOrbitDeltaRef,
+  northAngleDeg,
+}) => {
+  const camera = useThree((s) => s.camera);
+  const invalidate = useThree((s) => s.invalidate);
+  const eulerRef = useRef(new THREE.Euler(0, 0, 0, 'YXZ'));
+  const sphericalRef = useRef(new THREE.Spherical());
+
+  useFrame(() => {
+    const { yaw, pitch } = pendingOrbitDeltaRef.current;
+    if (Math.abs(yaw) > 1e-5 || Math.abs(pitch) > 1e-5) {
+      pendingOrbitDeltaRef.current.yaw = 0;
+      pendingOrbitDeltaRef.current.pitch = 0;
+      const target = orbitRef.current
+        ? orbitRef.current.target
+        : new THREE.Vector3(0, 0, 0);
+      const offset = camera.position.clone().sub(target);
+      sphericalRef.current.setFromVector3(offset);
+      sphericalRef.current.theta += yaw;
+      sphericalRef.current.phi = THREE.MathUtils.clamp(
+        sphericalRef.current.phi + pitch,
+        0.05,
+        Math.PI - 0.05
+      );
+      offset.setFromSpherical(sphericalRef.current);
+      camera.position.copy(target).add(offset);
+      if (orbitRef.current) {
+        orbitRef.current.update();
+      } else {
+        camera.lookAt(target);
+      }
+      invalidate();
+    }
+
+    eulerRef.current.setFromQuaternion(camera.quaternion, 'YXZ');
+    const pitchDeg = THREE.MathUtils.radToDeg(eulerRef.current.x);
+    const yawDeg = THREE.MathUtils.radToDeg(eulerRef.current.y);
+    if (cubeRef.current) {
+      cubeRef.current.style.transform = `rotateX(${-pitchDeg}deg) rotateY(${-yawDeg}deg)`;
+    }
+    if (compassRef.current) {
+      compassRef.current.style.transform = `rotateX(68deg) rotateZ(${-yawDeg + northAngleDeg}deg)`;
+    }
+  });
+
+  useEffect(() => {
+    if (!presetSignal) return;
+    const { preset } = presetSignal;
+
+    // 點擊小房子按鈕：直接回到預設等角透視原點 [7, 7, 7] -> [0, 0, 0]
+    if (preset === 'home') {
+      camera.position.set(7, 7, 7);
+      if (orbitRef.current) {
+        orbitRef.current.target.set(0, 0, 0);
+        orbitRef.current.update();
+      } else {
+        camera.lookAt(0, 0, 0);
+      }
+      invalidate();
+      return;
+    }
+
+    const target = new THREE.Vector3(0, 1, 0);
+    let dist = 10;
+
+    if (exportRootRef.current && exportRootRef.current.children.length > 0) {
+      const box = new THREE.Box3().setFromObject(exportRootRef.current);
+      if (!box.isEmpty()) {
+        box.getCenter(target);
+        const sz = new THREE.Vector3();
+        box.getSize(sz);
+        dist = Math.max(6, sz.length() * 1.15);
+      }
+    }
+
+    if (preset === 'top') {
+      camera.position.set(target.x, target.y + dist * 1.1, target.z + 0.01);
+    } else if (preset === 'bottom') {
+      camera.position.set(target.x, Math.max(0.2, target.y - dist * 0.5), target.z + 0.01);
+    } else if (preset === 'front') {
+      camera.position.set(target.x, target.y + dist * 0.12, target.z + dist);
+    } else if (preset === 'back') {
+      camera.position.set(target.x, target.y + dist * 0.12, target.z - dist);
+    } else if (preset === 'right') {
+      camera.position.set(target.x + dist, target.y + dist * 0.12, target.z);
+    } else if (preset === 'left') {
+      camera.position.set(target.x - dist, target.y + dist * 0.12, target.z);
+    } else {
+      camera.position.set(
+        target.x + dist * 0.7,
+        target.y + dist * 0.65,
+        target.z + dist * 0.7
+      );
+    }
+
+    if (orbitRef.current) {
+      orbitRef.current.target.copy(target);
+      orbitRef.current.update();
+    } else {
+      camera.lookAt(target);
+    }
+    invalidate();
+  }, [presetSignal, camera, orbitRef, exportRootRef, invalidate]);
+
+  return null;
+};
 
 /** 監聽容器尺寸變化並透過 R3F setSize 即時更新畫布與相機長寬比，確保切換分頁後觸控與座標精準 */
 const CanvasResizeSync: React.FC<{
@@ -364,7 +519,9 @@ interface ExtrudedShapeMeshProps {
   circulations: VerticalItem[];
   wallOpenings: OpeningItem[];
   isSelected: boolean;
+  wireframe?: boolean;
   onSelect: (id: string) => void;
+  onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
 }
 
 /**
@@ -379,8 +536,32 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
   circulations,
   wallOpenings,
   isSelected,
+  wireframe = false,
   onSelect,
+  onRegisterObject,
 }) => {
+  const gizmoGroupRef = useRef<THREE.Group>(null);
+
+  const { centerX, centerZ } = useMemo(() => {
+    if (!item.points.length) return { centerX: 0, centerZ: 0 };
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const p of item.points) {
+      if (p.x < minX) minX = p.x;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.y > maxY) maxY = p.y;
+    }
+    return { centerX: (minX + maxX) / 2, centerZ: (minY + maxY) / 2 };
+  }, [item.points]);
+
+  useEffect(() => {
+    if (!onRegisterObject) return;
+    onRegisterObject(`shape:${item.id}`, gizmoGroupRef.current);
+    return () => onRegisterObject(`shape:${item.id}`, null);
+  }, [item.id, onRegisterObject]);
   const slabCutHoles = useMemo(() => {
     if (!item.isSlab && !item.isFloorZone) return [];
     return computeFloorCutoutHoles(floor, floors, circulations, false);
@@ -523,48 +704,57 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       : 0;
 
   return (
-    <mesh
-      name={item.name}
-      geometry={geometry}
-      position={[0, localY, 0]}
-      castShadow={!isGlassWall}
-      receiveShadow
-      renderOrder={isGlassWall ? 10 : 0}
-      onClick={handleClick}
+    <group
+      ref={gizmoGroupRef}
+      name={`shape-group-${item.id}`}
+      position={[centerX, localY, centerZ]}
+      userData={{ origCenterX: centerX, origCenterZ: centerZ }}
     >
-      {item.materialKind === 'physical' ? (
-        <meshPhysicalMaterial
-          color={surfaceTex && item.isWall ? '#ffffff' : item.color}
-          map={surfaceTex?.map ?? null}
-          bumpMap={surfaceTex?.bumpMap ?? null}
-          bumpScale={surfacePreset?.bumpScale ?? 0.01}
-          roughness={item.roughness}
-          metalness={item.metalness}
-          clearcoat={0.35}
-          transparent={isGlassWall}
-          opacity={isGlassWall ? 0.35 : 1}
-          depthWrite={!isGlassWall}
-          side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
-          emissive={isSelected ? '#312e81' : '#000000'}
-          emissiveIntensity={isSelected ? 0.18 : 0}
-        />
-      ) : (
-        <meshStandardMaterial
-          color={surfaceTex && item.isWall ? '#ffffff' : item.color}
-          map={surfaceTex?.map ?? null}
-          bumpMap={surfaceTex?.bumpMap ?? null}
-          bumpScale={surfacePreset?.bumpScale ?? 0.01}
-          roughness={item.roughness}
-          metalness={item.metalness}
-          transparent={isGlassWall}
-          opacity={isGlassWall ? 0.35 : 1}
-          depthWrite={!isGlassWall}
-          side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
-          emissive={isSelected ? '#312e81' : '#000000'}
-          emissiveIntensity={isSelected ? 0.18 : 0}
-        />
-      )}
-    </mesh>
+      <mesh
+        name={item.name}
+        geometry={geometry}
+        position={[-centerX, 0, -centerZ]}
+        castShadow={!isGlassWall}
+        receiveShadow
+        renderOrder={isGlassWall ? 10 : 0}
+        onClick={handleClick}
+      >
+        {item.materialKind === 'physical' ? (
+          <meshPhysicalMaterial
+            color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+            map={surfaceTex?.map ?? null}
+            bumpMap={surfaceTex?.bumpMap ?? null}
+            bumpScale={surfacePreset?.bumpScale ?? 0.01}
+            roughness={item.roughness}
+            metalness={item.metalness}
+            clearcoat={0.35}
+            transparent={isGlassWall}
+            opacity={isGlassWall ? 0.35 : 1}
+            depthWrite={!isGlassWall}
+            side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
+            wireframe={wireframe}
+            emissive={isSelected ? '#312e81' : '#000000'}
+            emissiveIntensity={isSelected ? 0.18 : 0}
+          />
+        ) : (
+          <meshStandardMaterial
+            color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+            map={surfaceTex?.map ?? null}
+            bumpMap={surfaceTex?.bumpMap ?? null}
+            bumpScale={surfacePreset?.bumpScale ?? 0.01}
+            roughness={item.roughness}
+            metalness={item.metalness}
+            transparent={isGlassWall}
+            opacity={isGlassWall ? 0.35 : 1}
+            depthWrite={!isGlassWall}
+            side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
+            wireframe={wireframe}
+            emissive={isSelected ? '#312e81' : '#000000'}
+            emissiveIntensity={isSelected ? 0.18 : 0}
+          />
+        )}
+      </mesh>
+    </group>
   );
 };
 
@@ -583,31 +773,261 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   openings,
   circulations,
   furnitures,
+  importedModels,
   selectedId,
   selectedOpeningId,
   selectedCirculationId,
   selectedFurnitureId,
+  selectedModelId,
+  selectedPartId,
   showGrid,
   showAxes,
   lightConfig,
+  northAngleDeg = 0,
   exportRootRef,
   onSelectShape,
   onSelectOpening,
   onSelectCirculation,
   onSelectFurniture,
+  onSelectModel,
+  onUpdateModel,
+  onUpdateFurniture,
+  onUpdateShape,
+  onUpdateCirculation,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const orbitRef = useRef<OrbitControlsImpl | null>(null);
+  const cubeRef = useRef<HTMLDivElement>(null);
+  const compassRef = useRef<HTMLDivElement>(null);
+  const pendingOrbitDeltaRef = useRef({ yaw: 0, pitch: 0 });
+  const objectRegistryRef = useRef<Map<string, THREE.Object3D>>(new Map());
+
+  const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
+  const [isWireframe, setIsWireframe] = useState(false);
+  const [cameraPresetSignal, setCameraPresetSignal] = useState<{
+    preset: CameraViewPreset;
+    nonce: number;
+  } | null>(null);
+  const [, setRegistryTick] = useState(0);
+
+  const registerObject = useCallback(
+    (key: string, obj: THREE.Object3D | null) => {
+      if (obj) {
+        objectRegistryRef.current.set(key, obj);
+      } else {
+        objectRegistryRef.current.delete(key);
+      }
+      setRegistryTick((t) => t + 1);
+    },
+    []
+  );
+
+  // 3D 變形工具快捷鍵 (T=位移, R=旋轉, S=比例, Esc=關閉軸桿)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT')
+      ) {
+        return;
+      }
+      const k = e.key.toLowerCase();
+      if (k === 't') setGizmoMode('translate');
+      else if (k === 'r') setGizmoMode('rotate');
+      else if (k === 's' && !e.ctrlKey && !e.metaKey) setGizmoMode('scale');
+      else if (e.key === 'Escape') setGizmoMode('none');
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const activeGizmoKey = useMemo(() => {
+    if (gizmoMode === 'none') return null;
+    if (selectedModelId) {
+      return selectedPartId
+        ? `part:${selectedModelId}:${selectedPartId}`
+        : `model:${selectedModelId}`;
+    }
+    if (selectedFurnitureId) return `furniture:${selectedFurnitureId}`;
+    if (selectedCirculationId) return `circulation:${selectedCirculationId}`;
+    if (selectedId) return `shape:${selectedId}`;
+    return null;
+  }, [
+    gizmoMode,
+    selectedModelId,
+    selectedPartId,
+    selectedFurnitureId,
+    selectedCirculationId,
+    selectedId,
+  ]);
+
+  const activeGizmoTarget = activeGizmoKey
+    ? objectRegistryRef.current.get(activeGizmoKey) ?? null
+    : null;
+
+  const handleGizmoCommit = useCallback(() => {
+    if (!activeGizmoTarget) return;
+
+    if (selectedModelId) {
+      const model = importedModels.find((m) => m.id === selectedModelId);
+      if (!model) return;
+
+      if (selectedPartId) {
+        const origPos = activeGizmoTarget.userData.origPos as
+          | THREE.Vector3
+          | undefined;
+        const origRot = activeGizmoTarget.userData.origRot as
+          | THREE.Euler
+          | undefined;
+        const origScale = activeGizmoTarget.userData.origScale as
+          | THREE.Vector3
+          | undefined;
+
+        const prevAll = model.partOverrides ?? {};
+        const prevPart = prevAll[selectedPartId] ?? {};
+        onUpdateModel(model.id, {
+          partOverrides: {
+            ...prevAll,
+            [selectedPartId]: {
+              ...prevPart,
+              positionOffset: origPos
+                ? [
+                    Number((activeGizmoTarget.position.x - origPos.x).toFixed(3)),
+                    Number((activeGizmoTarget.position.y - origPos.y).toFixed(3)),
+                    Number((activeGizmoTarget.position.z - origPos.z).toFixed(3)),
+                  ]
+                : [0, 0, 0],
+              rotationOffset: origRot
+                ? [
+                    Number((activeGizmoTarget.rotation.x - origRot.x).toFixed(3)),
+                    Number((activeGizmoTarget.rotation.y - origRot.y).toFixed(3)),
+                    Number((activeGizmoTarget.rotation.z - origRot.z).toFixed(3)),
+                  ]
+                : [0, 0, 0],
+              scaleFactor: origScale
+                ? [
+                    Number((activeGizmoTarget.scale.x / Math.max(0.01, origScale.x)).toFixed(3)),
+                    Number((activeGizmoTarget.scale.y / Math.max(0.01, origScale.y)).toFixed(3)),
+                    Number((activeGizmoTarget.scale.z / Math.max(0.01, origScale.z)).toFixed(3)),
+                  ]
+                : [1, 1, 1],
+            },
+          },
+        });
+      } else {
+        const avgScale =
+          (activeGizmoTarget.scale.x +
+            activeGizmoTarget.scale.y +
+            activeGizmoTarget.scale.z) /
+          3;
+        onUpdateModel(model.id, {
+          position: {
+            x: Number(activeGizmoTarget.position.x.toFixed(3)),
+            y: Number(activeGizmoTarget.position.z.toFixed(3)),
+          },
+          rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+          scale: Math.max(0.01, Number(avgScale.toFixed(3))),
+        });
+      }
+      return;
+    }
+
+    if (selectedFurnitureId && onUpdateFurniture) {
+      const fur = furnitures.find((f) => f.id === selectedFurnitureId);
+      if (!fur) return;
+      onUpdateFurniture(fur.id, {
+        position: {
+          x: Number(activeGizmoTarget.position.x.toFixed(3)),
+          y: Number(activeGizmoTarget.position.z.toFixed(3)),
+        },
+        rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+        widthCm: Math.max(20, Math.round(fur.widthCm * activeGizmoTarget.scale.x)),
+        heightCm: Math.max(20, Math.round(fur.heightCm * activeGizmoTarget.scale.y)),
+        depthCm: Math.max(20, Math.round(fur.depthCm * activeGizmoTarget.scale.z)),
+      });
+      activeGizmoTarget.scale.set(1, 1, 1);
+      return;
+    }
+
+    if (selectedCirculationId && onUpdateCirculation) {
+      const circ = circulations.find((c) => c.id === selectedCirculationId);
+      if (!circ) return;
+      onUpdateCirculation(circ.id, {
+        position: {
+          x: Number(activeGizmoTarget.position.x.toFixed(3)),
+          y: Number(activeGizmoTarget.position.z.toFixed(3)),
+        },
+        rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+        widthCm: Math.max(40, Math.round(circ.widthCm * activeGizmoTarget.scale.x)),
+        treadDepthCm: Math.max(18, Math.round(circ.treadDepthCm * activeGizmoTarget.scale.z)),
+      });
+      activeGizmoTarget.scale.set(1, 1, 1);
+      return;
+    }
+
+    if (selectedId && onUpdateShape) {
+      const shape = shapes.find((s) => s.id === selectedId);
+      if (!shape) return;
+      const origCx = (activeGizmoTarget.userData.origCenterX as number | undefined) ?? 0;
+      const origCz = (activeGizmoTarget.userData.origCenterZ as number | undefined) ?? 0;
+      const dx = activeGizmoTarget.position.x - origCx;
+      const dz = activeGizmoTarget.position.z - origCz;
+      const rotY = activeGizmoTarget.rotation.y;
+      const sx = activeGizmoTarget.scale.x;
+      const sy = activeGizmoTarget.scale.y;
+      const sz = activeGizmoTarget.scale.z;
+      const cosR = Math.cos(rotY);
+      const sinR = Math.sin(rotY);
+
+      const nextPoints = shape.points.map((pt) => {
+        const lx = (pt.x - origCx) * sx;
+        const lz = (pt.y - origCz) * sz;
+        const rx = lx * cosR + lz * sinR;
+        const rz = -lx * sinR + lz * cosR;
+        return {
+          x: Number((origCx + dx + rx).toFixed(4)),
+          y: Number((origCz + dz + rz).toFixed(4)),
+        };
+      });
+
+      const patch: Partial<Shape2DItem> = { points: nextPoints };
+      if (Math.abs(sy - 1) > 0.005) {
+        patch.depth = Math.max(0.05, Number((shape.depth * sy).toFixed(3)));
+      }
+      onUpdateShape(shape.id, patch);
+      activeGizmoTarget.rotation.set(0, 0, 0);
+      activeGizmoTarget.scale.set(1, 1, 1);
+    }
+  }, [
+    activeGizmoTarget,
+    selectedModelId,
+    selectedPartId,
+    selectedFurnitureId,
+    selectedCirculationId,
+    selectedId,
+    importedModels,
+    furnitures,
+    circulations,
+    shapes,
+    onUpdateModel,
+    onUpdateFurniture,
+    onUpdateCirculation,
+    onUpdateShape,
+  ]);
 
   const lightPosition = useMemo<[number, number, number]>(() => {
     const dist = 16;
-    const az = (lightConfig.azimuthDeg * Math.PI) / 180;
+    const az = ((lightConfig.azimuthDeg + northAngleDeg) * Math.PI) / 180;
     const el = (lightConfig.elevationDeg * Math.PI) / 180;
     return [
       dist * Math.cos(el) * Math.cos(az),
       dist * Math.sin(el),
       dist * Math.cos(el) * Math.sin(az),
     ];
-  }, [lightConfig.azimuthDeg, lightConfig.elevationDeg]);
+  }, [lightConfig.azimuthDeg, lightConfig.elevationDeg, northAngleDeg]);
 
   // 依據各樓層計算自動樓板（2F 以上若尚未手動建置樓板則依外牆輪廓自動生成）
   const autoSlabsByFloorId = useMemo(() => {
@@ -653,9 +1073,19 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           onSelectOpening(null);
           onSelectCirculation(null);
           onSelectFurniture(null);
+          onSelectModel(null, null);
         }}
       >
         <CanvasResizeSync containerRef={containerRef} />
+        <CameraPresetSync
+          presetSignal={cameraPresetSignal}
+          orbitRef={orbitRef}
+          exportRootRef={exportRootRef}
+          cubeRef={cubeRef}
+          compassRef={compassRef}
+          pendingOrbitDeltaRef={pendingOrbitDeltaRef}
+          northAngleDeg={northAngleDeg}
+        />
 
         {/* 背景與基礎燈光（不屬於 export-root） */}
         <color attach="background" args={['#0f172a']} />
@@ -743,6 +1173,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                 <RoofMesh floor={floor} floorShapes={floorShapes} />
 
                 {allFloorShapes.map((item) => {
+                  if (item.hidden || item.isAnnotation) return null;
                   const validCount = item.isWall && item.isOpenPath ? 2 : 3;
                   if (item.points.length < validCount) return null;
                   const wallOpenings = item.isWall
@@ -757,9 +1188,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       circulations={circulations}
                       wallOpenings={wallOpenings}
                       isSelected={item.id === selectedId}
+                      wireframe={isWireframe}
+                      onRegisterObject={registerObject}
                       onSelect={(id) => {
                         onSelectOpening(null);
                         onSelectCirculation(null);
+                        onSelectFurniture(null);
+                        onSelectModel(null, null);
                         onSelectShape(id);
                       }}
                     />
@@ -779,6 +1214,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                         onSelectShape(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);
+                        onSelectModel(null, null);
                         onSelectOpening(id);
                       }}
                     />
@@ -794,12 +1230,43 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       item={fur}
                       floor={floor}
                       isSelected={fur.id === selectedFurnitureId}
+                      wireframe={isWireframe}
+                      onRegisterObject={registerObject}
                       onSelect={(id) => {
                         onSelectShape(null);
                         onSelectOpening(null);
                         onSelectCirculation(null);
+                        onSelectModel(null, null);
                         onSelectFurniture(id);
                       }}
+                    />
+                  ))}
+
+                {/* 匯入的外部 3D 模型（支援動畫與子組件單獨選取編輯） */}
+                {importedModels
+                  .filter((m) => m.floorId === floor.id)
+                  .map((model) => (
+                    <ImportedModelMesh
+                      key={model.id}
+                      item={model}
+                      floor={floor}
+                      isSelected={model.id === selectedModelId}
+                      selectedPartId={selectedPartId}
+                      wireframe={isWireframe}
+                      onRegisterObject={registerObject}
+                      onPartsDetected={(id, parts) =>
+                        onUpdateModel(id, { parts })
+                      }
+                      onSelect={(id, partId) => {
+                        onSelectShape(null);
+                        onSelectOpening(null);
+                        onSelectCirculation(null);
+                        onSelectFurniture(null);
+                        onSelectModel(id, partId ?? null);
+                      }}
+                      onSyncTime={(id, time, duration) =>
+                        onUpdateModel(id, { currentTime: time, duration })
+                      }
                     />
                   ))}
               </group>
@@ -822,9 +1289,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                 item={item}
                 floors={floors}
                 isSelected={item.id === selectedCirculationId}
+                wireframe={isWireframe}
+                onRegisterObject={registerObject}
                 onSelect={(id) => {
                   onSelectShape(null);
                   onSelectOpening(null);
+                  onSelectFurniture(null);
+                  onSelectModel(null, null);
                   onSelectCirculation(id);
                 }}
               />
@@ -832,7 +1303,24 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           })}
         </group>
 
+        {/* 3D 變形軸桿 Gizmo（置於 export-root 之外，匯出時絕對不會被包含） */}
+        {activeGizmoTarget && gizmoMode !== 'none' && (
+          <TransformControls
+            object={activeGizmoTarget}
+            mode={gizmoMode}
+            size={0.85}
+            onMouseDown={() => {
+              if (orbitRef.current) orbitRef.current.enabled = false;
+            }}
+            onMouseUp={() => {
+              if (orbitRef.current) orbitRef.current.enabled = true;
+              handleGizmoCommit();
+            }}
+          />
+        )}
+
         <OrbitControls
+          ref={orbitRef}
           makeDefault
           enableDamping
           dampingFactor={0.08}
@@ -841,12 +1329,103 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             TWO: THREE.TOUCH.DOLLY_PAN,
           }}
           minPolarAngle={0}
-          maxPolarAngle={Math.PI / 2 - 0.03}
+          maxPolarAngle={Math.PI - 0.05}
         />
       </Canvas>
 
+      {/* 3D 瀏覽器右上角視角導覽方塊 (ViewCube + 小房子回透視原點 + 東南西北羅盤) */}
+      <ViewCube
+        cubeRef={cubeRef}
+        compassRef={compassRef}
+        onSelectPreset={(preset) =>
+          setCameraPresetSignal((prev) => ({
+            preset,
+            nonce: (prev?.nonce ?? 0) + 1,
+          }))
+        }
+        onOrbitDelta={(yawDelta, pitchDelta) => {
+          pendingOrbitDeltaRef.current.yaw += yawDelta;
+          pendingOrbitDeltaRef.current.pitch += pitchDelta;
+        }}
+      />
+
+      {/* 3D 動畫時間軸控制條（選取包含動畫的匯入模型時自動顯示） */}
+      <AnimationControlBar
+        model={importedModels.find((m) => m.id === selectedModelId) ?? null}
+        onUpdateModel={onUpdateModel}
+      />
+
+      {/* 3D 場景下方中央編輯工具列：隨點選 3D 物件自動顯示（位移 / 旋轉 / 比例 / 線框） */}
+      {(selectedId ||
+        selectedOpeningId ||
+        selectedCirculationId ||
+        selectedFurnitureId ||
+        selectedModelId) && (
+        <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs shadow-2xl backdrop-blur-md">
+          <button
+            type="button"
+            onClick={() => setGizmoMode('translate')}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              gizmoMode === 'translate'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title="3D 位移 (T)"
+          >
+            <Move className="h-3.5 w-3.5" />
+            <span>位移</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setGizmoMode('rotate')}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              gizmoMode === 'rotate'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title="3D 旋轉 (R)"
+          >
+            <RotateCw className="h-3.5 w-3.5" />
+            <span>旋轉</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setGizmoMode('scale')}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              gizmoMode === 'scale'
+                ? 'bg-indigo-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title="3D 比例縮放 (S)"
+          >
+            <Scaling className="h-3.5 w-3.5" />
+            <span>比例</span>
+          </button>
+
+          <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
+
+          <button
+            type="button"
+            onClick={() => setIsWireframe((v) => !v)}
+            className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
+              isWireframe
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title="切換 3D 線框檢視"
+          >
+            <Grid3x3 className="h-3.5 w-3.5" />
+            <span>線框</span>
+          </button>
+        </div>
+      )}
+
       {/* 空狀態提示 */}
-      {shapes.length === 0 && circulations.length === 0 && (
+      {shapes.length === 0 &&
+        circulations.length === 0 &&
+        importedModels.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3 text-center text-xs text-slate-300 backdrop-blur">
             請在左側 2D 畫布繪製圖形或建築牆體，
@@ -880,8 +1459,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         )}
       </button>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
-        左鍵拖曳旋轉視角 · 右鍵平移 · 滾輪縮放 · 點擊牆體、門窗或樓梯選取
+      <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur xl:block">
+        左鍵拖曳旋轉視角 · 右鍵平移 · 滾輪縮放 · 點擊物件選取編輯
       </div>
     </div>
   );

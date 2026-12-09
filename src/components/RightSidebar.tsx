@@ -12,6 +12,7 @@ import type {
   FloorLevel,
   FurnitureItem,
   FurniturePreset,
+  ImportedModelItem,
   LightConfig,
   OpeningItem,
   OpeningPreset,
@@ -40,6 +41,9 @@ interface RightSidebarProps {
   selectedOpening: OpeningItem | null;
   selectedCirculation: VerticalItem | null;
   selectedFurniture: FurnitureItem | null;
+  importedModels: ImportedModelItem[];
+  selectedModelId: string | null;
+  selectedPartId: string | null;
   wallSettings: WallSettings;
   lightConfig: LightConfig;
   pendingOpeningPreset: OpeningPreset | null;
@@ -57,6 +61,10 @@ interface RightSidebarProps {
   onDeleteCirculation: (id: string) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurnitureItem>) => void;
   onDeleteFurniture: (id: string) => void;
+  onImport3D: () => void;
+  onSelectModel: (id: string | null, partId?: string | null) => void;
+  onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
+  onDeleteModel: (id: string) => void;
   onChangeWallSettings: (patch: Partial<WallSettings>) => void;
   onApplyWallPreset: (preset: WallMaterialPreset) => void;
   onSelectOpeningPreset: (preset: OpeningPreset | null) => void;
@@ -89,6 +97,9 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   selectedOpening,
   selectedCirculation,
   selectedFurniture,
+  importedModels,
+  selectedModelId,
+  selectedPartId,
   wallSettings,
   lightConfig,
   pendingOpeningPreset,
@@ -106,6 +117,10 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onDeleteCirculation,
   onUpdateFurniture,
   onDeleteFurniture,
+  onImport3D,
+  onSelectModel,
+  onUpdateModel,
+  onDeleteModel,
   onChangeWallSettings,
   onApplyWallPreset,
   onSelectOpeningPreset,
@@ -159,7 +174,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
     },
     {
       id: 'furniture',
-      label: '家具擺設',
+      label: '設備元件',
       icon: <Armchair className="h-3.5 w-3.5" />,
       activeClass: 'bg-emerald-600 text-white shadow-sm',
     },
@@ -254,9 +269,16 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           <FurnitureTab
             pendingFurniturePreset={pendingFurniturePreset}
             selectedFurniture={selectedFurniture}
+            importedModels={importedModels}
+            selectedModelId={selectedModelId}
+            selectedPartId={selectedPartId}
             onSelectFurniturePreset={onSelectFurniturePreset}
             onUpdateFurniture={onUpdateFurniture}
             onDeleteFurniture={onDeleteFurniture}
+            onImport3D={onImport3D}
+            onSelectModel={onSelectModel}
+            onUpdateModel={onUpdateModel}
+            onDeleteModel={onDeleteModel}
           />
         )}
 

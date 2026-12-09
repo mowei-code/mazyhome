@@ -1,0 +1,363 @@
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
+import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { USDZLoader } from 'three/examples/jsm/loaders/USDZLoader.js';
+import type { FloorLevel, ImportedModelItem, ModelPartInfo } from '../types/scene';
+
+interface ImportedModelMeshProps {
+  item: ImportedModelItem;
+  floor: FloorLevel;
+  isSelected: boolean;
+  selectedPartId: string | null;
+  wireframe?: boolean;
+  onSelect: (id: string, partId?: string | null) => void;
+  onSyncTime?: (id: string, time: number, duration: number) => void;
+  onPartsDetected?: (id: string, parts: ModelPartInfo[]) => void;
+  onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
+}
+
+/**
+ * 匯入外部 3D 模型渲染元件（支援 GLB / GLTF / FBX / USDZ 與骨架/形變動畫）
+ * - 統一置於 <group name="export-root"> 內部，強制轉為 MeshStandardMaterial 確保匯出相容
+ * - 將 AnimationClip[] 掛載於 userData.animations 供 GLTFExporter 完整保留動畫匯出
+ * - 支援單獨選取並覆寫模型內部子組件（隱藏/顏色/粗糙度/金屬度/位移旋轉縮放）
+ */
+export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
+  item,
+  floor,
+  isSelected,
+  selectedPartId,
+  wireframe = false,
+  onSelect,
+  onSyncTime,
+  onPartsDetected,
+  onRegisterObject,
+}) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const [loadedScene, setLoadedScene] = useState<THREE.Object3D | null>(null);
+  const [clips, setClips] = useState<THREE.AnimationClip[]>([]);
+  const mixerRef = useRef<THREE.AnimationMixer | null>(null);
+  const actionRef = useRef<THREE.AnimationAction | null>(null);
+  const partMapRef = useRef<Map<string, THREE.Object3D>>(new Map());
+
+  useEffect(() => {
+    let cancelled = false;
+    const load = async () => {
+      try {
+        let root: THREE.Object3D;
+        let anims: THREE.AnimationClip[] = [];
+
+        if (item.format === 'fbx') {
+          const fbx = await new FBXLoader().loadAsync(item.objectUrl);
+          root = fbx;
+          anims = fbx.animations ?? [];
+        } else if (item.format === 'usdz') {
+          root = await new USDZLoader().loadAsync(item.objectUrl);
+        } else {
+          const gltf = await new GLTFLoader().loadAsync(item.objectUrl);
+          root = gltf.scene;
+          anims = gltf.animations ?? [];
+        }
+
+        if (cancelled) return;
+
+        const pMap = new Map<string, THREE.Object3D>();
+
+        // 1. 先將所有 Mesh 轉為 MeshStandardMaterial 並記錄初始材質資訊
+        root.traverse((node) => {
+          if (node instanceof THREE.Mesh) {
+            node.castShadow = true;
+            node.receiveShadow = true;
+            const mats = Array.isArray(node.material)
+              ? node.material
+              : [node.material];
+            const converted = mats.map((m) => {
+              if (
+                m instanceof THREE.MeshStandardMaterial ||
+                m instanceof THREE.MeshPhysicalMaterial
+              ) {
+                const clonedMat = m.clone();
+                clonedMat.userData.origColor = clonedMat.color.getHexString();
+                clonedMat.userData.origRoughness = clonedMat.roughness;
+                clonedMat.userData.origMetalness = clonedMat.metalness;
+                return clonedMat;
+              }
+              const std = new THREE.MeshStandardMaterial({
+                color: (m as THREE.MeshBasicMaterial)?.color ?? '#cbd5e1',
+                map: (m as THREE.MeshBasicMaterial)?.map ?? null,
+                roughness: 0.65,
+                metalness: 0.1,
+              });
+              std.userData.origColor = std.color.getHexString();
+              std.userData.origRoughness = std.roughness;
+              std.userData.origMetalness = std.metalness;
+              return std;
+            });
+            node.material = Array.isArray(node.material)
+              ? converted
+              : converted[0];
+          }
+        });
+
+        // 2. 建立父子樹狀組件清單（穿透單一空殼根節點，限制深度 2 層，避免清單過長）
+        let nodeCounter = 0;
+        const buildTree = (obj: THREE.Object3D, depth: number): ModelPartInfo[] => {
+          const result: ModelPartInfo[] = [];
+          for (const child of obj.children) {
+            let hasMesh = false;
+            child.traverse((n) => {
+              if ((n as THREE.Mesh).isMesh) hasMesh = true;
+            });
+            if (!hasMesh) continue;
+
+            const partId = `part-${nodeCounter++}`;
+            child.userData.partId = partId;
+            child.userData.origPos = child.position.clone();
+            child.userData.origRot = child.rotation.clone();
+            child.userData.origScale = child.scale.clone();
+            pMap.set(partId, child);
+
+            const children =
+              depth < 2 && child.children.length > 0
+                ? buildTree(child, depth + 1)
+                : undefined;
+            result.push({
+              id: partId,
+              name: child.name?.trim() || `組件 ${nodeCounter}`,
+              children: children && children.length > 0 ? children : undefined,
+            });
+          }
+          return result;
+        };
+
+        let entryRoot: THREE.Object3D = root;
+        while (
+          entryRoot.children.length === 1 &&
+          !(entryRoot.children[0] as THREE.Mesh).isMesh
+        ) {
+          entryRoot = entryRoot.children[0];
+        }
+        const detectedParts = buildTree(entryRoot, 0);
+
+        partMapRef.current = pMap;
+
+        // 對齊模型底部至 y = 0
+        root.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(root);
+        const center = new THREE.Vector3();
+        box.getCenter(center);
+        root.position.set(-center.x, -box.min.y, -center.z);
+
+        // 掛載動畫片段至根物件，供 exporters.ts 匯出 GLB 時完整保留
+        root.userData.animations = anims;
+
+        setLoadedScene(root);
+        setClips(anims);
+        if (onPartsDetected && detectedParts.length > 0) {
+          onPartsDetected(item.id, detectedParts);
+        }
+      } catch (err) {
+        console.error('載入外部 3D 模型失敗:', err);
+      }
+    };
+
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [item.objectUrl, item.format]);
+
+  // 註冊整體或子組件物件 ref 給 3D TransformControls 使用
+  useEffect(() => {
+    if (!onRegisterObject) return;
+    onRegisterObject(`model:${item.id}`, groupRef.current);
+    partMapRef.current.forEach((mesh, partId) => {
+      onRegisterObject(`part:${item.id}:${partId}`, mesh);
+    });
+    return () => {
+      onRegisterObject(`model:${item.id}`, null);
+      partMapRef.current.forEach((_, partId) => {
+        onRegisterObject(`part:${item.id}:${partId}`, null);
+      });
+    };
+  }, [item.id, loadedScene, onRegisterObject]);
+
+  // 套用各父子組件的獨立編輯覆寫（隱藏 / 材質顏色 / 位移旋轉縮放 / 線框）
+  useEffect(() => {
+    if (!loadedScene) return;
+
+    // 先重設所有 Mesh 為原始材質屬性
+    loadedScene.traverse((n) => {
+      if (n instanceof THREE.Mesh) {
+        const mats = Array.isArray(n.material) ? n.material : [n.material];
+        mats.forEach((m) => {
+          if (
+            m instanceof THREE.MeshStandardMaterial ||
+            m instanceof THREE.MeshPhysicalMaterial
+          ) {
+            m.wireframe = wireframe;
+            if (m.userData.origColor) m.color.set(`#${m.userData.origColor}`);
+            m.roughness = (m.userData.origRoughness as number | undefined) ?? 0.65;
+            m.metalness = (m.userData.origMetalness as number | undefined) ?? 0.1;
+            m.emissive.set('#000000');
+            m.emissiveIntensity = 0;
+          }
+        });
+      }
+    });
+
+    partMapRef.current.forEach((obj, partId) => {
+      const ov = item.partOverrides?.[partId];
+      obj.visible = ov?.visible ?? true;
+
+      const origPos = obj.userData.origPos as THREE.Vector3 | undefined;
+      const origRot = obj.userData.origRot as THREE.Euler | undefined;
+      const origScale = obj.userData.origScale as THREE.Vector3 | undefined;
+
+      if (origPos) {
+        const off = ov?.positionOffset ?? [0, 0, 0];
+        obj.position.set(origPos.x + off[0], origPos.y + off[1], origPos.z + off[2]);
+      }
+      if (origRot) {
+        const roff = ov?.rotationOffset ?? [0, 0, 0];
+        obj.rotation.set(
+          origRot.x + roff[0],
+          origRot.y + roff[1],
+          origRot.z + roff[2]
+        );
+      }
+      if (origScale) {
+        const sf = ov?.scaleFactor ?? [1, 1, 1];
+        obj.scale.set(
+          origScale.x * sf[0],
+          origScale.y * sf[1],
+          origScale.z * sf[2]
+        );
+      }
+
+      const isPartSel = isSelected && selectedPartId === partId;
+      if (ov?.color !== undefined || ov?.roughness !== undefined || ov?.metalness !== undefined || isPartSel) {
+        obj.traverse((child) => {
+          if (child instanceof THREE.Mesh) {
+            const mats = Array.isArray(child.material) ? child.material : [child.material];
+            mats.forEach((m) => {
+              if (
+                m instanceof THREE.MeshStandardMaterial ||
+                m instanceof THREE.MeshPhysicalMaterial
+              ) {
+                if (ov?.color) m.color.set(ov.color);
+                if (ov?.roughness !== undefined) m.roughness = ov.roughness;
+                if (ov?.metalness !== undefined) m.metalness = ov.metalness;
+                if (isPartSel) {
+                  m.emissive.set('#312e81');
+                  m.emissiveIntensity = 0.35;
+                }
+              }
+            });
+          }
+        });
+      }
+    });
+  }, [item.partOverrides, isSelected, selectedPartId, wireframe, loadedScene]);
+
+  // 初始化或切換動畫片段
+  useEffect(() => {
+    if (!loadedScene || clips.length === 0) {
+      mixerRef.current = null;
+      actionRef.current = null;
+      return;
+    }
+
+    const mixer = new THREE.AnimationMixer(loadedScene);
+    mixerRef.current = mixer;
+
+    const targetClip =
+      clips.find((c) => c.name === item.activeAnimation) ?? clips[0];
+    if (targetClip) {
+      const action = mixer.clipAction(targetClip);
+      action.setLoop(
+        item.loopMode === 'once' ? THREE.LoopOnce : THREE.LoopRepeat,
+        Infinity
+      );
+      action.clampWhenFinished = item.loopMode === 'once';
+      action.play();
+      action.paused = !item.isPlaying;
+      actionRef.current = action;
+    }
+
+    return () => {
+      mixer.stopAllAction();
+    };
+  }, [loadedScene, clips, item.activeAnimation, item.loopMode]);
+
+  useEffect(() => {
+    if (!actionRef.current) return;
+    actionRef.current.paused = !item.isPlaying;
+  }, [item.isPlaying]);
+
+  useEffect(() => {
+    if (!actionRef.current || !mixerRef.current) return;
+    if (Math.abs(actionRef.current.time - item.currentTime) > 0.12) {
+      actionRef.current.time = item.currentTime;
+      mixerRef.current.update(0);
+    }
+  }, [item.currentTime]);
+
+  useFrame((_, delta) => {
+    const mixer = mixerRef.current;
+    const action = actionRef.current;
+    if (!mixer || !action || !item.isPlaying) return;
+    mixer.update(delta * item.playbackSpeed);
+    if (onSyncTime && action.getClip()) {
+      const dur = action.getClip().duration || 1;
+      onSyncTime(item.id, action.time % dur, dur);
+    }
+  });
+
+  const floorTopY = useMemo(
+    () =>
+      floor.flooring.enabled ? floor.flooring.thicknessCm / 100 + 0.002 : 0.002,
+    [floor.flooring.enabled, floor.flooring.thicknessCm]
+  );
+
+  if (!loadedScene || item.hidden) return null;
+
+  const rotY = (-item.rotationDeg * Math.PI) / 180;
+
+  return (
+    <group
+      ref={groupRef}
+      name={item.name}
+      userData={{ animations: clips }}
+      position={[item.position.x, floorTopY, item.position.y]}
+      rotation={[0, rotY, 0]}
+      scale={[item.scale, item.scale, item.scale]}
+      onClick={(e: ThreeEvent<MouseEvent>) => {
+        e.stopPropagation();
+        const hitPartId = e.object?.userData?.partId as string | undefined;
+        onSelect(item.id, hitPartId ?? null);
+      }}
+    >
+      <primitive object={loadedScene} />
+      {isSelected && !selectedPartId && (
+        <mesh position={[0, item.heightM / (2 * item.scale), 0]}>
+          <boxGeometry
+            args={[
+              item.widthM / item.scale + 0.08,
+              item.heightM / item.scale + 0.08,
+              item.depthM / item.scale + 0.08,
+            ]}
+          />
+          <meshStandardMaterial
+            color="#6366f1"
+            wireframe
+            transparent
+            opacity={0.45}
+          />
+        </mesh>
+      )}
+    </group>
+  );
+};

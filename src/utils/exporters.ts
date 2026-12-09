@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
+import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 
 /** 觸發瀏覽器下載二進位檔案 */
 function triggerDownload(blob: Blob, filename: string): void {
@@ -20,7 +21,10 @@ function triggerDownload(blob: Blob, filename: string): void {
  * - 嚴禁包含燈光、座標軸、網格地板或相機
  * - 強制確認材質皆為 MeshStandardMaterial 或 MeshPhysicalMaterial
  */
-function prepareExportGroup(exportRoot: THREE.Group): THREE.Group {
+function prepareExportGroup(exportRoot: THREE.Group): {
+  cleanGroup: THREE.Group;
+  animations: THREE.AnimationClip[];
+} {
   if (exportRoot.name !== 'export-root') {
     throw new Error('匯出根節點名稱必須為 "export-root"。');
   }
@@ -31,9 +35,26 @@ function prepareExportGroup(exportRoot: THREE.Group): THREE.Group {
 
   const cleanGroup = new THREE.Group();
   cleanGroup.name = 'MazyHomeScene';
+  const animations: THREE.AnimationClip[] = [];
 
   exportRoot.children.forEach((child) => {
-    const cloned = child.clone(true);
+    // 收集原始子樹上的所有 AnimationClip（支援 SkinnedMesh 與普通動畫）
+    let hasSkinnedMesh = false;
+    child.traverse((origNode) => {
+      if ((origNode as THREE.SkinnedMesh).isSkinnedMesh) {
+        hasSkinnedMesh = true;
+      }
+      const nodeAnims = origNode.userData?.animations;
+      if (Array.isArray(nodeAnims)) {
+        for (const clip of nodeAnims) {
+          if (clip instanceof THREE.AnimationClip) {
+            animations.push(clip);
+          }
+        }
+      }
+    });
+
+    const cloned = hasSkinnedMesh ? cloneSkinned(child) : child.clone(true);
 
     // 過濾掉任何非模型輔助節點（燈光、相機、GridHelper、AxesHelper 等）
     const toRemove: THREE.Object3D[] = [];
@@ -74,20 +95,21 @@ function prepareExportGroup(exportRoot: THREE.Group): THREE.Group {
   });
 
   cleanGroup.updateMatrixWorld(true);
-  return cleanGroup;
+  return { cleanGroup, animations };
 }
 
-/** 匯出為 .glb 格式 */
+/** 匯出為 .glb 格式（完整保留動畫片段與骨架綁定） */
 export async function exportSceneToGLB(
   exportRoot: THREE.Group,
   filename = 'mazyhome-model.glb'
 ): Promise<void> {
-  const cleanGroup = prepareExportGroup(exportRoot);
+  const { cleanGroup, animations } = prepareExportGroup(exportRoot);
   const exporter = new GLTFExporter();
 
   const result = await exporter.parseAsync(cleanGroup, {
     binary: true,
     onlyVisible: true,
+    animations: animations.length > 0 ? animations : undefined,
   });
 
   if (result instanceof ArrayBuffer) {
@@ -103,7 +125,7 @@ export async function exportSceneToUSDZ(
   exportRoot: THREE.Group,
   filename = 'mazyhome-model.usdz'
 ): Promise<void> {
-  const cleanGroup = prepareExportGroup(exportRoot);
+  const { cleanGroup } = prepareExportGroup(exportRoot);
   const exporter = new USDZExporter();
 
   const arrayBuffer = await exporter.parseAsync(cleanGroup);

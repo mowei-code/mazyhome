@@ -1,5 +1,20 @@
-import React, { useState } from 'react';
-import { Armchair, BedDouble, Bath, Trash2, UtensilsCrossed } from 'lucide-react';
+import React, { useEffect, useState } from 'react';
+import {
+  Armchair,
+  Bath,
+  BedDouble,
+  Box,
+  ChevronDown,
+  ChevronRight,
+  Eye,
+  EyeOff,
+  FolderTree,
+  Layers,
+  RotateCcw,
+  Trash2,
+  Upload,
+  UtensilsCrossed,
+} from 'lucide-react';
 import {
   FURNITURE_CATEGORIES,
   FURNITURE_MATERIAL_OPTIONS,
@@ -8,15 +23,25 @@ import {
   type FurnitureItem,
   type FurnitureMaterialId,
   type FurniturePreset,
+  type ImportedModelItem,
+  type ModelPartInfo,
+  type ModelPartOverride,
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
 
 interface FurnitureTabProps {
   pendingFurniturePreset: FurniturePreset | null;
   selectedFurniture: FurnitureItem | null;
+  importedModels: ImportedModelItem[];
+  selectedModelId: string | null;
+  selectedPartId: string | null;
   onSelectFurniturePreset: (preset: FurniturePreset | null) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurnitureItem>) => void;
   onDeleteFurniture: (id: string) => void;
+  onImport3D: () => void;
+  onSelectModel: (id: string | null, partId?: string | null) => void;
+  onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
+  onDeleteModel: (id: string) => void;
 }
 
 const CATEGORY_ICONS: Record<FurnitureCategory, React.ReactNode> = {
@@ -26,21 +51,151 @@ const CATEGORY_ICONS: Record<FurnitureCategory, React.ReactNode> = {
   bathroom: <Bath className="h-3.5 w-3.5 text-sky-400" />,
 };
 
+function findPartById(parts: ModelPartInfo[], id: string): ModelPartInfo | null {
+  for (const p of parts) {
+    if (p.id === id) return p;
+    if (p.children) {
+      const hit = findPartById(p.children, id);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
 /**
- * 分頁 B：家具擺設（4 個空間次目錄，預設僅展開「客廳家具」）
+ * 分頁 B：設備元件（整合匯入 .GLB 模型與父子組件清單 + 4 個空間設備次目錄）
  */
 export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   pendingFurniturePreset,
   selectedFurniture,
+  importedModels,
+  selectedModelId,
+  selectedPartId,
   onSelectFurniturePreset,
   onUpdateFurniture,
   onDeleteFurniture,
+  onImport3D,
+  onSelectModel,
+  onUpdateModel,
+  onDeleteModel,
 }) => {
-  const [openCat, setOpenCat] = useState<FurnitureCategory | null>('living');
+  const [openCat, setOpenCat] = useState<'models' | FurnitureCategory | null>(
+    'models'
+  );
+  // 預設全部收合，點擊才展開父子節點
+  const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    if (selectedModelId) {
+      setOpenCat('models');
+    }
+  }, [selectedModelId]);
+
+  const activeModel =
+    importedModels.find((m) => m.id === selectedModelId) ?? null;
+  const activePartOverride: ModelPartOverride | undefined =
+    activeModel && selectedPartId
+      ? activeModel.partOverrides?.[selectedPartId]
+      : undefined;
+
+  const updatePartOverride = (
+    model: ImportedModelItem,
+    partId: string,
+    patch: Partial<ModelPartOverride>
+  ) => {
+    const prevAll = model.partOverrides ?? {};
+    const prevPart = prevAll[partId] ?? {};
+    onUpdateModel(model.id, {
+      partOverrides: {
+        ...prevAll,
+        [partId]: { ...prevPart, ...patch },
+      },
+    });
+  };
+
+  const renderPartNode = (
+    model: ImportedModelItem,
+    part: ModelPartInfo,
+    depth: number
+  ) => {
+    const hasChildren = Boolean(part.children && part.children.length > 0);
+    const nodeKey = `${model.id}:${part.id}`;
+    const isExpanded = expandedNodes[nodeKey] ?? false;
+    const isSel = selectedModelId === model.id && selectedPartId === part.id;
+    const ov = model.partOverrides?.[part.id];
+    const partVisible = ov?.visible ?? true;
+
+    return (
+      <div key={part.id}>
+        <div
+          className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 text-[11px] ${
+            isSel
+              ? 'bg-indigo-600/35 text-indigo-100'
+              : 'text-slate-300 hover:bg-slate-800/80'
+          }`}
+          style={{ paddingLeft: `${depth * 10 + 4}px` }}
+        >
+          {hasChildren ? (
+            <button
+              type="button"
+              onClick={() =>
+                setExpandedNodes((prev) => ({
+                  ...prev,
+                  [nodeKey]: !isExpanded,
+                }))
+              }
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
+              title="展開/收合子組件"
+            >
+              {isExpanded ? (
+                <ChevronDown className="h-3 w-3" />
+              ) : (
+                <ChevronRight className="h-3 w-3" />
+              )}
+            </button>
+          ) : (
+            <span className="w-4 shrink-0" />
+          )}
+
+          <button
+            type="button"
+            onClick={() => onSelectModel(model.id, part.id)}
+            className="flex flex-1 items-center gap-1 truncate text-left"
+          >
+            {hasChildren ? (
+              <FolderTree className="h-3 w-3 shrink-0 text-amber-400" />
+            ) : (
+              <Layers className="h-2.5 w-2.5 shrink-0 text-sky-400" />
+            )}
+            <span className="truncate">{part.name}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() =>
+              updatePartOverride(model, part.id, { visible: !partVisible })
+            }
+            className="rounded p-0.5 text-slate-400 hover:text-white"
+            title={partVisible ? '隱藏此組件' : '顯示此組件'}
+          >
+            {partVisible ? (
+              <Eye className="h-3 w-3 text-emerald-400" />
+            ) : (
+              <EyeOff className="h-3 w-3 text-slate-500" />
+            )}
+          </button>
+        </div>
+
+        {hasChildren &&
+          isExpanded &&
+          part.children!.map((child) => renderPartNode(model, child, depth + 1))}
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-2 text-xs">
-      {/* 已選取家具的精簡控制卡 */}
+      {/* 已選取設備的精簡控制卡 */}
       {selectedFurniture && (
         <div className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-2.5">
           <div className="flex items-center justify-between">
@@ -51,13 +206,12 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               type="button"
               onClick={() => onDeleteFurniture(selectedFurniture.id)}
               className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-              title="刪除家具"
+              title="刪除設備"
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
           </div>
 
-          {/* 長 / 寬 / 高（三欄緊湊輸入） */}
           <div className="grid grid-cols-3 gap-1.5">
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">寬(cm)</span>
@@ -109,7 +263,6 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
             </div>
           </div>
 
-          {/* 0°/90°/180°/270° 一鍵旋轉 */}
           <div className="grid grid-cols-4 gap-1">
             {[0, 90, 180, 270].map((deg) => (
               <button
@@ -129,7 +282,6 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
             ))}
           </div>
 
-          {/* 主要材質色票 */}
           <div className="grid grid-cols-4 gap-1">
             {FURNITURE_MATERIAL_OPTIONS.map((mat) => (
               <button
@@ -157,7 +309,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
         </div>
       )}
 
-      {/* 4 個空間次目錄（預設僅展開 1 項） */}
+      {/* 4 個空間設備次目錄 */}
       {FURNITURE_CATEGORIES.map((cat) => {
         const items = FURNITURE_PRESETS.filter((p) => p.category === cat.id);
         return (
@@ -198,6 +350,194 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
           </SubMenuCard>
         );
       })}
+
+      {/* 匯入 .GLB 模型與父子組件清單（置於設備元件下方） */}
+      <SubMenuCard
+        title="匯入 3D 模型與組件"
+        icon={<Box className="h-3.5 w-3.5 text-amber-400" />}
+        badge={`${importedModels.length}`}
+        isOpen={openCat === 'models'}
+        onToggle={() => setOpenCat((prev) => (prev === 'models' ? null : 'models'))}
+      >
+        <button
+          type="button"
+          onClick={onImport3D}
+          className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-600/20 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-600/35"
+        >
+          <Upload className="h-3.5 w-3.5" />
+          匯入 .GLB / .FBX / .USDZ
+        </button>
+
+        {importedModels.length === 0 ? (
+          <div className="py-2 text-center text-[10px] text-slate-500">
+            尚未匯入外部 3D 模型
+          </div>
+        ) : (
+          <div className="space-y-1.5">
+            {importedModels.map((model) => {
+              const isModelSel = selectedModelId === model.id;
+              const isModelOpen = expandedNodes[model.id] ?? false;
+              const parts = model.parts ?? [];
+
+              return (
+                <div
+                  key={model.id}
+                  className="rounded-md border border-slate-800 bg-slate-900/90 p-1.5"
+                >
+                  <div className="flex items-center justify-between gap-1">
+                    {parts.length > 0 ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setExpandedNodes((p) => ({
+                            ...p,
+                            [model.id]: !isModelOpen,
+                          }))
+                        }
+                        className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+                        title="展開/收合組件樹"
+                      >
+                        {isModelOpen ? (
+                          <ChevronDown className="h-3.5 w-3.5" />
+                        ) : (
+                          <ChevronRight className="h-3.5 w-3.5" />
+                        )}
+                      </button>
+                    ) : (
+                      <span className="w-4 shrink-0" />
+                    )}
+
+                    <button
+                      type="button"
+                      onClick={() => onSelectModel(model.id, null)}
+                      className={`flex flex-1 items-center gap-1.5 truncate rounded px-1.5 py-0.5 text-left font-medium ${
+                        isModelSel && !selectedPartId
+                          ? 'bg-indigo-600/30 text-indigo-100'
+                          : 'text-slate-200 hover:bg-slate-800'
+                      }`}
+                    >
+                      <Box className="h-3 w-3 shrink-0 text-amber-400" />
+                      <span className="truncate">{model.name}</span>
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateModel(model.id, { hidden: !model.hidden })
+                      }
+                      className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
+                      title={model.hidden ? '顯示模型' : '隱藏模型'}
+                    >
+                      {model.hidden ? (
+                        <EyeOff className="h-3 w-3 text-slate-500" />
+                      ) : (
+                        <Eye className="h-3 w-3 text-emerald-400" />
+                      )}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => onDeleteModel(model.id)}
+                      className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
+                      title="刪除模型"
+                    >
+                      <Trash2 className="h-3 w-3" />
+                    </button>
+                  </div>
+
+                  {isModelOpen && parts.length > 0 && (
+                    <div className="mt-1 max-h-48 space-y-0.5 overflow-y-auto border-l border-slate-800 pl-1.5">
+                      {parts.map((part) => renderPartNode(model, part, 0))}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {/* 單獨選取父組件或子組件時的精簡屬性控制 */}
+        {activeModel && selectedPartId && (
+          <div className="space-y-2 rounded-md border border-indigo-500/40 bg-indigo-950/30 p-2">
+            <div className="flex items-center justify-between">
+              <span className="truncate text-[11px] font-semibold text-indigo-200">
+                組件：
+                {findPartById(activeModel.parts ?? [], selectedPartId)?.name ??
+                  selectedPartId}
+              </span>
+              <button
+                type="button"
+                onClick={() =>
+                  updatePartOverride(activeModel, selectedPartId, {
+                    positionOffset: [0, 0, 0],
+                    rotationOffset: [0, 0, 0],
+                    scaleFactor: [1, 1, 1],
+                    color: undefined,
+                    roughness: undefined,
+                    metalness: undefined,
+                  })
+                }
+                className="flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700"
+              >
+                <RotateCcw className="h-2.5 w-2.5" />
+                重設
+              </button>
+            </div>
+
+            <div className="flex items-center justify-between text-[11px]">
+              <span className="text-slate-400">組件顏色</span>
+              <input
+                type="color"
+                value={activePartOverride?.color ?? '#cbd5e1'}
+                onChange={(e) =>
+                  updatePartOverride(activeModel, selectedPartId, {
+                    color: e.target.value,
+                  })
+                }
+                className="h-5 w-10 cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+              />
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+              <div>
+                <span className="text-slate-400">
+                  粗糙 {(activePartOverride?.roughness ?? 0.65).toFixed(2)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={activePartOverride?.roughness ?? 0.65}
+                  onChange={(e) =>
+                    updatePartOverride(activeModel, selectedPartId, {
+                      roughness: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+              <div>
+                <span className="text-slate-400">
+                  金屬 {(activePartOverride?.metalness ?? 0.1).toFixed(2)}
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={1}
+                  step={0.05}
+                  value={activePartOverride?.metalness ?? 0.1}
+                  onChange={(e) =>
+                    updatePartOverride(activeModel, selectedPartId, {
+                      metalness: parseFloat(e.target.value),
+                    })
+                  }
+                  className="w-full accent-indigo-500"
+                />
+              </div>
+            </div>
+          </div>
+        )}
+      </SubMenuCard>
     </div>
   );
 };

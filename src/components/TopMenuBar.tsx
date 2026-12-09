@@ -24,8 +24,11 @@ import {
   Group,
   History,
   Image as ImageIcon,
+  ImagePlus,
   Info,
   Maximize2,
+  Mic,
+  MicOff,
   Minimize2,
   PenTool,
   Redo2,
@@ -40,6 +43,7 @@ import {
   Undo2,
   Ungroup,
   Upload,
+  X,
 } from 'lucide-react';
 import type {
   AppMode,
@@ -49,6 +53,7 @@ import type {
   WallSettings,
 } from '../types/scene';
 import type { SidebarTab } from './RightSidebar';
+import type { RefImageData } from '../services/aiService';
 import versionInfo from '../version.json';
 
 export type AlignAction =
@@ -114,12 +119,18 @@ interface TopMenuBarProps {
   onToggleGrid: () => void;
   onToggleAxes: () => void;
   onChangeWallSettings: (patch: Partial<WallSettings>) => void;
-  onOpenAiRender: () => void;
+  onRunAiRender: (params: {
+    prompt: string;
+    refImage1: RefImageData | null;
+    refImage2: RefImageData | null;
+  }) => void;
+  onOpenApiSettings: () => void;
+  hasAiKey?: boolean;
   onOpenAbout: () => void;
   onOpenWebAR: () => void;
 }
 
-type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'settings' | null;
+type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | null;
 
 /**
  * 頂部 CAD 下拉式主選單（參考 D:\Gemini\mazydesign 導覽配置，整合檔案/編輯/工具/家具庫/AI渲染/環境設定/關於）
@@ -177,7 +188,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onToggleGrid,
   onToggleAxes,
   onChangeWallSettings,
-  onOpenAiRender,
+  onRunAiRender,
+  onOpenApiSettings,
+  hasAiKey = false,
   onOpenAbout,
   onOpenWebAR,
 }) => {
@@ -187,6 +200,81 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
+
+  // AI 渲染下拉面板狀態（對照 D:\Gemini\mazydesign）
+  const [aiPrompt, setAiPrompt] = useState('');
+  const [refImage1, setRefImage1] = useState<RefImageData | null>(null);
+  const [refImage2, setRefImage2] = useState<RefImageData | null>(null);
+  const [isListening, setIsListening] = useState(false);
+  const refInput1 = useRef<HTMLInputElement>(null);
+  const refInput2 = useRef<HTMLInputElement>(null);
+  const recognitionRef = useRef<{ stop?: () => void } | null>(null);
+
+  const handleSelectRefImage = (
+    e: React.ChangeEvent<HTMLInputElement>,
+    setter: React.Dispatch<React.SetStateAction<RefImageData | null>>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const result = typeof reader.result === 'string' ? reader.result : '';
+      const [meta, b64] = result.split(',');
+      if (b64) {
+        const mimeType = meta.match(/data:(.*?);/)?.[1] || file.type || 'image/png';
+        setter({ data: b64, mimeType });
+      }
+    };
+    reader.readAsDataURL(file);
+    e.target.value = '';
+  };
+
+  const toggleVoiceInput = () => {
+    if (isListening) {
+      recognitionRef.current?.stop?.();
+      setIsListening(false);
+      return;
+    }
+    const win = window as unknown as {
+      SpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+      webkitSpeechRecognition?: new () => {
+        lang: string;
+        interimResults: boolean;
+        onresult: (ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void;
+        onerror: () => void;
+        onend: () => void;
+        start: () => void;
+        stop: () => void;
+      };
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      alert('目前瀏覽器不支援語音輸入功能。');
+      return;
+    }
+    const rec = new SpeechRec();
+    rec.lang = 'zh-TW';
+    rec.interimResults = false;
+    rec.onresult = (ev) => {
+      const transcript = ev.results?.[0]?.[0]?.transcript;
+      if (transcript) {
+        setAiPrompt((prev) => (prev ? `${prev} ${transcript}` : transcript));
+      }
+    };
+    rec.onerror = () => setIsListening(false);
+    rec.onend = () => setIsListening(false);
+    recognitionRef.current = rec;
+    setIsListening(true);
+    rec.start();
+  };
 
   useEffect(() => {
     const onDocClick = (e: MouseEvent) => {
@@ -915,18 +1003,155 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           )}
         </div>
 
-        {/* AI 渲染 */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpenMenu(null);
-            onOpenAiRender();
-          }}
-          className="flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium text-amber-300 transition hover:bg-amber-500/15"
-        >
-          <Sparkles className="h-3.5 w-3.5" />
-          <span>AI 渲染</span>
-        </button>
+        {/* AI 渲染（下拉式提示詞 + 語音 + 兩張參考圖面板） */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() =>
+              setOpenMenu((m) => (m === 'ai' ? null : 'ai'))
+            }
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-xs font-medium transition ${
+              openMenu === 'ai'
+                ? 'bg-amber-500/25 text-amber-200'
+                : 'text-amber-300 hover:bg-amber-500/15'
+            }`}
+          >
+            <Sparkles className="h-3.5 w-3.5" />
+            <span>AI 渲染</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
+
+          {openMenu === 'ai' && (
+            <div className="absolute left-0 top-8 z-50 w-80 space-y-3 rounded-2xl border border-slate-700 bg-slate-900/95 p-3.5 shadow-2xl backdrop-blur-md">
+              {/* 提示詞輸入 + 語音按鈕 */}
+              <div className="relative">
+                <textarea
+                  value={aiPrompt}
+                  onChange={(e) => setAiPrompt(e.target.value)}
+                  placeholder="例如：現代北歐風，明亮採光..."
+                  className="h-24 w-full resize-none rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 pr-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    toggleVoiceInput();
+                  }}
+                  className={`absolute right-2 top-2 rounded-full p-1.5 transition ${
+                    isListening
+                      ? 'animate-pulse bg-rose-500 text-white shadow'
+                      : 'text-slate-400 hover:bg-slate-800 hover:text-sky-300'
+                  }`}
+                  title="語音輸入設計需求"
+                >
+                  {isListening ? (
+                    <Mic className="h-4 w-4" />
+                  ) : (
+                    <MicOff className="h-4 w-4" />
+                  )}
+                </button>
+              </div>
+
+              {/* 參考圖 1（風格） */}
+              <div className="space-y-1.5 border-t border-slate-800 pt-2.5">
+                <label className="block text-[10px] font-bold tracking-wider text-slate-400">
+                  參考圖 1 (風格)
+                </label>
+                <div
+                  onClick={() => refInput1.current?.click()}
+                  className="group relative flex aspect-video cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/70 transition hover:border-sky-500/70"
+                >
+                  {refImage1 ? (
+                    <>
+                      <img
+                        src={`data:${refImage1.mimeType};base64,${refImage1.data}`}
+                        alt="參考圖 1"
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRefImage1(null);
+                        }}
+                        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/80 text-white opacity-0 transition group-hover:opacity-100"
+                        title="移除參考圖 1"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <ImagePlus className="h-6 w-6 text-slate-500 transition group-hover:text-sky-400" />
+                  )}
+                  <input
+                    ref={refInput1}
+                    type="file"
+                    accept="image/png, image/jpeg, image/webp, image/heic, image/heif"
+                    className="hidden"
+                    onChange={(e) => handleSelectRefImage(e, setRefImage1)}
+                  />
+                </div>
+              </div>
+
+              {/* 參考圖 2（材質） */}
+              <div className="space-y-1.5">
+                <label className="block text-[10px] font-bold tracking-wider text-slate-400">
+                  參考圖 2 (材質)
+                </label>
+                <div
+                  onClick={() => refInput2.current?.click()}
+                  className="group relative flex aspect-video cursor-pointer items-center justify-center overflow-hidden rounded-xl border-2 border-dashed border-slate-700 bg-slate-950/70 transition hover:border-sky-500/70"
+                >
+                  {refImage2 ? (
+                    <>
+                      <img
+                        src={`data:${refImage2.mimeType};base64,${refImage2.data}`}
+                        alt="參考圖 2"
+                        className="h-full w-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setRefImage2(null);
+                        }}
+                        className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/80 text-white opacity-0 transition group-hover:opacity-100"
+                        title="移除參考圖 2"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </>
+                  ) : (
+                    <ImagePlus className="h-6 w-6 text-slate-500 transition group-hover:text-sky-400" />
+                  )}
+                  <input
+                    ref={refInput2}
+                    type="file"
+                    accept="image/png, image/jpeg, image/webp, image/heic, image/heif"
+                    className="hidden"
+                    onChange={(e) => handleSelectRefImage(e, setRefImage2)}
+                  />
+                </div>
+              </div>
+
+              {/* 產生 AI 渲染按鈕 */}
+              <button
+                type="button"
+                onClick={() => {
+                  setOpenMenu(null);
+                  onRunAiRender({
+                    prompt: aiPrompt,
+                    refImage1,
+                    refImage2,
+                  });
+                }}
+                className="w-full rounded-xl bg-gradient-to-r from-sky-500 via-emerald-500 to-orange-500 py-2.5 text-xs font-bold tracking-wider text-white shadow-lg transition hover:brightness-110 active:scale-[0.98]"
+              >
+                產生 AI 渲染
+              </button>
+            </div>
+          )}
+        </div>
 
         {/* 環境設定 */}
         <div className="relative">
@@ -1183,6 +1408,24 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         >
           <Info className="h-3.5 w-3.5 text-sky-400" />
           <span className="hidden md:inline">關於</span>
+        </button>
+
+        {/* AI 渲染 API 設定齒輪按鈕（圖 4） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            onOpenApiSettings();
+          }}
+          className="relative flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/90 text-slate-300 transition hover:border-sky-500/70 hover:bg-slate-800 hover:text-white"
+          title="AI 渲染 API Key 設定（Gemini / OpenAI / Claude）"
+        >
+          <Settings className="h-3.5 w-3.5" />
+          <span
+            className={`absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full ${
+              hasAiKey ? 'bg-emerald-400' : 'bg-amber-400'
+            }`}
+          />
         </button>
       </nav>
 

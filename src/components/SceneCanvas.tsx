@@ -1066,6 +1066,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       <Canvas
         shadows
         dpr={[1, 2]}
+        gl={{ preserveDrawingBuffer: true }}
         style={{ width: '100%', height: '100%', touchAction: 'none' }}
         camera={{ position: [7, 7, 7], fov: 45, near: 0.1, far: 120 }}
         onPointerMissed={() => {

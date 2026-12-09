@@ -5,8 +5,19 @@ import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
 import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
-import { AiRenderModal } from './components/modals/AiRenderModal';
+import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
+import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
+import {
+  AnthropicProvider,
+  GoogleProvider,
+  OpenAIProvider,
+  loadStoredAiConfig,
+  loadStoredApiKeys,
+  type AIResponse,
+  type AiProviderConfig,
+  type RefImageData,
+} from './services/aiService';
 import {
   DEFAULT_CEILING_CONFIG,
   DEFAULT_FLOORING_CONFIG,
@@ -114,7 +125,22 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
-  const [isAiRenderOpen, setIsAiRenderOpen] = useState(false);
+  const [isApiSettingsOpen, setIsApiSettingsOpen] = useState(false);
+  const [isRenderModalOpen, setIsRenderModalOpen] = useState(false);
+  const [isAiLoading, setIsAiLoading] = useState(false);
+  const [isAiImageLoading, setIsAiImageLoading] = useState(false);
+  const [aiResult, setAiResult] = useState<AIResponse | null>(null);
+  const [aiImageUrl, setAiImageUrl] = useState<string | null>(null);
+  const [aiBlueprintUrl, setAiBlueprintUrl] = useState<string | null>(null);
+  const [aiImageError, setAiImageError] = useState<string | null>(null);
+  const [aiAnalysisError, setAiAnalysisError] = useState<string | null>(null);
+  const [aiProviderConfig, setAiProviderConfig] = useState<AiProviderConfig>(() =>
+    loadStoredAiConfig()
+  );
+  const [hasAiKey, setHasAiKey] = useState(() => {
+    const k = loadStoredApiKeys();
+    return Boolean(k.gemini || k.openai || k.anthropic);
+  });
 
   const projectInputRef = useRef<HTMLInputElement>(null);
   const import2DInputRef = useRef<HTMLInputElement>(null);
@@ -1547,7 +1573,146 @@ export function App() {
         onToggleGrid={() => setShowGrid((v) => !v)}
         onToggleAxes={() => setShowAxes((v) => !v)}
         onChangeWallSettings={handleChangeWallSettings}
-        onOpenAiRender={() => setIsAiRenderOpen(true)}
+        onRunAiRender={async ({ prompt, refImage1, refImage2 }) => {
+          const keys = loadStoredApiKeys();
+          const cfg = loadStoredAiConfig();
+          setAiProviderConfig(cfg);
+
+          // 擷取當前 3D 或 2D 畫布影像作為空間底圖
+          const canvas3d = document.querySelector<HTMLCanvasElement>(
+            'canvas[data-engine]'
+          );
+          const canvas2d = document.querySelector<HTMLCanvasElement>('canvas');
+          const targetCanvas =
+            viewMode === '2d' ? canvas2d : canvas3d || canvas2d;
+          let layoutImg: string | undefined;
+          try {
+            layoutImg = targetCanvas?.toDataURL('image/png');
+          } catch {
+            layoutImg = undefined;
+          }
+
+          setIsRenderModalOpen(true);
+          setAiResult(null);
+          setAiImageUrl(null);
+          setAiImageError(null);
+          setAiAnalysisError(null);
+          setAiBlueprintUrl(layoutImg ?? null);
+          setIsAiLoading(true);
+          setIsAiImageLoading(true);
+
+          const wallCount = shapes.filter((s) => s.isWall).length;
+          const summaryText = `共 ${floors.length} 個樓層、${wallCount} 段牆體、${shapes.length} 個 2D/3D 造型、${openings.length} 個門窗、${furnitures.length} 件設備家具、${importedModels.length} 個匯入 3D 模型。`;
+
+          try {
+            const analysisKey =
+              cfg.analysisProvider === 'gemini' ? keys.gemini : keys.anthropic;
+            if (!analysisKey) {
+              throw new Error(
+                `尚未設定 ${
+                  cfg.analysisProvider === 'gemini' ? 'Google Gemini' : 'Anthropic Claude'
+                } API Key，請點擊頂部齒輪按鈕設定金鑰。`
+              );
+            }
+
+            const analysisPayload = {
+              projectName: 'MazyHome',
+              summaryText,
+              entities: {
+                floors: floors.map((f) => ({
+                  name: f.name,
+                  floorHeightCm: f.floorHeightCm,
+                })),
+                shapes: shapes.slice(0, 40).map((s) => ({
+                  name: s.name,
+                  type: s.type,
+                  isWall: s.isWall,
+                  depthM: s.depth,
+                  points: s.points,
+                })),
+                furnitures: furnitures.map((f) => ({
+                  name: f.name,
+                  type: f.type,
+                  position: f.position,
+                })),
+                importedModels: importedModels.map((m) => ({
+                  name: m.name,
+                  position: m.position,
+                })),
+              },
+              aiRequest: prompt,
+              directionDeg: northAngleDeg,
+              layoutImage: layoutImg,
+              referenceImage: refImage1,
+              referenceImage2: refImage2,
+            };
+
+            const res =
+              cfg.analysisProvider === 'anthropic'
+                ? await new AnthropicProvider().analyzeSpace(analysisPayload, {
+                    apiKey: keys.anthropic,
+                    modelId: cfg.anthropicAnalysisModel,
+                  })
+                : await new GoogleProvider().analyzeSpace(analysisPayload, {
+                    apiKey: keys.gemini,
+                    modelId: cfg.geminiAnalysisModel,
+                  });
+
+            setAiResult(res);
+            setIsAiLoading(false);
+
+            // 2. 產生渲染影像
+            const renderKey =
+              cfg.renderProvider === 'gemini' ? keys.gemini : keys.openai;
+            if (!renderKey) {
+              setAiImageError(
+                `未設定 ${
+                  cfg.renderProvider === 'gemini' ? 'Google Imagen' : 'OpenAI'
+                } 產圖 API Key，僅顯示文字空間分析。`
+              );
+              setIsAiImageLoading(false);
+              return;
+            }
+
+            try {
+              const refs = [refImage1, refImage2].filter(
+                (x): x is RefImageData => Boolean(x)
+              );
+              const url =
+                cfg.renderProvider === 'openai'
+                  ? await new OpenAIProvider().generateImage(res.prompt, {
+                      apiKey: keys.openai,
+                      modelId: cfg.openaiRenderModel,
+                    })
+                  : await new GoogleProvider().generateImage(
+                      res.prompt,
+                      refs,
+                      layoutImg,
+                      {
+                        apiKey: keys.gemini,
+                        modelId: cfg.geminiRenderModel,
+                      }
+                    );
+              setAiImageUrl(url);
+            } catch (imgErr) {
+              setAiImageError(
+                imgErr instanceof Error
+                  ? imgErr.message
+                  : '影像生成失敗，請確認產圖模型權限與 API Key。'
+              );
+            } finally {
+              setIsAiImageLoading(false);
+            }
+          } catch (err) {
+            setIsAiLoading(false);
+            setIsAiImageLoading(false);
+            setAiAnalysisError(
+              err instanceof Error ? err.message : 'AI 空間分析失敗。'
+            );
+          }
+        }}
+        onOpenApiSettings={() => setIsApiSettingsOpen(true)}
+        hasAiKey={hasAiKey}
         onOpenAbout={() => setIsAboutOpen(true)}
         onOpenWebAR={() => setIsWebAROpen(true)}
       />
@@ -1993,11 +2158,36 @@ export function App() {
         onExportGLB={() => handleExport('glb')}
         onExportUSDZ={() => handleExport('usdz')}
       />
-      <AiRenderModal
-        isOpen={isAiRenderOpen}
-        onClose={() => setIsAiRenderOpen(false)}
-        shapes={shapes}
-        floorCount={floors.length}
+      <RenderModal
+        isOpen={isRenderModalOpen}
+        onClose={() => setIsRenderModalOpen(false)}
+        onOpenSettings={() => setIsApiSettingsOpen(true)}
+        isLoading={isAiLoading}
+        isImageLoading={isAiImageLoading}
+        result={aiResult}
+        imageUrl={aiImageUrl}
+        imageError={aiImageError}
+        analysisError={aiAnalysisError}
+        blueprintUrl={aiBlueprintUrl}
+        analysisModel={
+          aiProviderConfig.analysisProvider === 'gemini'
+            ? aiProviderConfig.geminiAnalysisModel
+            : aiProviderConfig.anthropicAnalysisModel
+        }
+        renderModel={
+          aiProviderConfig.renderProvider === 'gemini'
+            ? aiProviderConfig.geminiRenderModel
+            : aiProviderConfig.openaiRenderModel
+        }
+      />
+      <ApiKeySettingsModal
+        isOpen={isApiSettingsOpen}
+        onClose={() => setIsApiSettingsOpen(false)}
+        onSaved={(keys, cfg) => {
+          setAiProviderConfig(cfg);
+          setHasAiKey(Boolean(keys.gemini || keys.openai || keys.anthropic));
+          setStatusMessage('已儲存 AI 渲染 API Key 與模型設定');
+        }}
       />
     </div>
   );

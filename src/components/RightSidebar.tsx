@@ -26,10 +26,12 @@ import { FurnitureTab } from './sidebar/FurnitureTab';
 import { OpeningsCirculationTab } from './sidebar/OpeningsCirculationTab';
 import { RoofCeilingTab } from './sidebar/RoofCeilingTab';
 import { StructureWallTab } from './sidebar/StructureWallTab';
+import { I18N, type AppLanguage } from '../utils/i18n';
 
 export type SidebarTab = 'structure' | 'openings' | 'furniture' | 'roof-ceiling';
 
 interface RightSidebarProps {
+  language?: AppLanguage;
   isOpen: boolean;
   activeTab: SidebarTab;
   onToggleOpen: (open: boolean) => void;
@@ -86,6 +88,7 @@ interface RightSidebarProps {
  * 極簡化固定式右側控制板（292px 緊湊寬度 + 4 大核心分類分頁 + 可折疊次目錄）
  */
 export const RightSidebar: React.FC<RightSidebarProps> = ({
+  language = 'zh-TW',
   isOpen,
   activeTab,
   onToggleOpen,
@@ -153,6 +156,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }
 
   const activeFloor = floors.find((f) => f.id === activeFloorId) ?? floors[0];
+  const t = I18N[language];
 
   const tabs: {
     id: SidebarTab;
@@ -162,25 +166,25 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   }[] = [
     {
       id: 'structure',
-      label: '結構牆體',
+      label: t.tabStructure,
       icon: <Building2 className="h-3.5 w-3.5" />,
       activeClass: 'bg-sky-600 text-white shadow-sm',
     },
     {
       id: 'openings',
-      label: '門窗電梯',
+      label: t.tabOpenings,
       icon: <DoorOpen className="h-3.5 w-3.5" />,
       activeClass: 'bg-amber-600 text-white shadow-sm',
     },
     {
       id: 'furniture',
-      label: '設備元件',
+      label: t.tabFurniture,
       icon: <Armchair className="h-3.5 w-3.5" />,
       activeClass: 'bg-emerald-600 text-white shadow-sm',
     },
     {
       id: 'roof-ceiling',
-      label: '天花屋頂',
+      label: t.tabRoof,
       icon: <Home className="h-3.5 w-3.5" />,
       activeClass: 'bg-indigo-600 text-white shadow-sm',
     },

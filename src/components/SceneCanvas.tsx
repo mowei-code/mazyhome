@@ -44,6 +44,7 @@ import { ImportedModelMesh } from './ImportedModelMesh';
 import { OpeningMesh } from './OpeningMesh';
 import { RoofMesh } from './RoofMesh';
 import { ViewCube } from './ViewCube';
+import { I18N, type AppLanguage, type ResolvedTheme } from '../utils/i18n';
 
 export type GizmoMode = 'none' | 'translate' | 'rotate' | 'scale';
 export type CameraViewPreset =
@@ -77,6 +78,8 @@ interface SceneCanvasProps {
   showAxes: boolean;
   lightConfig: LightConfig;
   northAngleDeg?: number;
+  resolvedTheme?: ResolvedTheme;
+  language?: AppLanguage;
   exportRootRef: React.RefObject<THREE.Group>;
   onSelectShape: (id: string | null) => void;
   onSelectOpening: (id: string | null) => void;
@@ -86,6 +89,9 @@ interface SceneCanvasProps {
   onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
   onUpdateFurniture?: (id: string, patch: Partial<FurnitureItem>) => void;
   onUpdateShape?: (id: string, patch: Partial<Shape2DItem>) => void;
+  onUpdateShapesBatch?: (
+    updates: Array<{ id: string; patch: Partial<Shape2DItem> }>
+  ) => void;
   onUpdateCirculation?: (id: string, patch: Partial<VerticalItem>) => void;
 }
 
@@ -784,6 +790,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   showAxes,
   lightConfig,
   northAngleDeg = 0,
+  resolvedTheme = 'dark',
+  language = 'zh-TW',
   exportRootRef,
   onSelectShape,
   onSelectOpening,
@@ -793,6 +801,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   onUpdateModel,
   onUpdateFurniture,
   onUpdateShape,
+  onUpdateShapesBatch,
   onUpdateCirculation,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -867,6 +876,74 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   const activeGizmoTarget = activeGizmoKey
     ? objectRegistryRef.current.get(activeGizmoKey) ?? null
     : null;
+
+  // 若當前選取的造型屬於群組，記錄群組 ID 以同步高亮與拖曳
+  const activeShapeGroupId = useMemo(() => {
+    if (!selectedId) return null;
+    const found = shapes.find((s) => s.id === selectedId);
+    return found?.groupId ?? null;
+  }, [selectedId, shapes]);
+
+  const dragGroupSnapshotsRef = useRef<
+    Array<{
+      id: string;
+      obj: THREE.Object3D;
+      origX: number;
+      origY: number;
+      origZ: number;
+    }>
+  >([]);
+
+  const handleGizmoDragStart = useCallback(() => {
+    if (orbitRef.current) orbitRef.current.enabled = false;
+    dragGroupSnapshotsRef.current = [];
+
+    if (selectedId && activeShapeGroupId && activeGizmoTarget) {
+      const members = shapes.filter(
+        (s) => s.groupId === activeShapeGroupId && s.id !== selectedId
+      );
+      for (const m of members) {
+        const obj = objectRegistryRef.current.get(`shape:${m.id}`);
+        if (obj) {
+          dragGroupSnapshotsRef.current.push({
+            id: m.id,
+            obj,
+            origX: obj.position.x,
+            origY: obj.position.y,
+            origZ: obj.position.z,
+          });
+        }
+      }
+    }
+  }, [selectedId, activeShapeGroupId, activeGizmoTarget, shapes]);
+
+  const handleGizmoObjectChange = useCallback(() => {
+    if (!activeGizmoTarget || dragGroupSnapshotsRef.current.length === 0) return;
+    const origCx = (activeGizmoTarget.userData.origCenterX as number | undefined) ?? 0;
+    const origCz = (activeGizmoTarget.userData.origCenterZ as number | undefined) ?? 0;
+    const dx = activeGizmoTarget.position.x - origCx;
+    const dz = activeGizmoTarget.position.z - origCz;
+    const rotY = activeGizmoTarget.rotation.y;
+    const sx = activeGizmoTarget.scale.x;
+    const sy = activeGizmoTarget.scale.y;
+    const sz = activeGizmoTarget.scale.z;
+    const cosR = Math.cos(rotY);
+    const sinR = Math.sin(rotY);
+
+    for (const snap of dragGroupSnapshotsRef.current) {
+      const relX = (snap.origX - origCx) * sx;
+      const relZ = (snap.origZ - origCz) * sz;
+      const rotRelX = relX * cosR + relZ * sinR;
+      const rotRelZ = -relX * sinR + relZ * cosR;
+      snap.obj.position.set(
+        origCx + dx + rotRelX,
+        snap.origY,
+        origCz + dz + rotRelZ
+      );
+      snap.obj.rotation.set(0, rotY, 0);
+      snap.obj.scale.set(sx, sy, sz);
+    }
+  }, [activeGizmoTarget]);
 
   const handleGizmoCommit = useCallback(() => {
     if (!activeGizmoTarget) return;
@@ -968,7 +1045,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       return;
     }
 
-    if (selectedId && onUpdateShape) {
+    if (selectedId && (onUpdateShapesBatch || onUpdateShape)) {
       const shape = shapes.find((s) => s.id === selectedId);
       if (!shape) return;
       const origCx = (activeGizmoTarget.userData.origCenterX as number | undefined) ?? 0;
@@ -982,24 +1059,41 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       const cosR = Math.cos(rotY);
       const sinR = Math.sin(rotY);
 
-      const nextPoints = shape.points.map((pt) => {
-        const lx = (pt.x - origCx) * sx;
-        const lz = (pt.y - origCz) * sz;
-        const rx = lx * cosR + lz * sinR;
-        const rz = -lx * sinR + lz * cosR;
-        return {
-          x: Number((origCx + dx + rx).toFixed(4)),
-          y: Number((origCz + dz + rz).toFixed(4)),
-        };
+      const groupMembers = shape.groupId
+        ? shapes.filter((s) => s.groupId === shape.groupId)
+        : [shape];
+
+      const updates = groupMembers.map((member) => {
+        const nextPoints = member.points.map((pt) => {
+          const lx = (pt.x - origCx) * sx;
+          const lz = (pt.y - origCz) * sz;
+          const rx = lx * cosR + lz * sinR;
+          const rz = -lx * sinR + lz * cosR;
+          return {
+            x: Number((origCx + dx + rx).toFixed(4)),
+            y: Number((origCz + dz + rz).toFixed(4)),
+          };
+        });
+        const patch: Partial<Shape2DItem> = { points: nextPoints };
+        if (Math.abs(sy - 1) > 0.005) {
+          patch.depth = Math.max(0.05, Number((member.depth * sy).toFixed(3)));
+        }
+        return { id: member.id, patch };
       });
 
-      const patch: Partial<Shape2DItem> = { points: nextPoints };
-      if (Math.abs(sy - 1) > 0.005) {
-        patch.depth = Math.max(0.05, Number((shape.depth * sy).toFixed(3)));
+      if (onUpdateShapesBatch) {
+        onUpdateShapesBatch(updates);
+      } else if (onUpdateShape && updates[0]) {
+        onUpdateShape(updates[0].id, updates[0].patch);
       }
-      onUpdateShape(shape.id, patch);
+
       activeGizmoTarget.rotation.set(0, 0, 0);
       activeGizmoTarget.scale.set(1, 1, 1);
+      for (const snap of dragGroupSnapshotsRef.current) {
+        snap.obj.rotation.set(0, 0, 0);
+        snap.obj.scale.set(1, 1, 1);
+      }
+      dragGroupSnapshotsRef.current = [];
     }
   }, [
     activeGizmoTarget,
@@ -1016,6 +1110,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
     onUpdateFurniture,
     onUpdateCirculation,
     onUpdateShape,
+    onUpdateShapesBatch,
   ]);
 
   const lightPosition = useMemo<[number, number, number]>(() => {
@@ -1089,7 +1184,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         />
 
         {/* 背景與基礎燈光（不屬於 export-root） */}
-        <color attach="background" args={['#0f172a']} />
+        <color
+          attach="background"
+          args={[resolvedTheme === 'light' ? '#e2e8f0' : '#0f172a']}
+        />
         <ambientLight intensity={0.55} />
         <directionalLight
           position={lightPosition}
@@ -1106,10 +1204,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             args={[20, 20]}
             cellSize={0.5}
             cellThickness={0.6}
-            cellColor="#334155"
+            cellColor={resolvedTheme === 'light' ? '#cbd5e1' : '#334155'}
             sectionSize={1}
             sectionThickness={1.2}
-            sectionColor="#64748b"
+            sectionColor={resolvedTheme === 'light' ? '#94a3b8' : '#64748b'}
             fadeDistance={24}
             fadeStrength={1}
             position={[0, 0.001, 0]}
@@ -1188,7 +1286,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       floors={floors}
                       circulations={circulations}
                       wallOpenings={wallOpenings}
-                      isSelected={item.id === selectedId}
+                      isSelected={
+                        item.id === selectedId ||
+                        Boolean(
+                          activeShapeGroupId &&
+                            item.groupId === activeShapeGroupId
+                        )
+                      }
                       wireframe={isWireframe}
                       onRegisterObject={registerObject}
                       onSelect={(id) => {
@@ -1310,9 +1414,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             object={activeGizmoTarget}
             mode={gizmoMode}
             size={0.85}
-            onMouseDown={() => {
-              if (orbitRef.current) orbitRef.current.enabled = false;
-            }}
+            onMouseDown={handleGizmoDragStart}
+            onObjectChange={handleGizmoObjectChange}
             onMouseUp={() => {
               if (orbitRef.current) orbitRef.current.enabled = true;
               handleGizmoCommit();
@@ -1338,6 +1441,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       <ViewCube
         cubeRef={cubeRef}
         compassRef={compassRef}
+        language={language}
         onSelectPreset={(preset) =>
           setCameraPresetSignal((prev) => ({
             preset,
@@ -1374,7 +1478,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             title="3D 位移 (T)"
           >
             <Move className="h-3.5 w-3.5" />
-            <span>位移</span>
+            <span>{I18N[language].gizmoMove}</span>
           </button>
 
           <button
@@ -1388,7 +1492,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             title="3D 旋轉 (R)"
           >
             <RotateCw className="h-3.5 w-3.5" />
-            <span>旋轉</span>
+            <span>{I18N[language].gizmoRotate}</span>
           </button>
 
           <button
@@ -1402,7 +1506,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             title="3D 比例縮放 (S)"
           >
             <Scaling className="h-3.5 w-3.5" />
-            <span>比例</span>
+            <span>{I18N[language].gizmoScale}</span>
           </button>
 
           <div className="mx-0.5 h-4 w-px bg-slate-700/80" />
@@ -1418,7 +1522,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             title="切換 3D 線框檢視"
           >
             <Grid3x3 className="h-3.5 w-3.5" />
-            <span>線框</span>
+            <span>{I18N[language].gizmoWireframe}</span>
           </button>
         </div>
       )}
@@ -1450,18 +1554,18 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         {showAllFloors ? (
           <>
             <Layers className="h-3.5 w-3.5 text-indigo-400" />
-            <span>顯示全部樓層</span>
+            <span>{I18N[language].showAllFloors}</span>
           </>
         ) : (
           <>
             <Eye className="h-3.5 w-3.5" />
-            <span>僅顯示目前樓層（已掀頂）</span>
+            <span>{I18N[language].showCurrentFloorOnly}</span>
           </>
         )}
       </button>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur xl:block">
-        左鍵拖曳旋轉視角 · 右鍵平移 · 滾輪縮放 · 點擊物件選取編輯
+      <div className="pointer-events-none absolute bottom-3 left-3 hidden rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur 2xl:block">
+        {I18N[language].hint3D}
       </div>
     </div>
   );

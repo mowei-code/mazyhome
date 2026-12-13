@@ -20,7 +20,7 @@ import {
   Download,
   FilePlus2,
   FolderOpen,
-  Grid3x3,
+  Globe,
   Group,
   History,
   Image as ImageIcon,
@@ -30,6 +30,8 @@ import {
   Mic,
   MicOff,
   Minimize2,
+  Monitor,
+  Moon,
   PenTool,
   Redo2,
   RotateCcw,
@@ -38,6 +40,7 @@ import {
   Shapes,
   Smartphone,
   Sparkles,
+  Sun,
   Trash2,
   Type,
   Undo2,
@@ -54,6 +57,11 @@ import type {
 } from '../types/scene';
 import type { SidebarTab } from './RightSidebar';
 import type { RefImageData } from '../services/aiService';
+import {
+  I18N,
+  type AppLanguage,
+  type ThemeMode,
+} from '../utils/i18n';
 import versionInfo from '../version.json';
 
 export type AlignAction =
@@ -75,6 +83,8 @@ interface TopMenuBarProps {
   snapEnabled: boolean;
   snapStep: number;
   dimensionUnit: DimensionUnit;
+  themeMode: ThemeMode;
+  language: AppLanguage;
   wallSettings: WallSettings;
   canUndo: boolean;
   canRedo: boolean;
@@ -115,6 +125,8 @@ interface TopMenuBarProps {
   onToggleSnap: () => void;
   onChangeSnapStep: (step: number) => void;
   onChangeDimensionUnit: (unit: DimensionUnit) => void;
+  onChangeThemeMode: (mode: ThemeMode) => void;
+  onToggleLanguage: () => void;
   onOpenSidebarTab: (tab: SidebarTab) => void;
   onToggleGrid: () => void;
   onToggleAxes: () => void;
@@ -130,7 +142,7 @@ interface TopMenuBarProps {
   onOpenWebAR: () => void;
 }
 
-type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | null;
+type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | 'about' | null;
 
 /**
  * 頂部 CAD 下拉式主選單（參考 D:\Gemini\mazydesign 導覽配置，整合檔案/編輯/工具/家具庫/AI渲染/環境設定/關於）
@@ -144,6 +156,8 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   snapEnabled,
   snapStep,
   dimensionUnit,
+  themeMode,
+  language,
   wallSettings,
   canUndo,
   canRedo,
@@ -184,6 +198,8 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onToggleSnap,
   onChangeSnapStep,
   onChangeDimensionUnit,
+  onChangeThemeMode,
+  onToggleLanguage,
   onOpenSidebarTab,
   onToggleGrid,
   onToggleAxes,
@@ -191,7 +207,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onRunAiRender,
   onOpenApiSettings,
   hasAiKey = false,
-  onOpenAbout,
+  onOpenAbout: _onOpenAbout,
   onOpenWebAR,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
@@ -200,6 +216,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   );
   const [isFullscreen, setIsFullscreen] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
+  const t = I18N[language];
 
   // AI 渲染下拉面板狀態（對照 D:\Gemini\mazydesign）
   const [aiPrompt, setAiPrompt] = useState('');
@@ -318,6 +335,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             <span className="text-sm font-semibold tracking-wide text-white">
               MazyHome
             </span>
+            <span className="text-[10px] text-slate-400">
+              {t.brandSubtitle}
+            </span>
             <span className="font-mono text-[10px] text-indigo-300">
               v{versionInfo.version}
             </span>
@@ -335,7 +355,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             }`}
           >
             <Shapes className="h-3 w-3 shrink-0" />
-            一般造型
+            {t.modeShape}
           </button>
           <button
             type="button"
@@ -347,7 +367,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             }`}
           >
             <Building2 className="h-3 w-3 shrink-0" />
-            建築格局
+            {t.modeArch}
           </button>
         </div>
       </div>
@@ -361,7 +381,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             onClick={() => setOpenMenu((m) => (m === 'file' ? null : 'file'))}
             className={menuBtnCls(openMenu === 'file')}
           >
-            <span>檔案</span>
+            <span>{t.navFile}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'file' && (
@@ -544,7 +564,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             onClick={() => setOpenMenu((m) => (m === 'edit' ? null : 'edit'))}
             className={menuBtnCls(openMenu === 'edit')}
           >
-            <span>編輯</span>
+            <span>{t.navEdit}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'edit' && (
@@ -852,7 +872,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
             className={menuBtnCls(openMenu === 'tools')}
           >
-            <span>工具</span>
+            <span>{t.navTools}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'tools' && (
@@ -954,7 +974,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             }
             className={menuBtnCls(openMenu === 'library')}
           >
-            <span>設備元件</span>
+            <span>{t.navLibrary}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'library' && (
@@ -1017,7 +1037,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
-            <span>AI 渲染</span>
+            <span>{t.navAiRender}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
 
@@ -1028,7 +1048,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 <textarea
                   value={aiPrompt}
                   onChange={(e) => setAiPrompt(e.target.value)}
-                  placeholder="例如：現代北歐風，明亮採光..."
+                  placeholder={t.aiPlaceholder}
                   className="h-24 w-full resize-none rounded-xl border border-slate-700/80 bg-slate-950/90 p-2.5 pr-9 text-xs text-slate-100 placeholder:text-slate-500 focus:border-sky-500 focus:outline-none"
                 />
                 <button
@@ -1055,7 +1075,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               {/* 參考圖 1（風格） */}
               <div className="space-y-1.5 border-t border-slate-800 pt-2.5">
                 <label className="block text-[10px] font-bold tracking-wider text-slate-400">
-                  參考圖 1 (風格)
+                  {t.aiRefStyle}
                 </label>
                 <div
                   onClick={() => refInput1.current?.click()}
@@ -1096,7 +1116,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               {/* 參考圖 2（材質） */}
               <div className="space-y-1.5">
                 <label className="block text-[10px] font-bold tracking-wider text-slate-400">
-                  參考圖 2 (材質)
+                  {t.aiRefMat}
                 </label>
                 <div
                   onClick={() => refInput2.current?.click()}
@@ -1147,7 +1167,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className="w-full rounded-xl bg-gradient-to-r from-sky-500 via-emerald-500 to-orange-500 py-2.5 text-xs font-bold tracking-wider text-white shadow-lg transition hover:brightness-110 active:scale-[0.98]"
               >
-                產生 AI 渲染
+                {t.aiGenerate}
               </button>
             </div>
           )}
@@ -1164,11 +1184,61 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             className={menuBtnCls(openMenu === 'settings')}
           >
             <Settings className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">環境設定</span>
+            <span className="hidden sm:inline">{t.navSettings}</span>
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'settings' && (
             <div className="absolute right-0 top-8 z-50 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+              {/* 介面主題：白天 / 黑夜 / 跟隨系統 */}
+              <div className="px-2 pb-1.5 pt-1">
+                <div className="mb-1.5 text-[10px] font-semibold text-slate-400">
+                  {t.themeLabel}
+                </div>
+                <div className="grid grid-cols-3 gap-1 rounded-lg border border-slate-700/80 bg-slate-950/70 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMode('light')}
+                    className={`flex items-center justify-center gap-1 rounded-md py-1 text-[10px] font-medium transition ${
+                      themeMode === 'light'
+                        ? 'bg-amber-500 text-white shadow-sm'
+                        : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                    title={t.themeLight}
+                  >
+                    <Sun className="h-3 w-3" />
+                    <span>{language === 'en-US' ? 'Light' : '白天'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMode('dark')}
+                    className={`flex items-center justify-center gap-1 rounded-md py-1 text-[10px] font-medium transition ${
+                      themeMode === 'dark'
+                        ? 'bg-indigo-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                    title={t.themeDark}
+                  >
+                    <Moon className="h-3 w-3" />
+                    <span>{language === 'en-US' ? 'Dark' : '黑夜'}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeThemeMode('system')}
+                    className={`flex items-center justify-center gap-1 rounded-md py-1 text-[10px] font-medium transition ${
+                      themeMode === 'system'
+                        ? 'bg-sky-600 text-white shadow-sm'
+                        : 'text-slate-400 hover:bg-slate-800 hover:text-slate-200'
+                    }`}
+                    title={t.themeSystem}
+                  >
+                    <Monitor className="h-3 w-3" />
+                    <span>{language === 'en-US' ? 'Auto' : '系統'}</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="my-1 border-t border-slate-800" />
+
               <button
                 type="button"
                 onClick={() => {
@@ -1176,7 +1246,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>{showGrid ? '✓ 顯示 3D 網格地板' : '顯示 3D 網格地板'}</span>
+                <span>{showGrid ? `✓ ${t.grid3d}` : t.grid3d}</span>
               </button>
               <button
                 type="button"
@@ -1185,7 +1255,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>{showAxes ? '✓ 顯示座標軸' : '顯示座標軸'}</span>
+                <span>{showAxes ? `✓ ${t.axes}` : t.axes}</span>
               </button>
               <button
                 type="button"
@@ -1197,7 +1267,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 className={itemCls}
               >
                 <span>
-                  {wallSettings.showDimensions ? '✓ 顯示尺寸與夾角' : '顯示尺寸與夾角'}
+                  {wallSettings.showDimensions
+                    ? `✓ ${t.dimsAndAngles}`
+                    : t.dimsAndAngles}
                 </span>
               </button>
               <button
@@ -1210,7 +1282,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 className={itemCls}
               >
                 <span>
-                  {wallSettings.cornerSnap ? '✓ 端點轉角吸附' : '端點轉角吸附'}
+                  {wallSettings.cornerSnap ? `✓ ${t.cornerSnap}` : t.cornerSnap}
                 </span>
               </button>
               <button
@@ -1224,8 +1296,8 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span>
                   {wallSettings.showLowerFloorRef
-                    ? '✓ 顯示下層參考底圖'
-                    : '顯示下層參考底圖'}
+                    ? `✓ ${t.lowerFloorRef}`
+                    : t.lowerFloorRef}
                 </span>
               </button>
 
@@ -1397,20 +1469,85 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           )}
         </div>
 
-        {/* 關於 */}
-        <button
-          type="button"
-          onClick={() => {
-            setOpenMenu(null);
-            onOpenAbout();
-          }}
-          className={menuBtnCls(false)}
-        >
-          <Info className="h-3.5 w-3.5 text-sky-400" />
-          <span className="hidden md:inline">關於</span>
-        </button>
+        {/* 關於（小巧下拉資訊卡片，點旁邊自動收合，對照 mazydesign 樣式） */}
+        <div className="relative">
+          <button
+            type="button"
+            onClick={() => {
+              setSettingsSubmenu(null);
+              setOpenMenu((m) => (m === 'about' ? null : 'about'));
+            }}
+            className={menuBtnCls(openMenu === 'about')}
+          >
+            <Info className="h-3.5 w-3.5 text-sky-400" />
+            <span className="hidden md:inline">{t.navAbout}</span>
+            <ChevronDown className="h-3 w-3 opacity-70" />
+          </button>
 
-        {/* AI 渲染 API 設定齒輪按鈕（圖 4） */}
+          {openMenu === 'about' && (
+            <div className="absolute right-0 top-8 z-50 w-64 space-y-2.5 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md">
+              <div className="flex items-center gap-2.5">
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
+                  <Box className="h-4 w-4" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold tracking-wide text-slate-100">
+                    MazyHome
+                  </h3>
+                  <p className="text-[10px] font-medium uppercase tracking-wider text-slate-400">
+                    {language === 'en-US'
+                      ? 'AI Powered 3D Space'
+                      : 'AI 空間設計與建模'}
+                  </p>
+                </div>
+              </div>
+
+              <div className="space-y-1.5 border-t border-slate-800 pt-2 text-[11px]">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">
+                    {language === 'en-US' ? 'Developer' : '軟體開發'}
+                  </span>
+                  <span className="font-medium text-slate-200">
+                    {versionInfo.studio}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">
+                    {language === 'en-US' ? 'Build Date' : '開發日期'}
+                  </span>
+                  <span className="font-mono text-[10px] text-slate-200">
+                    {versionInfo.buildDate}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">
+                    {language === 'en-US' ? 'Version' : '開發版本'}
+                  </span>
+                  <span className="rounded-md bg-sky-500/20 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-sky-300">
+                    v{versionInfo.version}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-slate-400">
+                    {language === 'en-US' ? 'Email' : '聯絡郵箱'}
+                  </span>
+                  <a
+                    href={`mailto:${versionInfo.email}`}
+                    className="truncate text-[10px] text-sky-400 hover:underline"
+                  >
+                    {versionInfo.email}
+                  </a>
+                </div>
+              </div>
+
+              <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-2 text-center text-[10px] text-slate-400">
+                {versionInfo.copyright}
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* AI 渲染 API 設定齒輪按鈕 */}
         <button
           type="button"
           onClick={() => {
@@ -1418,7 +1555,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             onOpenApiSettings();
           }}
           className="relative flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700/80 bg-slate-900/90 text-slate-300 transition hover:border-sky-500/70 hover:bg-slate-800 hover:text-white"
-          title="AI 渲染 API Key 設定（Gemini / OpenAI / Claude）"
+          title={t.apiSettingsTooltip}
         >
           <Settings className="h-3.5 w-3.5" />
           <span
@@ -1426,6 +1563,20 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               hasAiKey ? 'bg-emerald-400' : 'bg-amber-400'
             }`}
           />
+        </button>
+
+        {/* 地球儀圖示：切換中英文版（系統名稱、選單、瀏覽器標籤標題） */}
+        <button
+          type="button"
+          onClick={() => {
+            setOpenMenu(null);
+            onToggleLanguage();
+          }}
+          className="flex h-7 items-center gap-1 rounded-lg border border-slate-700/80 bg-slate-900/90 px-1.5 text-[10px] font-semibold text-slate-300 transition hover:border-sky-500/70 hover:bg-slate-800 hover:text-white"
+          title={t.langToggleTooltip}
+        >
+          <Globe className="h-3.5 w-3.5 text-sky-400" />
+          <span>{language === 'zh-TW' ? 'EN' : '中'}</span>
         </button>
       </nav>
 
@@ -1481,7 +1632,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           title="WebAR 手機預覽連線 / 匯出 AR"
         >
           <Smartphone className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">AR預覽</span>
+          <span className="hidden lg:inline">{t.arPreview}</span>
         </button>
 
         <button
@@ -1495,18 +1646,6 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           ) : (
             <Maximize2 className="h-3.5 w-3.5" />
           )}
-        </button>
-
-        <button
-          type="button"
-          onClick={onExportGLB}
-          disabled={!hasModel || isExporting !== null}
-          className="hidden items-center gap-1 rounded-lg bg-indigo-600 px-2.5 py-1 text-[11px] font-medium text-white transition hover:bg-indigo-500 disabled:opacity-40 xl:flex"
-          title="一鍵匯出 .glb"
-        >
-          <Grid3x3 className="hidden" />
-          <Download className="h-3.5 w-3.5" />
-          {isExporting === 'glb' ? '匯出中' : 'GLB'}
         </button>
       </div>
     </header>

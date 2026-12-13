@@ -19,6 +19,17 @@ import {
   type RefImageData,
 } from './services/aiService';
 import {
+  I18N,
+  LANG_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  getSystemPrefersDark,
+  loadStoredLanguage,
+  loadStoredThemeMode,
+  resolveTheme,
+  type AppLanguage,
+  type ThemeMode,
+} from './utils/i18n';
+import {
   DEFAULT_CEILING_CONFIG,
   DEFAULT_FLOORING_CONFIG,
   DEFAULT_FLOORS,
@@ -119,7 +130,52 @@ export function App() {
   const [showAxes, setShowAxes] = useState(true);
   const [showCompass, setShowCompass] = useState(false);
   const [northAngleDeg, setNorthAngleDeg] = useState(0);
-  const [isPanelOpen, setIsPanelOpen] = useState(true);
+  const [themeMode, setThemeMode] = useState<ThemeMode>(() =>
+    loadStoredThemeMode()
+  );
+  const [systemDark, setSystemDark] = useState<boolean>(() =>
+    getSystemPrefersDark()
+  );
+  const [language, setLanguage] = useState<AppLanguage>(() =>
+    loadStoredLanguage()
+  );
+  const resolvedTheme = resolveTheme(themeMode, systemDark);
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.matchMedia) return;
+    const mq = window.matchMedia('(prefers-color-scheme: dark)');
+    const onChange = (e: MediaQueryListEvent) => setSystemDark(e.matches);
+    mq.addEventListener?.('change', onChange);
+    return () => mq.removeEventListener?.('change', onChange);
+  }, []);
+
+  useEffect(() => {
+    localStorage.setItem(THEME_STORAGE_KEY, themeMode);
+    document.documentElement.setAttribute('data-theme', resolvedTheme);
+  }, [themeMode, resolvedTheme]);
+
+  useEffect(() => {
+    localStorage.setItem(LANG_STORAGE_KEY, language);
+    document.title = I18N[language].docTitle;
+    document.documentElement.lang = language === 'en-US' ? 'en' : 'zh-Hant';
+  }, [language]);
+
+  // 側邊面板起始關閉；一旦畫布由空變為有物件（繪製圖形/放置設備/匯入模型）時自動展開
+  useEffect(() => {
+    const hasObjects =
+      shapes.length > 0 ||
+      circulations.length > 0 ||
+      furnitures.length > 0 ||
+      importedModels.length > 0;
+    if (hasObjects && !prevHasObjectsRef.current) {
+      setIsPanelOpen(true);
+    } else if (!hasObjects && prevHasObjectsRef.current) {
+      setIsPanelOpen(false);
+    }
+    prevHasObjectsRef.current = hasObjects;
+  }, [shapes.length, circulations.length, furnitures.length, importedModels.length]);
+  const [isPanelOpen, setIsPanelOpen] = useState(false);
+  const prevHasObjectsRef = useRef(false);
   const [sidebarTab, setSidebarTab] = useState<SidebarTab>('structure');
   const [isExporting, setIsExporting] = useState<'glb' | 'usdz' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -401,6 +457,20 @@ export function App() {
       );
     },
     [replaceCurrentShapes]
+  );
+
+  const handleUpdateShapesBatch = useCallback(
+    (updates: Array<{ id: string; patch: Partial<Shape2DItem> }>) => {
+      if (updates.length === 0) return;
+      const updateMap = new Map(updates.map((u) => [u.id, u.patch]));
+      commitShapes(
+        shapes.map((item) => {
+          const patch = updateMap.get(item.id);
+          return patch ? { ...item, ...patch } : item;
+        })
+      );
+    },
+    [shapes, commitShapes]
   );
 
   /** 放置門窗並觸發 3D CSG 挖洞 */
@@ -1113,11 +1183,38 @@ export function App() {
       );
       if (activeIds.size === 0) return;
 
-      const targets = shapes.filter((s) => activeIds.has(s.id));
+      // 若選取項目屬於群組，自動展開整個群組一起置前/置後
+      const activeGroupIds = new Set(
+        shapes
+          .filter((s) => activeIds.has(s.id) && s.groupId)
+          .map((s) => s.groupId!)
+      );
+      if (activeGroupIds.size > 0) {
+        shapes.forEach((s) => {
+          if (s.groupId && activeGroupIds.has(s.groupId)) {
+            activeIds.add(s.id);
+          }
+        });
+      }
+
+      // 保持樓板（isSlab）永遠位於最底層，避免物件置後時被樓板遮擋
+      const slabs = shapes.filter((s) => s.isSlab);
+      const nonSlabs = shapes.filter((s) => !s.isSlab);
+      const targets = nonSlabs.filter((s) => activeIds.has(s.id));
       if (targets.length === 0) return;
-      const others = shapes.filter((s) => !activeIds.has(s.id));
-      commitShapes(dir === 'front' ? [...others, ...targets] : [...targets, ...others]);
-      setStatusMessage(dir === 'front' ? '已置於最上層' : '已置於最底層');
+      const others = nonSlabs.filter((s) => !activeIds.has(s.id));
+
+      commitShapes(
+        dir === 'front'
+          ? [...slabs, ...others, ...targets]
+          : [...slabs, ...targets, ...others]
+      );
+      const label = activeGroupIds.size > 0 ? '群組物件' : '物件';
+      setStatusMessage(
+        dir === 'front'
+          ? `已將${label}置於最上層（共 ${targets.length} 個）`
+          : `已將${label}置於最底層（共 ${targets.length} 個）`
+      );
     },
     [selectedId, selectedIds, selectedFurnitureId, shapes, commitShapes]
   );
@@ -1482,6 +1579,8 @@ export function App() {
         snapEnabled={snapEnabled}
         snapStep={snapStep}
         dimensionUnit={dimensionUnit}
+        themeMode={themeMode}
+        language={language}
         wallSettings={wallSettings}
         canUndo={canUndo}
         canRedo={canRedo}
@@ -1566,6 +1665,10 @@ export function App() {
         onToggleSnap={() => setSnapEnabled((v) => !v)}
         onChangeSnapStep={setSnapStep}
         onChangeDimensionUnit={setDimensionUnit}
+        onChangeThemeMode={setThemeMode}
+        onToggleLanguage={() =>
+          setLanguage((l) => (l === 'zh-TW' ? 'en-US' : 'zh-TW'))
+        }
         onOpenSidebarTab={(tab) => {
           setSidebarTab(tab);
           setIsPanelOpen(true);
@@ -1767,6 +1870,7 @@ export function App() {
             snapEnabled={snapEnabled}
             snapStep={snapStep}
             dimensionUnit={dimensionUnit}
+            resolvedTheme={resolvedTheme}
             canUndo={canUndo}
             canRedo={canRedo}
             onSelectShape={(id) => {
@@ -1923,12 +2027,26 @@ export function App() {
             showAxes={showAxes}
             lightConfig={lightConfig}
             northAngleDeg={northAngleDeg}
+            resolvedTheme={resolvedTheme}
+            language={language}
             exportRootRef={exportRootRef}
             onSelectShape={(id) => {
               setSelectedId(id);
               if (id) {
+                const target = shapes.find((s) => s.id === id);
+                if (target?.groupId) {
+                  setSelectedIds(
+                    shapes
+                      .filter((s) => s.groupId === target.groupId)
+                      .map((s) => s.id)
+                  );
+                } else {
+                  setSelectedIds([id]);
+                }
                 setSidebarTab('structure');
                 setIsPanelOpen(true);
+              } else {
+                setSelectedIds([]);
               }
             }}
             onSelectOpening={(id) => {
@@ -1967,12 +2085,14 @@ export function App() {
             }
             onUpdateFurniture={handleUpdateFurniture}
             onUpdateShape={handleUpdateShapeById}
+            onUpdateShapesBatch={handleUpdateShapesBatch}
             onUpdateCirculation={handleUpdateCirculation}
           />
         </section>
 
         {/* 最右側極簡四分頁次目錄控制板 */}
         <RightSidebar
+          language={language}
           isOpen={isPanelOpen}
           activeTab={sidebarTab}
           onToggleOpen={setIsPanelOpen}

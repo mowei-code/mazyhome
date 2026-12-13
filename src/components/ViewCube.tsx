@@ -1,10 +1,12 @@
 import React, { useRef, useState } from 'react';
 import { Home } from 'lucide-react';
 import type { CameraViewPreset } from './SceneCanvas';
+import { I18N, type AppLanguage } from '../utils/i18n';
 
 interface ViewCubeProps {
   cubeRef: React.RefObject<HTMLDivElement>;
   compassRef: React.RefObject<HTMLDivElement>;
+  language?: AppLanguage;
   onSelectPreset: (preset: CameraViewPreset) => void;
   onOrbitDelta: (yawDeltaRad: number, pitchDeltaRad: number) => void;
 }
@@ -18,9 +20,11 @@ interface ViewCubeProps {
 export const ViewCube: React.FC<ViewCubeProps> = ({
   cubeRef,
   compassRef,
+  language = 'zh-TW',
   onSelectPreset,
   onOrbitDelta,
 }) => {
+  const t = I18N[language];
   const half = 21; // 42px 立方體
   const ringContainerRef = useRef<HTMLDivElement>(null);
   const lastAngleRef = useRef<number | null>(null);
@@ -40,7 +44,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
   const cubeDraggedRef = useRef(false);
   const [isDraggingCube, setIsDraggingCube] = useState(false);
 
-  const faceBase = `absolute inset-0 flex items-center justify-center border text-[11px] font-semibold text-slate-100 select-none transition-colors hover:bg-indigo-500/90 hover:text-white backface-visible ${
+  const faceBase = `viewcube-face absolute inset-0 flex items-center justify-center border text-[11px] font-semibold text-slate-100 select-none transition-colors hover:bg-indigo-500/90 hover:text-white backface-visible ${
     isDraggingCube
       ? 'cursor-grabbing border-sky-400 bg-indigo-600/75'
       : 'cursor-grab border-slate-400/70 bg-slate-600/85'
@@ -169,7 +173,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
       <button
         type="button"
         onClick={() => onSelectPreset('home')}
-        className="absolute -left-5 -top-1 z-30 flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-400/80 bg-slate-800/95 text-slate-100 shadow-lg transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white"
+        className="viewcube-home absolute -left-5 -top-1 z-30 flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-400/80 bg-slate-800/95 text-slate-100 shadow-lg transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white"
         title="回到預設透視原點"
       >
         <Home className="h-3.5 w-3.5" />
@@ -193,7 +197,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
           onPointerUp={handleRingPointerUp}
           onPointerCancel={handleRingPointerUp}
           title="按住拖曳旋轉東西南北視角，或點擊方位文字切換視角"
-          className={`pointer-events-auto absolute bottom-0 h-[76px] w-[76px] rounded-full border-[5px] transition-colors duration-150 ${
+          className={`viewcube-ring pointer-events-auto absolute bottom-0 h-[76px] w-[76px] rounded-full border-[5px] transition-colors duration-150 ${
             isDraggingRing
               ? 'cursor-grabbing border-sky-400 bg-sky-500/20 shadow-[0_0_18px_rgba(56,189,248,0.75)] ring-2 ring-sky-300/60'
               : isHoverRing
@@ -214,7 +218,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             }`}
             title="北方視角"
           >
-            北
+            {t.dirNorth}
           </button>
           <button
             type="button"
@@ -224,7 +228,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             }`}
             title="南方視角"
           >
-            南
+            {t.dirSouth}
           </button>
           <button
             type="button"
@@ -234,7 +238,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             }`}
             title="東方視角"
           >
-            東
+            {t.dirEast}
           </button>
           <button
             type="button"
@@ -244,7 +248,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             }`}
             title="西方視角"
           >
-            西
+            {t.dirWest}
           </button>
         </div>
 
@@ -270,7 +274,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `translateZ(${half}px)` }}
             title="前視角"
           >
-            前
+            {t.cubeFront}
           </button>
           <button
             type="button"
@@ -279,7 +283,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `rotateY(180deg) translateZ(${half}px)` }}
             title="後視角"
           >
-            後
+            {t.cubeBack}
           </button>
           <button
             type="button"
@@ -288,7 +292,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `rotateY(90deg) translateZ(${half}px)` }}
             title="右視角"
           >
-            右
+            {t.cubeRight}
           </button>
           <button
             type="button"
@@ -297,7 +301,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `rotateY(-90deg) translateZ(${half}px)` }}
             title="左視角"
           >
-            左
+            {t.cubeLeft}
           </button>
           <button
             type="button"
@@ -306,7 +310,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `rotateX(90deg) translateZ(${half}px)` }}
             title="上視角 (俯視)"
           >
-            上
+            {t.cubeTop}
           </button>
           <button
             type="button"
@@ -315,7 +319,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             style={{ transform: `rotateX(-90deg) translateZ(${half}px)` }}
             title="下視角 (仰視)"
           >
-            下
+            {t.cubeBottom}
           </button>
         </div>
       </div>

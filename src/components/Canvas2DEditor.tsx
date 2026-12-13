@@ -18,11 +18,9 @@ import {
   Redo2,
   RotateCcw,
   Scissors,
-  Spline,
   Square,
   Star,
   Trash2,
-  Type,
   Undo2,
   Ungroup,
   Wand2,
@@ -113,6 +111,7 @@ interface Canvas2DEditorProps {
   snapEnabled: boolean;
   snapStep?: number;
   dimensionUnit?: DimensionUnit;
+  resolvedTheme?: 'light' | 'dark';
   canUndo: boolean;
   canRedo: boolean;
   onSelectShape: (id: string | null) => void;
@@ -170,6 +169,24 @@ interface Canvas2DEditorProps {
 
 const PIXELS_PER_METER = 50;
 const SNAP_RADIUS_PX = 14;
+
+const PolylineIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="2"
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={className}
+  >
+    <polyline points="4 18 9 7 15 15 20 6" />
+    <circle cx="4" cy="18" r="1.6" fill="currentColor" />
+    <circle cx="9" cy="7" r="1.6" fill="currentColor" />
+    <circle cx="15" cy="15" r="1.6" fill="currentColor" />
+    <circle cx="20" cy="6" r="1.6" fill="currentColor" />
+  </svg>
+);
 
 const SemicircleIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg
@@ -252,6 +269,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   snapEnabled,
   snapStep = 0.5,
   dimensionUnit = 'cm',
+  resolvedTheme = 'dark',
   canUndo,
   canRedo,
   onSelectShape,
@@ -980,7 +998,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     const cx = width / 2 + panOffset.x;
     const cy = height / 2 + panOffset.y;
 
-    ctx.fillStyle = '#0b1120';
+    const isLight = resolvedTheme === 'light';
+    ctx.fillStyle = isLight ? '#f8fafc' : '#0b1120';
     ctx.fillRect(0, 0, width, height);
 
     const drawGrid = (step: number, stroke: string) => {
@@ -1002,11 +1021,17 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
     const minorGridPx = pixelsPerMeter * (snapEnabled ? snapStep : 0.25);
     if (minorGridPx >= 8) {
-      drawGrid(minorGridPx, 'rgba(148, 163, 184, 0.08)');
+      drawGrid(
+        minorGridPx,
+        isLight ? 'rgba(100, 116, 139, 0.14)' : 'rgba(148, 163, 184, 0.08)'
+      );
     }
     const majorGridPx = pixelsPerMeter * (snapEnabled && snapStep >= 1 ? snapStep : 1);
     if (majorGridPx >= 10) {
-      drawGrid(majorGridPx, 'rgba(148, 163, 184, 0.18)');
+      drawGrid(
+        majorGridPx,
+        isLight ? 'rgba(71, 85, 105, 0.28)' : 'rgba(148, 163, 184, 0.18)'
+      );
     }
 
     ctx.strokeStyle = 'rgba(99, 102, 241, 0.5)';
@@ -1596,6 +1621,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     snapEnabled,
     snapStep,
     dimensionUnit,
+    resolvedTheme,
     shapes,
     activeFloorShapes,
     openings,
@@ -2727,7 +2753,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               : '多邊形 / 折線工具'
           }
         >
-          <Spline className="h-4 w-4" />
+          <PolylineIcon className="h-4 w-4" />
         </button>
 
         <button
@@ -2844,15 +2870,6 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             </div>
           )}
         </div>
-
-        <button
-          type="button"
-          onClick={() => onChangeTool('text')}
-          className={toolButtonClass(activeTool === 'text')}
-          title="文字註解工具"
-        >
-          <Type className="h-4 w-4" />
-        </button>
 
         <button
           type="button"

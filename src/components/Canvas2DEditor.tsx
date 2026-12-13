@@ -218,6 +218,29 @@ const ArcIcon: React.FC<{ className?: string }> = ({ className }) => (
   </svg>
 );
 
+function isLightColor(hex: string): boolean {
+  const clean = hex.trim().replace('#', '');
+  if (clean.length !== 3 && clean.length !== 6) return false;
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if (Number.isNaN(r) || Number.isNaN(g) || Number.isNaN(b)) return false;
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  return luminance > 0.72;
+}
+
+function resolve2DStroke(color: string, isLightTheme: boolean): string {
+  if (!isLightTheme) return color;
+  return isLightColor(color) ? '#0f172a' : color;
+}
+
 function createHatchPattern(
   ctx: CanvasRenderingContext2D,
   color: string
@@ -809,14 +832,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           const angle = computeCornerAngleDeg(prev, curr, next);
           if (angle > 0 && angle < 180) {
             const sc = worldToScreen(curr);
-            ctx.fillStyle = '#fbbf24';
+            ctx.fillStyle = resolvedTheme === 'light' ? '#b45309' : '#fbbf24';
             ctx.fillText(`${angle}°`, sc.x + 14, sc.y - 12);
           }
         }
       }
       ctx.restore();
     },
-    [worldToScreen, pixelsPerMeter, dimensionUnit]
+    [worldToScreen, pixelsPerMeter, dimensionUnit, resolvedTheme]
   );
 
   /** 繪製標準 2D 樓梯與電梯建築平面符號（踏階線條、UP 箭頭、折斷線、電梯 X 符號） */
@@ -1107,7 +1130,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
       if (shape.isWall) {
         const thickness = shape.wallThickness ?? wallSettings.thicknessCm / 100;
-        const hatch = createHatchPattern(ctx, shape.color);
+        const wallStrokeColor = resolve2DStroke(shape.color, isLight);
+        const wallSelectedStroke = isLight ? '#0f172a' : '#f8fafc';
+        const wallFillColor =
+          isLight && isLightColor(shape.color)
+            ? 'rgba(15, 23, 42, 0.08)'
+            : `${shape.color}30`;
+        const hatch = createHatchPattern(ctx, wallStrokeColor);
 
         if (shape.isOpenPath) {
           const outline = computeOpenWallOutline(shape.points, thickness);
@@ -1122,7 +1151,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
           ctx.closePath();
 
-          ctx.fillStyle = `${shape.color}30`;
+          ctx.fillStyle = wallFillColor;
           ctx.fill();
           if (hatch) {
             ctx.fillStyle = hatch;
@@ -1130,7 +1159,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
 
           ctx.lineWidth = isSelected ? 2.5 : 1.6;
-          ctx.strokeStyle = isSelected ? '#f8fafc' : shape.color;
+          ctx.strokeStyle = isSelected ? wallSelectedStroke : wallStrokeColor;
           ctx.stroke();
           ctx.restore();
         } else {
@@ -1155,7 +1184,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             ctx.closePath();
           }
 
-          ctx.fillStyle = `${shape.color}30`;
+          ctx.fillStyle = wallFillColor;
           ctx.fill('evenodd');
           if (hatch) {
             ctx.fillStyle = hatch;
@@ -1163,7 +1192,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
 
           ctx.lineWidth = isSelected ? 2.5 : 1.6;
-          ctx.strokeStyle = isSelected ? '#f8fafc' : shape.color;
+          ctx.strokeStyle = isSelected ? wallSelectedStroke : wallStrokeColor;
           ctx.stroke();
           ctx.restore();
         }
@@ -1189,7 +1218,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           ctx.lineTo(screenPts[i].x, screenPts[i].y);
         }
         ctx.lineWidth = isSelected ? 3 : 2;
-        ctx.strokeStyle = isSelected ? '#f8fafc' : shape.color;
+        ctx.strokeStyle = isSelected
+          ? isLight
+            ? '#0f172a'
+            : '#f8fafc'
+          : resolve2DStroke(shape.color, isLight);
         ctx.stroke();
         ctx.restore();
         return;
@@ -1210,7 +1243,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.fill();
 
       ctx.lineWidth = isSelected ? 2.8 : 1.8;
-      ctx.strokeStyle = isSelected ? '#f8fafc' : shape.color;
+      ctx.strokeStyle = isSelected
+        ? isLight
+          ? '#0f172a'
+          : '#f8fafc'
+        : resolve2DStroke(shape.color, isLight);
       ctx.stroke();
       ctx.restore();
     });
@@ -1522,7 +1559,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.fillStyle = '#0ea5e9';
       ctx.fill();
       ctx.lineWidth = 2;
-      ctx.strokeStyle = '#ffffff';
+      ctx.strokeStyle = isLight ? '#0f172a' : '#ffffff';
       ctx.stroke();
 
       if (liveRotateDeg !== null) {

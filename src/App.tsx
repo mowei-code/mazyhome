@@ -21,11 +21,15 @@ import {
 import {
   I18N,
   LANG_STORAGE_KEY,
+  LanguageContext,
   THEME_STORAGE_KEY,
   getSystemPrefersDark,
   loadStoredLanguage,
   loadStoredThemeMode,
   resolveTheme,
+  translateFloorName,
+  translateItemName,
+  translateLabel,
   type AppLanguage,
   type ThemeMode,
 } from './utils/i18n';
@@ -86,16 +90,98 @@ export function App() {
     elevationDeg: 48,
   });
 
-  // 歷史紀錄堆疊（支援 Undo / Redo）
-  const [history, setHistory] = useState<Shape2DItem[][]>([[]]);
+  // 動作級歷史紀錄堆疊（涵蓋造型/牆體、門窗、樓梯電梯、家具與匯入模型，支援完整 Undo / Redo）
+  type SceneHistoryEntry = {
+    shapes: Shape2DItem[];
+    openings: OpeningItem[];
+    circulations: VerticalItem[];
+    furnitures: FurnitureItem[];
+    importedModels: ImportedModelItem[];
+  };
+  const [history, setHistory] = useState<SceneHistoryEntry[]>([
+    {
+      shapes: [],
+      openings: [],
+      circulations: [],
+      furnitures: [],
+      importedModels: [],
+    },
+  ]);
   const [historyIndex, setHistoryIndex] = useState(0);
-  const shapes = history[historyIndex];
+  const currentEntry = history[historyIndex] ?? history[0];
+  const shapes = currentEntry.shapes;
+  const openings = currentEntry.openings;
+  const circulations = currentEntry.circulations;
+  const furnitures = currentEntry.furnitures;
+  const importedModels = currentEntry.importedModels;
 
-  // 門窗、垂直動線（樓梯/電梯）、室內家具與匯入 3D 模型狀態
-  const [openings, setOpenings] = useState<OpeningItem[]>([]);
-  const [circulations, setCirculations] = useState<VerticalItem[]>([]);
-  const [furnitures, setFurnitures] = useState<FurnitureItem[]>([]);
-  const [importedModels, setImportedModels] = useState<ImportedModelItem[]>([]);
+  const commitEntryUpdater = useCallback(
+    (updater: (curr: SceneHistoryEntry) => SceneHistoryEntry) => {
+      setHistory((prev) => {
+        const safeIdx = Math.min(historyIndex, prev.length - 1);
+        const curr = prev[safeIdx] ?? prev[0];
+        const next = updater(curr);
+        const sliced = prev.slice(0, safeIdx + 1);
+        return [...sliced, next];
+      });
+      setHistoryIndex((idx) => idx + 1);
+    },
+    [historyIndex]
+  );
+
+  const setOpenings = useCallback(
+    (
+      action: OpeningItem[] | ((prev: OpeningItem[]) => OpeningItem[])
+    ) => {
+      commitEntryUpdater((curr) => ({
+        ...curr,
+        openings:
+          typeof action === 'function' ? action(curr.openings) : action,
+      }));
+    },
+    [commitEntryUpdater]
+  );
+
+  const setCirculations = useCallback(
+    (
+      action: VerticalItem[] | ((prev: VerticalItem[]) => VerticalItem[])
+    ) => {
+      commitEntryUpdater((curr) => ({
+        ...curr,
+        circulations:
+          typeof action === 'function' ? action(curr.circulations) : action,
+      }));
+    },
+    [commitEntryUpdater]
+  );
+
+  const setFurnitures = useCallback(
+    (
+      action: FurnitureItem[] | ((prev: FurnitureItem[]) => FurnitureItem[])
+    ) => {
+      commitEntryUpdater((curr) => ({
+        ...curr,
+        furnitures:
+          typeof action === 'function' ? action(curr.furnitures) : action,
+      }));
+    },
+    [commitEntryUpdater]
+  );
+
+  const setImportedModels = useCallback(
+    (
+      action:
+        | ImportedModelItem[]
+        | ((prev: ImportedModelItem[]) => ImportedModelItem[])
+    ) => {
+      commitEntryUpdater((curr) => ({
+        ...curr,
+        importedModels:
+          typeof action === 'function' ? action(curr.importedModels) : action,
+      }));
+    },
+    [commitEntryUpdater]
+  );
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [selectedOpeningId, setSelectedOpeningId] = useState<string | null>(null);
@@ -139,6 +225,8 @@ export function App() {
   const [language, setLanguage] = useState<AppLanguage>(() =>
     loadStoredLanguage()
   );
+  const isEnRef = useRef(language === 'en-US');
+  isEnRef.current = language === 'en-US';
   const resolvedTheme = resolveTheme(themeMode, systemDark);
 
   useEffect(() => {
@@ -231,8 +319,10 @@ export function App() {
   const commitShapes = useCallback(
     (nextShapes: Shape2DItem[]) => {
       setHistory((prev) => {
-        const sliced = prev.slice(0, historyIndex + 1);
-        return [...sliced, nextShapes];
+        const safeIdx = Math.min(historyIndex, prev.length - 1);
+        const curr = prev[safeIdx] ?? prev[0];
+        const sliced = prev.slice(0, safeIdx + 1);
+        return [...sliced, { ...curr, shapes: nextShapes }];
       });
       setHistoryIndex((idx) => idx + 1);
     },
@@ -243,7 +333,9 @@ export function App() {
     (updater: (curr: Shape2DItem[]) => Shape2DItem[]) => {
       setHistory((prev) => {
         const copy = [...prev];
-        copy[historyIndex] = updater(copy[historyIndex]);
+        const safeIdx = Math.min(historyIndex, copy.length - 1);
+        const curr = copy[safeIdx] ?? copy[0];
+        copy[safeIdx] = { ...curr, shapes: updater(curr.shapes) };
         return copy;
       });
     },
@@ -252,15 +344,17 @@ export function App() {
 
   const handleUndo = useCallback(() => {
     if (!canUndo) return;
-    setHistoryIndex((idx) => idx - 1);
-    setStatusMessage('已復原上一步');
+    moveStartSnapshotRef.current = null;
+    setHistoryIndex((idx) => Math.max(0, idx - 1));
+    setStatusMessage(isEnRef.current ? 'Undid last action' : '已復原上一個動作');
   }, [canUndo]);
 
   const handleRedo = useCallback(() => {
     if (!canRedo) return;
-    setHistoryIndex((idx) => idx + 1);
-    setStatusMessage('已重做');
-  }, [canRedo]);
+    moveStartSnapshotRef.current = null;
+    setHistoryIndex((idx) => Math.min(history.length - 1, idx + 1));
+    setStatusMessage(isEnRef.current ? 'Redid last action' : '已重做上一個動作');
+  }, [canRedo, history.length]);
 
   const handleSwitchMode = (mode: AppMode) => {
     setAppMode(mode);
@@ -271,13 +365,19 @@ export function App() {
     if (mode === 'architecture') {
       setSidebarTab('structure');
       setIsPanelOpen(true);
-      setStatusMessage('已切換至「建築格局模式」：工具列點選牆體工具即可繪製');
+      setStatusMessage(
+        isEnRef.current
+          ? 'Switched to Architecture Mode: select wall tool to draw'
+          : '已切換至「建築格局模式」：工具列點選牆體工具即可繪製'
+      );
     } else {
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
       setSelectedFurnitureId(null);
       setSidebarTab('structure');
-      setStatusMessage('已切換至「一般造型模式」');
+      setStatusMessage(
+        isEnRef.current ? 'Switched to Shape Mode' : '已切換至「一般造型模式」'
+      );
     }
   };
 
@@ -286,11 +386,17 @@ export function App() {
     setViewMode(mode);
     if (mode === '3d') {
       setIsPanelOpen(true);
-      setStatusMessage('已切換至「僅顯示 3D」立體檢視模式');
+      setStatusMessage(
+        isEnRef.current ? 'Switched to 3D Only View' : '已切換至「僅顯示 3D」立體檢視模式'
+      );
     } else if (mode === '2d') {
-      setStatusMessage('已切換至「僅顯示 2D」平面繪圖模式');
+      setStatusMessage(
+        isEnRef.current ? 'Switched to 2D Only View' : '已切換至「僅顯示 2D」平面繪圖模式'
+      );
     } else {
-      setStatusMessage('已切換至「2D / 3D 雙分割」模式');
+      setStatusMessage(
+        isEnRef.current ? 'Switched to 2D / 3D Split View' : '已切換至「2D / 3D 雙分割」模式'
+      );
     }
   }, []);
 
@@ -367,11 +473,17 @@ export function App() {
       setSelectedCirculationId(null);
       setActiveTool('select');
       setStatusMessage(
-        isFloorZone
-          ? `已建立「${newItem.name}」`
-          : isWall
-            ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
-            : `已建立「${newItem.name}」並即時擠出 3D 模型`
+        isEnRef.current
+          ? isFloorZone
+            ? `Created "${translateItemName(newItem.name, 'en-US')}"`
+            : isWall
+              ? `Created "${translateItemName(newItem.name, 'en-US')}" with 3D wall`
+              : `Created "${translateItemName(newItem.name, 'en-US')}" and extruded 3D model`
+          : isFloorZone
+            ? `已建立「${newItem.name}」`
+            : isWall
+              ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
+              : `已建立「${newItem.name}」並即時擠出 3D 模型`
       );
     },
     [shapes, wallSettings, floors, activeFloorId, commitShapes]
@@ -401,11 +513,16 @@ export function App() {
         );
       } else if (moveStartSnapshotRef.current) {
         const snapshotBefore = moveStartSnapshotRef.current;
-        const currentAfter = shapes;
         moveStartSnapshotRef.current = null;
         setHistory((prev) => {
-          const sliced = prev.slice(0, historyIndex);
-          return [...sliced, snapshotBefore, currentAfter];
+          const safeIdx = Math.min(historyIndex, prev.length - 1);
+          const currEntry = prev[safeIdx] ?? prev[0];
+          const sliced = prev.slice(0, safeIdx);
+          return [
+            ...sliced,
+            { ...currEntry, shapes: snapshotBefore },
+            currEntry,
+          ];
         });
         setHistoryIndex((idx) => idx + 1);
       }
@@ -429,12 +546,18 @@ export function App() {
         if (moveStartSnapshotRef.current) {
           const snapshotBefore = moveStartSnapshotRef.current;
           moveStartSnapshotRef.current = null;
-          const updated = shapes.map((item) =>
-            item.id === id ? { ...item, points: nextPoints } : item
-          );
           setHistory((prev) => {
-            const sliced = prev.slice(0, historyIndex);
-            return [...sliced, snapshotBefore, updated];
+            const safeIdx = Math.min(historyIndex, prev.length - 1);
+            const currEntry = prev[safeIdx] ?? prev[0];
+            const updatedShapes = currEntry.shapes.map((item) =>
+              item.id === id ? { ...item, points: nextPoints } : item
+            );
+            const sliced = prev.slice(0, safeIdx);
+            return [
+              ...sliced,
+              { ...currEntry, shapes: snapshotBefore },
+              { ...currEntry, shapes: updatedShapes },
+            ];
           });
           setHistoryIndex((idx) => idx + 1);
         } else {
@@ -449,14 +572,14 @@ export function App() {
     [shapes, historyIndex, replaceCurrentShapes, commitShapes]
   );
 
-  /** 更新指定造型/牆體屬性 */
+  /** 更新指定造型/牆體屬性（寫入歷史紀錄以支援動作級 Undo/Redo） */
   const handleUpdateShapeById = useCallback(
     (id: string, patch: Partial<Shape2DItem>) => {
-      replaceCurrentShapes((curr) =>
-        curr.map((item) => (item.id === id ? { ...item, ...patch } : item))
+      commitShapes(
+        shapes.map((item) => (item.id === id ? { ...item, ...patch } : item))
       );
     },
-    [replaceCurrentShapes]
+    [shapes, commitShapes]
   );
 
   const handleUpdateShapesBatch = useCallback(
@@ -496,7 +619,11 @@ export function App() {
       setSelectedOpeningId(newOpening.id);
       setPendingOpeningPreset(null);
       setActiveTool('select');
-      setStatusMessage(`已於牆體挖洞並放置「${newOpening.name}」`);
+      setStatusMessage(
+        isEnRef.current
+          ? `Cut opening and placed "${translateLabel(preset.label, 'en-US')}"`
+          : `已於牆體挖洞並放置「${newOpening.name}」`
+      );
     },
     [openings]
   );
@@ -534,7 +661,9 @@ export function App() {
       if (selectedOpeningId === id) {
         setSelectedOpeningId(null);
       }
-      setStatusMessage('已移除門窗並還原牆面');
+      setStatusMessage(
+        isEnRef.current ? 'Removed opening and restored wall' : '已移除門窗並還原牆面'
+      );
     },
     [selectedOpeningId]
   );
@@ -562,7 +691,11 @@ export function App() {
       [...prev, newFloor].sort((a, b) => a.levelIndex - b.levelIndex)
     );
     setActiveFloorId(newFloor.id);
-    setStatusMessage(`已新增「${newFloor.name}」並切換至此樓層`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Added "${translateFloorName(newFloor.name, 'en-US')}" and switched to it`
+        : `已新增「${newFloor.name}」並切換至此樓層`
+    );
   }, [floors]);
 
   /** 複製目前樓層外牆與門窗向上增建 */
@@ -625,7 +758,9 @@ export function App() {
     }
     setActiveFloorId(newFloorId);
     setStatusMessage(
-      `已複製「${sourceFloor.name}」並向上增建「${newFloor.name}」`
+      isEnRef.current
+        ? `Cloned "${translateFloorName(sourceFloor.name, 'en-US')}" up to "${translateFloorName(newFloor.name, 'en-US')}"`
+        : `已複製「${sourceFloor.name}」並向上增建「${newFloor.name}」`
     );
   }, [floors, activeFloorId, shapes, openings, commitShapes]);
 
@@ -652,7 +787,11 @@ export function App() {
       [...prev, newBasement].sort((a, b) => a.levelIndex - b.levelIndex)
     );
     setActiveFloorId(newBasement.id);
-    setStatusMessage(`已新增地下室「${newBasement.name}」並切換至此樓層`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Added basement "${translateFloorName(newBasement.name, 'en-US')}" and switched to it`
+        : `已新增地下室「${newBasement.name}」並切換至此樓層`
+    );
   }, [floors]);
 
   /** 切換指定樓層 3D 顯示或隱藏 */
@@ -688,7 +827,11 @@ export function App() {
           remainingFloors[0];
         if (fallback) setActiveFloorId(fallback.id);
       }
-      setStatusMessage(`已刪除樓層「${target.name}」`);
+      setStatusMessage(
+        isEnRef.current
+          ? `Deleted floor "${translateFloorName(target.name, 'en-US')}"`
+          : `已刪除樓層「${target.name}」`
+      );
     },
     [floors, shapes, activeFloorId, commitShapes]
   );
@@ -714,7 +857,9 @@ export function App() {
         )
       );
       setActiveTool('select');
-      setStatusMessage('已於目前樓層樓板建立開孔');
+      setStatusMessage(
+        isEnRef.current ? 'Created slab cutout on active floor' : '已於目前樓層樓板建立開孔'
+      );
     },
     []
   );
@@ -769,12 +914,16 @@ export function App() {
       (s) => s.isSlab && (s.floorId ?? floors[0]?.id) === activeFloorId
     );
     if (hasSlab) {
-      setStatusMessage('目前樓層已存在樓板');
+      setStatusMessage(
+        isEnRef.current ? 'Active floor already has a slab' : '目前樓層已存在樓板'
+      );
       return;
     }
     const slab = buildSlabForFloor(activeFloorId, shapes);
     commitShapes([...shapes, slab]);
-    setStatusMessage(`已生成「${slab.name}」`);
+    setStatusMessage(
+      isEnRef.current ? `Generated slab "${translateItemName(slab.name, 'en-US')}"` : `已生成「${slab.name}」`
+    );
   }, [shapes, floors, activeFloorId, buildSlabForFloor, commitShapes]);
 
   /** 放置樓梯或電梯，並自動為上層樓板建立開孔 */
@@ -825,7 +974,9 @@ export function App() {
       }
 
       setStatusMessage(
-        `已放置「${newItem.name}」並自動在上層樓板建立樓梯/電梯井開口`
+        isEnRef.current
+          ? `Placed "${translateLabel(preset.label, 'en-US')}" and auto-cut upper slab`
+          : `已放置「${newItem.name}」並自動在上層樓板建立樓梯/電梯井開口`
       );
     },
     [floors, activeFloorId, circulations, shapes, buildSlabForFloor, commitShapes]
@@ -864,7 +1015,11 @@ export function App() {
       if (selectedCirculationId === id) {
         setSelectedCirculationId(null);
       }
-      setStatusMessage('已移除樓梯/電梯並自動補平上層樓板');
+      setStatusMessage(
+        isEnRef.current
+          ? 'Removed stair/elevator and restored upper slab'
+          : '已移除樓梯/電梯並自動補平上層樓板'
+      );
     },
     [selectedCirculationId]
   );
@@ -893,7 +1048,11 @@ export function App() {
       setSelectedFurnitureId(newFur.id);
       setPendingFurniturePreset(null);
       setActiveTool('select');
-      setStatusMessage(`已擺放「${newFur.name}」`);
+      setStatusMessage(
+        isEnRef.current
+          ? `Placed "${translateLabel(preset.label, 'en-US')}"`
+          : `已擺放「${newFur.name}」`
+      );
     },
     [activeFloorId, furnitures]
   );
@@ -930,7 +1089,7 @@ export function App() {
       if (selectedFurnitureId === id) {
         setSelectedFurnitureId(null);
       }
-      setStatusMessage('已刪除家具');
+      setStatusMessage(isEnRef.current ? 'Deleted furniture' : '已刪除家具');
     },
     [selectedFurnitureId]
   );
@@ -939,7 +1098,7 @@ export function App() {
     if (selectedModelId) {
       setImportedModels((prev) => prev.filter((m) => m.id !== selectedModelId));
       setSelectedModelId(null);
-      setStatusMessage('已刪除匯入的 3D 模型');
+      setStatusMessage(isEnRef.current ? 'Deleted imported 3D model' : '已刪除匯入的 3D 模型');
       return;
     }
     if (selectedFurnitureId) {
@@ -959,7 +1118,7 @@ export function App() {
     commitShapes(next);
     setOpenings((prev) => prev.filter((o) => o.wallId !== selectedId));
     setSelectedId(null);
-    setStatusMessage('已刪除選取項目');
+    setStatusMessage(isEnRef.current ? 'Deleted selected item' : '已刪除選取項目');
   }, [
     selectedId,
     selectedOpeningId,
@@ -1005,7 +1164,9 @@ export function App() {
       commitShapes([...shapes, item]);
       setSelectedId(item.id);
       setActiveTool('select');
-      setStatusMessage(`已新增「${item.name}」`);
+      setStatusMessage(
+        isEnRef.current ? `Added "${translateItemName(item.name, 'en-US')}"` : `已新增「${item.name}」`
+      );
     },
     [activeFloorId, shapes, commitShapes]
   );
@@ -1049,13 +1210,16 @@ export function App() {
     if (snap.floors?.length) setFloors(snap.floors);
     if (snap.activeFloorId) setActiveFloorId(snap.activeFloorId);
     if (snap.appMode) setAppMode(snap.appMode);
-    if (Array.isArray(snap.shapes)) {
-      setHistory([snap.shapes]);
-      setHistoryIndex(0);
-    }
-    setOpenings(Array.isArray(snap.openings) ? snap.openings : []);
-    setCirculations(Array.isArray(snap.circulations) ? snap.circulations : []);
-    setFurnitures(Array.isArray(snap.furnitures) ? snap.furnitures : []);
+    setHistory([
+      {
+        shapes: Array.isArray(snap.shapes) ? snap.shapes : [],
+        openings: Array.isArray(snap.openings) ? snap.openings : [],
+        circulations: Array.isArray(snap.circulations) ? snap.circulations : [],
+        furnitures: Array.isArray(snap.furnitures) ? snap.furnitures : [],
+        importedModels: [],
+      },
+    ]);
+    setHistoryIndex(0);
     if (snap.wallSettings) setWallSettings(snap.wallSettings);
     if (snap.lightConfig) setLightConfig(snap.lightConfig);
     setSelectedId(null);
@@ -1069,14 +1233,20 @@ export function App() {
     try {
       const raw = localStorage.getItem('mazyhome_autosave_draft');
       if (!raw) {
-        setStatusMessage('目前無可用的自動草稿');
+        setStatusMessage(
+          isEnRef.current ? 'No auto-saved draft available' : '目前無可用的自動草稿'
+        );
         return;
       }
       const snap = JSON.parse(raw) as ProjectSnapshot;
       applyProjectSnapshot(snap);
-      setStatusMessage('已恢復上次自動草稿');
+      setStatusMessage(
+        isEnRef.current ? 'Restored last auto-saved draft' : '已恢復上次自動草稿'
+      );
     } catch {
-      setStatusMessage('草稿資料已損壞，無法恢復');
+      setStatusMessage(
+        isEnRef.current ? 'Draft data is corrupted' : '草稿資料已損壞，無法恢復'
+      );
     }
   }, [applyProjectSnapshot]);
 
@@ -1103,7 +1273,9 @@ export function App() {
     a.download = `mazyhome-project-${Date.now()}.json`;
     a.click();
     URL.revokeObjectURL(url);
-    setStatusMessage('已儲存專案檔案 (.json)');
+    setStatusMessage(
+      isEnRef.current ? 'Saved project file (.json)' : '已儲存專案檔案 (.json)'
+    );
   }, [
     appMode,
     floors,
@@ -1119,24 +1291,32 @@ export function App() {
   const handleNewProject = useCallback(() => {
     setFloors(DEFAULT_FLOORS);
     setActiveFloorId(DEFAULT_FLOORS[0].id);
-    setHistory([[]]);
+    setHistory([
+      {
+        shapes: [],
+        openings: [],
+        circulations: [],
+        furnitures: [],
+        importedModels: [],
+      },
+    ]);
     setHistoryIndex(0);
-    setOpenings([]);
-    setCirculations([]);
-    setFurnitures([]);
-    setImportedModels([]);
     setSelectedId(null);
     setSelectedOpeningId(null);
     setSelectedCirculationId(null);
     setSelectedFurnitureId(null);
     setSelectedModelId(null);
-    setStatusMessage('已建立全新專案');
+    setStatusMessage(isEnRef.current ? 'Created new project' : '已建立全新專案');
   }, []);
 
   /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示 */
   const handleGroupSelected = useCallback(() => {
     if (selectedIds.length < 2) {
-      setStatusMessage('請先按住 Shift 點擊選取 2 個以上物件再建立群組');
+      setStatusMessage(
+        isEnRef.current
+          ? 'Hold Shift and select 2+ objects to group'
+          : '請先按住 Shift 點擊選取 2 個以上物件再建立群組'
+      );
       return;
     }
     const gid = `grp-${Date.now()}`;
@@ -1144,7 +1324,11 @@ export function App() {
     commitShapes(
       shapes.map((s) => (setIds.has(s.id) ? { ...s, groupId: gid } : s))
     );
-    setStatusMessage(`已將 ${selectedIds.length} 個物件建立群組`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Grouped ${selectedIds.length} objects`
+        : `已將 ${selectedIds.length} 個物件建立群組`
+    );
   }, [selectedIds, shapes, commitShapes]);
 
   const handleUngroupSelected = useCallback(() => {
@@ -1162,7 +1346,7 @@ export function App() {
         s.groupId && gids.has(s.groupId) ? { ...s, groupId: undefined } : s
       )
     );
-    setStatusMessage('已解散群組');
+    setStatusMessage(isEnRef.current ? 'Ungrouped objects' : '已解散群組');
   }, [selectedIds, selectedShape, shapes, commitShapes]);
 
   const handleMoveLayer = useCallback(
@@ -1174,7 +1358,15 @@ export function App() {
           const others = prev.filter((f) => f.id !== selectedFurnitureId);
           return dir === 'front' ? [...others, target] : [target, ...others];
         });
-        setStatusMessage(dir === 'front' ? '已將家具置於最上層' : '已將家具置於最底層');
+        setStatusMessage(
+          isEnRef.current
+            ? dir === 'front'
+              ? 'Brought furniture to front'
+              : 'Sent furniture to back'
+            : dir === 'front'
+              ? '已將家具置於最上層'
+              : '已將家具置於最底層'
+        );
         return;
       }
 
@@ -1211,9 +1403,13 @@ export function App() {
       );
       const label = activeGroupIds.size > 0 ? '群組物件' : '物件';
       setStatusMessage(
-        dir === 'front'
-          ? `已將${label}置於最上層（共 ${targets.length} 個）`
-          : `已將${label}置於最底層（共 ${targets.length} 個）`
+        isEnRef.current
+          ? dir === 'front'
+            ? `Brought ${targets.length} item(s) to front`
+            : `Sent ${targets.length} item(s) to back`
+          : dir === 'front'
+            ? `已將${label}置於最上層（共 ${targets.length} 個）`
+            : `已將${label}置於最底層（共 ${targets.length} 個）`
       );
     },
     [selectedId, selectedIds, selectedFurnitureId, shapes, commitShapes]
@@ -1275,7 +1471,9 @@ export function App() {
           updatedMap.has(s.id) ? { ...s, points: updatedMap.get(s.id)! } : s
         )
       );
-      setStatusMessage('已執行圖元對齊 / 等距分佈');
+      setStatusMessage(
+        isEnRef.current ? 'Aligned / distributed shapes' : '已執行圖元對齊 / 等距分佈'
+      );
     },
     [shapes, selectedIds, floors, activeFloorId, commitShapes]
   );
@@ -1286,13 +1484,17 @@ export function App() {
       shapes.map((s) => (s.id === selectedId ? { ...s, hidden: true } : s))
     );
     setSelectedId(null);
-    setStatusMessage('已隱藏選取圖元 (Shift+Ctrl+H 可全部顯示)');
+    setStatusMessage(
+      isEnRef.current
+        ? 'Hid selected shape (Shift+Ctrl+H to show all)'
+        : '已隱藏選取圖元 (Shift+Ctrl+H 可全部顯示)'
+    );
   }, [selectedId, shapes, commitShapes]);
 
   const handleShowAll = useCallback(() => {
     commitShapes(shapes.map((s) => ({ ...s, hidden: false })));
     setImportedModels((prev) => prev.map((m) => ({ ...m, hidden: false })));
-    setStatusMessage('已顯示所有隱藏圖元');
+    setStatusMessage(isEnRef.current ? 'Showed all hidden shapes' : '已顯示所有隱藏圖元');
   }, [shapes, commitShapes]);
 
   const handleExport2D = useCallback(
@@ -1305,7 +1507,9 @@ export function App() {
           a.href = url;
           a.download = `mazyhome-plan-${Date.now()}.png`;
           a.click();
-          setStatusMessage('已匯出 2D 平面圖 (.png)');
+          setStatusMessage(
+            isEnRef.current ? 'Exported 2D floorplan (.png)' : '已匯出 2D 平面圖 (.png)'
+          );
         }
         return;
       }
@@ -1320,7 +1524,11 @@ export function App() {
       a.download = `mazyhome-plan-${Date.now()}.${fmt}`;
       a.click();
       URL.revokeObjectURL(url);
-      setStatusMessage(`已匯出 ${fmt.toUpperCase()} 檔案`);
+      setStatusMessage(
+        isEnRef.current
+          ? `Exported ${fmt.toUpperCase()} file`
+          : `已匯出 ${fmt.toUpperCase()} 檔案`
+      );
     },
     [shapes]
   );
@@ -1338,7 +1546,11 @@ export function App() {
     };
     commitShapes([...shapes, copy]);
     setSelectedId(copy.id);
-    setStatusMessage(`已複製「${selectedShape.name}」`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Duplicated "${translateItemName(selectedShape.name, 'en-US')}"`
+        : `已複製「${selectedShape.name}」`
+    );
   }, [selectedShape, shapes, commitShapes]);
 
   const handleClearAll = useCallback(() => {
@@ -1358,7 +1570,9 @@ export function App() {
     setSelectedCirculationId(null);
     setPendingOpeningPreset(null);
     setPendingCirculationPreset(null);
-    setStatusMessage('已清空畫布與 3D 模型');
+    setStatusMessage(
+      isEnRef.current ? 'Cleared canvas & 3D scene' : '已清空畫布與 3D 模型'
+    );
   }, [shapes.length, openings.length, circulations.length, floors, commitShapes]);
 
   const handleConvertToWall = useCallback(() => {
@@ -1382,7 +1596,11 @@ export function App() {
         : item
     );
     commitShapes(next);
-    setStatusMessage(`已將「${selectedShape.name}」轉換為中空環形 3D 牆體`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Converted "${translateItemName(selectedShape.name, 'en-US')}" to 3D hollow wall`
+        : `已將「${selectedShape.name}」轉換為中空環形 3D 牆體`
+    );
   }, [selectedShape, shapes, wallSettings, commitShapes]);
 
   const handleChangeWallSettings = (patch: Partial<WallSettings>) => {
@@ -1422,7 +1640,11 @@ export function App() {
       metalness: preset.metalness,
       materialId: preset.materialId,
     });
-    setStatusMessage(`已套用牆體材質：${preset.label}`);
+    setStatusMessage(
+      isEnRef.current
+        ? `Applied wall material: ${translateLabel(preset.label, 'en-US')}`
+        : `已套用牆體材質：${preset.label}`
+    );
   };
 
   useEffect(() => {
@@ -1542,32 +1764,58 @@ export function App() {
 
   const handleExport = async (format: 'glb' | 'usdz') => {
     if (!exportRootRef.current) {
-      setStatusMessage('找不到 export-root 節點，無法匯出。');
+      setStatusMessage(
+        isEnRef.current
+          ? 'export-root not found, cannot export.'
+          : '找不到 export-root 節點，無法匯出。'
+      );
       return;
     }
 
     setIsExporting(format);
     setStatusMessage(
-      format === 'glb' ? '正在匯出 .glb 模型...' : '正在匯出 .usdz 模型...'
+      isEnRef.current
+        ? format === 'glb'
+          ? 'Exporting .glb model...'
+          : 'Exporting .usdz model...'
+        : format === 'glb'
+          ? '正在匯出 .glb 模型...'
+          : '正在匯出 .usdz 模型...'
     );
 
     try {
       if (format === 'glb') {
         await exportSceneToGLB(exportRootRef.current, 'mazyhome-model.glb');
-        setStatusMessage('已成功匯出 mazyhome-model.glb');
+        setStatusMessage(
+          isEnRef.current
+            ? 'Successfully exported mazyhome-model.glb'
+            : '已成功匯出 mazyhome-model.glb'
+        );
       } else {
         await exportSceneToUSDZ(exportRootRef.current, 'mazyhome-model.usdz');
-        setStatusMessage('已成功匯出 mazyhome-model.usdz');
+        setStatusMessage(
+          isEnRef.current
+            ? 'Successfully exported mazyhome-model.usdz'
+            : '已成功匯出 mazyhome-model.usdz'
+        );
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : '匯出過程發生未知錯誤';
-      setStatusMessage(`匯出失敗：${msg}`);
+      const msg =
+        err instanceof Error
+          ? err.message
+          : isEnRef.current
+            ? 'Unknown export error'
+            : '匯出過程發生未知錯誤';
+      setStatusMessage(
+        isEnRef.current ? `Export failed: ${msg}` : `匯出失敗：${msg}`
+      );
     } finally {
       setIsExporting(null);
     }
   };
 
   return (
+    <LanguageContext.Provider value={language}>
     <div className="flex h-dvh w-screen flex-col overflow-hidden overscroll-none bg-slate-950 text-slate-100">
       {/* 頂部 CAD 下拉式主選單 */}
       <TopMenuBar
@@ -1623,7 +1871,11 @@ export function App() {
           setSelectedIds(allIds);
           setSelectedId(allIds[allIds.length - 1] ?? null);
           if (allIds.length > 0) {
-            setStatusMessage(`已全選 ${allIds.length} 個圖元`);
+            setStatusMessage(
+              isEnRef.current
+                ? `Selected all ${allIds.length} items`
+                : `已全選 ${allIds.length} 個圖元`
+            );
           }
         }}
         onUndo={handleUndo}
@@ -1631,7 +1883,9 @@ export function App() {
         onCopy={() => {
           if (selectedShape) {
             setCopiedShape(selectedShape);
-            setStatusMessage('已複製選取圖元');
+            setStatusMessage(
+              isEnRef.current ? 'Copied selected shape' : '已複製選取圖元'
+            );
           }
         }}
         onPaste={() => {
@@ -1639,12 +1893,12 @@ export function App() {
           const pasted: Shape2DItem = {
             ...copiedShape,
             id: `${copiedShape.type}-${Date.now()}`,
-            name: `${copiedShape.name} (貼上)`,
+            name: `${copiedShape.name} (${isEnRef.current ? 'Copy' : '貼上'})`,
             points: copiedShape.points.map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 })),
           };
           commitShapes([...shapes, pasted]);
           setSelectedId(pasted.id);
-          setStatusMessage('已貼上圖元');
+          setStatusMessage(isEnRef.current ? 'Pasted shape' : '已貼上圖元');
         }}
         onDuplicate={handleDuplicateSelected}
         onGroup={handleGroupSelected}
@@ -1871,6 +2125,7 @@ export function App() {
             snapStep={snapStep}
             dimensionUnit={dimensionUnit}
             resolvedTheme={resolvedTheme}
+            language={language}
             canUndo={canUndo}
             canRedo={canRedo}
             onSelectShape={(id) => {
@@ -1966,7 +2221,11 @@ export function App() {
                     : item
                 );
                 commitShapes(next);
-                setStatusMessage(`已將「${target.name}」轉換為中空環形 3D 牆體`);
+                setStatusMessage(
+                  isEnRef.current
+                    ? `Converted "${translateItemName(target.name, 'en-US')}" to 3D hollow wall`
+                    : `已將「${target.name}」轉換為中空環形 3D 牆體`
+                );
               }
             }}
             onUndo={handleUndo}
@@ -1983,7 +2242,11 @@ export function App() {
               isResizingRef.current = true;
             }}
             className="group relative flex w-3 shrink-0 cursor-col-resize touch-none select-none items-center justify-center bg-slate-800 transition hover:bg-indigo-500"
-            title="左右拖曳調整分割視窗比例"
+            title={
+              language === 'en-US'
+                ? 'Drag to resize 2D / 3D split'
+                : '左右拖曳調整分割視窗比例'
+            }
           >
             <div className="h-12 w-1 rounded-full bg-slate-500 group-hover:bg-white" />
             {Math.abs(splitPercent - 50) > 1 && (
@@ -1991,7 +2254,11 @@ export function App() {
                 type="button"
                 onClick={() => setSplitPercent(50)}
                 className="absolute top-1/2 z-20 -translate-y-1/2 rounded-full border border-slate-600 bg-slate-900 px-1.5 py-0.5 text-[10px] font-mono text-slate-200 shadow-md transition hover:border-indigo-400 hover:bg-indigo-600 hover:text-white"
-                title="一鍵重設為 50% / 50% 分割比例"
+                title={
+                  language === 'en-US'
+                    ? 'Reset to 50% / 50% split'
+                    : '一鍵重設為 50% / 50% 分割比例'
+                }
               >
                 50:50
               </button>
@@ -2078,11 +2345,34 @@ export function App() {
                 setIsPanelOpen(true);
               }
             }}
-            onUpdateModel={(id, patch) =>
-              setImportedModels((prev) =>
-                prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
-              )
-            }
+            onUpdateModel={(id, patch) => {
+              const keys = Object.keys(patch);
+              const isRuntimeOnly = keys.every(
+                (k) =>
+                  k === 'currentTime' ||
+                  k === 'duration' ||
+                  k === 'parts' ||
+                  k === 'isPlaying'
+              );
+              if (isRuntimeOnly) {
+                setHistory((prev) => {
+                  const copy = [...prev];
+                  const safeIdx = Math.min(historyIndex, copy.length - 1);
+                  const curr = copy[safeIdx] ?? copy[0];
+                  copy[safeIdx] = {
+                    ...curr,
+                    importedModels: curr.importedModels.map((m) =>
+                      m.id === id ? { ...m, ...patch } : m
+                    ),
+                  };
+                  return copy;
+                });
+              } else {
+                setImportedModels((prev) =>
+                  prev.map((m) => (m.id === id ? { ...m, ...patch } : m))
+                );
+              }
+            }}
             onUpdateFurniture={handleUpdateFurniture}
             onUpdateShape={handleUpdateShapeById}
             onUpdateShapesBatch={handleUpdateShapesBatch}
@@ -2146,7 +2436,7 @@ export function App() {
               setSelectedModelId(null);
               setSelectedPartId(null);
             }
-            setStatusMessage('已刪除匯入的 3D 模型');
+            setStatusMessage(isEnRef.current ? 'Deleted imported 3D model' : '已刪除匯入的 3D 模型');
           }}
           onChangeWallSettings={handleChangeWallSettings}
           onApplyWallPreset={handleApplyWallPreset}
@@ -2155,7 +2445,11 @@ export function App() {
             setPendingFurniturePreset(null);
             setPendingOpeningPreset(preset);
             if (preset) {
-              setStatusMessage(`已選擇「${preset.label}」，請點擊左側牆體放置`);
+              setStatusMessage(
+                isEnRef.current
+                  ? `Selected "${translateLabel(preset.label, 'en-US')}": click any wall on the left to place`
+                  : `已選擇「${preset.label}」，請點擊左側牆體放置`
+              );
             }
           }}
           onSelectCirculationPreset={(preset) => {
@@ -2163,7 +2457,11 @@ export function App() {
             setPendingFurniturePreset(null);
             setPendingCirculationPreset(preset);
             if (preset) {
-              setStatusMessage(`已選擇「${preset.label}」，請點擊左側畫布放置`);
+              setStatusMessage(
+                isEnRef.current
+                  ? `Selected "${translateLabel(preset.label, 'en-US')}": click left canvas to place`
+                  : `已選擇「${preset.label}」，請點擊左側畫布放置`
+              );
             }
           }}
           onSelectFurniturePreset={(preset) => {
@@ -2172,7 +2470,9 @@ export function App() {
             setPendingFurniturePreset(preset);
             if (preset) {
               setStatusMessage(
-                `已選擇「${preset.label}」，請點擊左側畫布擺放（靠近牆體自動對齊）`
+                isEnRef.current
+                  ? `Selected "${translateLabel(preset.label, 'en-US')}": click left canvas to place (auto-aligns to walls)`
+                  : `已選擇「${preset.label}」，請點擊左側畫布擺放（靠近牆體自動對齊）`
               );
             }
           }}
@@ -2190,7 +2490,11 @@ export function App() {
             setPendingCirculationPreset(null);
             setPendingFurniturePreset(null);
             setActiveTool('floor-zone');
-            setStatusMessage('請在左側 2D 畫布拖曳框選繪製分區地板');
+            setStatusMessage(
+              isEnRef.current
+                ? 'Drag on the 2D canvas to draw a floor zone'
+                : '請在左側 2D 畫布拖曳框選繪製分區地板'
+            );
           }}
         />
       </div>
@@ -2215,9 +2519,17 @@ export function App() {
           try {
             const text = await file.text();
             applyProjectSnapshot(JSON.parse(text) as ProjectSnapshot);
-            setStatusMessage(`已開啟專案：${file.name}`);
+            setStatusMessage(
+              isEnRef.current
+                ? `Opened project: ${file.name}`
+                : `已開啟專案：${file.name}`
+            );
           } catch {
-            setStatusMessage('專案檔案格式錯誤，無法開啟');
+            setStatusMessage(
+              isEnRef.current
+                ? 'Invalid project file format'
+                : '專案檔案格式錯誤，無法開啟'
+            );
           }
         }}
       />
@@ -2232,7 +2544,11 @@ export function App() {
           if (!file) return;
           const ext = file.name.split('.').pop()?.toLowerCase();
           if (ext === 'dwg') {
-            alert('偵測到 DWG 檔案。由於 DWG 為加密二進位格式，請先將其另存為 DXF 或 SVG 格式後匯入。');
+            alert(
+              isEnRef.current
+                ? 'DWG file detected. Since DWG is a proprietary binary format, please export it as DXF or SVG before importing.'
+                : '偵測到 DWG 檔案。由於 DWG 為加密二進位格式，請先將其另存為 DXF 或 SVG 格式後匯入。'
+            );
             return;
           }
           const text = await file.text();
@@ -2241,11 +2557,19 @@ export function App() {
               ? parseSvgToShapes(text, activeFloorId, appMode === 'architecture')
               : parseDxfToShapes(text, activeFloorId, appMode === 'architecture');
           if (imported.length === 0) {
-            setStatusMessage('檔案中未解析出有效幾何線條');
+            setStatusMessage(
+              isEnRef.current
+                ? 'No valid geometry lines found in file'
+                : '檔案中未解析出有效幾何線條'
+            );
             return;
           }
           commitShapes([...shapes, ...imported]);
-          setStatusMessage(`已匯入 ${imported.length} 個 2D 向量圖元`);
+          setStatusMessage(
+            isEnRef.current
+              ? `Imported ${imported.length} 2D vector shape(s)`
+              : `已匯入 ${imported.length} 個 2D 向量圖元`
+          );
         }}
       />
       <input
@@ -2258,7 +2582,11 @@ export function App() {
           e.target.value = '';
           if (!file) return;
           try {
-            setStatusMessage(`正在載入 ${file.name} 並生成 2D 上視圖...`);
+            setStatusMessage(
+              isEnRef.current
+                ? `Loading ${file.name} and generating 2D top view...`
+                : `正在載入 ${file.name} 並生成 2D 上視圖...`
+            );
             const model = await import3DModelWithTopView(file, activeFloorId);
             setImportedModels((prev) => [...prev, model]);
             setSelectedModelId(model.id);
@@ -2266,10 +2594,16 @@ export function App() {
             setSidebarTab('furniture');
             setIsPanelOpen(true);
             setStatusMessage(
-              `已匯入 3D 模型「${model.name}」${model.availableAnimations.length > 0 ? `（含 ${model.availableAnimations.length} 組動畫）` : ''}`
+              isEnRef.current
+                ? `Imported 3D model "${model.name}"${model.availableAnimations.length > 0 ? ` (${model.availableAnimations.length} animation clip(s))` : ''}`
+                : `已匯入 3D 模型「${model.name}」${model.availableAnimations.length > 0 ? `（含 ${model.availableAnimations.length} 組動畫）` : ''}`
             );
           } catch {
-            setStatusMessage('匯入 3D 模型失敗，請確認檔案格式正確');
+            setStatusMessage(
+              isEnRef.current
+                ? 'Failed to import 3D model, please verify file format'
+                : '匯入 3D 模型失敗，請確認檔案格式正確'
+            );
           }
         }}
       />
@@ -2310,10 +2644,15 @@ export function App() {
         onSaved={(keys, cfg) => {
           setAiProviderConfig(cfg);
           setHasAiKey(Boolean(keys.gemini || keys.openai || keys.anthropic));
-          setStatusMessage('已儲存 AI 渲染 API Key 與模型設定');
+          setStatusMessage(
+            isEnRef.current
+              ? 'Saved AI Render API Key & model settings'
+              : '已儲存 AI 渲染 API Key 與模型設定'
+          );
         }}
       />
     </div>
+    </LanguageContext.Provider>
   );
 }
 

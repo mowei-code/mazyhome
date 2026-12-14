@@ -1,15 +1,21 @@
 import React, { useRef, useState } from 'react';
 import { RotateCcw } from 'lucide-react';
 
+import { useLanguage, type AppLanguage } from '../utils/i18n';
+
 interface Compass2DOverlayProps {
   northAngleDeg: number;
   onChangeNorthAngle: (deg: number) => void;
   offsetTop?: boolean;
+  language?: AppLanguage;
 }
 
-const getDirectionLabel = (deg: number): string => {
+const getDirectionLabel = (deg: number, language: AppLanguage): string => {
   const norm = ((deg % 360) + 360) % 360;
-  const labels = ['正北', '東北', '正東', '東南', '正南', '西南', '正西', '西北'];
+  const labels =
+    language === 'en-US'
+      ? ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+      : ['正北', '東北', '正東', '東南', '正南', '西南', '正西', '西北'];
   const idx = Math.round(norm / 45) % 8;
   return labels[idx];
 };
@@ -24,7 +30,9 @@ export const Compass2DOverlay: React.FC<Compass2DOverlayProps> = ({
   northAngleDeg,
   onChangeNorthAngle,
   offsetTop = false,
+  language: propLang,
 }) => {
+  const { language, isEn } = useLanguage(propLang);
   const dialRef = useRef<HTMLDivElement>(null);
   const lastAngleRef = useRef<number | null>(null);
   const rawAngleRef = useRef<number>(northAngleDeg);
@@ -106,7 +114,11 @@ export const Compass2DOverlay: React.FC<Compass2DOverlayProps> = ({
           e.stopPropagation();
           onChangeNorthAngle(0);
         }}
-        title="按住拖曳旋轉建築正北方向（Shift 吸附 15° · 雙擊歸正 0° · 同步至 3D 羅盤與日照）"
+        title={
+          isEn
+            ? 'Drag to rotate North direction (Shift snaps 15° · Double-click to reset 0°)'
+            : '按住拖曳旋轉建築正北方向（Shift 吸附 15° · 雙擊歸正 0° · 同步至 3D 羅盤與日照）'
+        }
         className={`relative flex h-16 w-16 items-center justify-center rounded-full border-2 backdrop-blur-md transition ${
           isDragging
             ? 'cursor-grabbing border-sky-400 bg-slate-900/90 shadow-[0_0_16px_rgba(56,189,248,0.65)] ring-2 ring-sky-300/50'
@@ -171,7 +183,15 @@ export const Compass2DOverlay: React.FC<Compass2DOverlayProps> = ({
           e.stopPropagation();
           onChangeNorthAngle(0);
         }}
-        title={displayDeg === 0 ? '目前為正北 0°' : '點擊歸正回 0° 正北'}
+        title={
+          isEn
+            ? displayDeg === 0
+              ? 'Currently True North 0°'
+              : 'Click to reset to 0° North'
+            : displayDeg === 0
+              ? '目前為正北 0°'
+              : '點擊歸正回 0° 正北'
+        }
         className={`flex items-center gap-1 rounded-full border px-2 py-0.5 text-[10px] font-medium shadow backdrop-blur-md transition ${
           displayDeg !== 0
             ? 'border-sky-500/60 bg-slate-900/90 text-sky-200 hover:bg-sky-600/80 hover:text-white'
@@ -179,7 +199,7 @@ export const Compass2DOverlay: React.FC<Compass2DOverlayProps> = ({
         }`}
       >
         <span>
-          {getDirectionLabel(displayDeg)} {displayDeg}°
+          {getDirectionLabel(displayDeg, language)} {displayDeg}°
         </span>
         {displayDeg !== 0 && <RotateCcw className="h-2.5 w-2.5" />}
       </button>

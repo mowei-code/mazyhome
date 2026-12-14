@@ -28,8 +28,10 @@ import {
   type ModelPartOverride,
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
+import { translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 
 interface FurnitureTabProps {
+  language?: AppLanguage;
   pendingFurniturePreset: FurniturePreset | null;
   selectedFurniture: FurnitureItem | null;
   importedModels: ImportedModelItem[];
@@ -66,6 +68,7 @@ function findPartById(parts: ModelPartInfo[], id: string): ModelPartInfo | null 
  * 分頁 B：設備元件（整合匯入 .GLB 模型與父子組件清單 + 4 個空間設備次目錄）
  */
 export const FurnitureTab: React.FC<FurnitureTabProps> = ({
+  language = 'zh-TW',
   pendingFurniturePreset,
   selectedFurniture,
   importedModels,
@@ -79,6 +82,13 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   onUpdateModel,
   onDeleteModel,
 }) => {
+  const isEn = language === 'en-US';
+  const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
+    living: isEn ? 'Living Room' : '客廳家具',
+    bedroom: isEn ? 'Bedroom' : '臥室家具',
+    dining: isEn ? 'Dining & Kitchen' : '餐廚家具',
+    bathroom: isEn ? 'Bathroom' : '衛浴設備',
+  };
   const [openCat, setOpenCat] = useState<'models' | FurnitureCategory | null>(
     'models'
   );
@@ -145,7 +155,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                 }))
               }
               className="rounded p-0.5 text-slate-400 hover:bg-slate-700 hover:text-white"
-              title="展開/收合子組件"
+              title={isEn ? 'Expand/Collapse Sub-parts' : '展開/收合子組件'}
             >
               {isExpanded ? (
                 <ChevronDown className="h-3 w-3" />
@@ -176,7 +186,15 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               updatePartOverride(model, part.id, { visible: !partVisible })
             }
             className="rounded p-0.5 text-slate-400 hover:text-white"
-            title={partVisible ? '隱藏此組件' : '顯示此組件'}
+            title={
+              isEn
+                ? partVisible
+                  ? 'Hide Part'
+                  : 'Show Part'
+                : partVisible
+                  ? '隱藏此組件'
+                  : '顯示此組件'
+            }
           >
             {partVisible ? (
               <Eye className="h-3 w-3 text-emerald-400" />
@@ -200,13 +218,13 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
         <div className="space-y-2 rounded-lg border border-emerald-500/40 bg-emerald-950/20 p-2.5">
           <div className="flex items-center justify-between">
             <span className="truncate font-semibold text-emerald-200">
-              {selectedFurniture.name}
+              {translateItemName(selectedFurniture.name, language)}
             </span>
             <button
               type="button"
               onClick={() => onDeleteFurniture(selectedFurniture.id)}
               className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-              title="刪除設備"
+              title={isEn ? 'Delete Component' : '刪除設備'}
             >
               <Trash2 className="h-3.5 w-3.5" />
             </button>
@@ -214,7 +232,9 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
 
           <div className="grid grid-cols-3 gap-1.5">
             <div>
-              <span className="mb-0.5 block text-[10px] text-slate-400">寬(cm)</span>
+              <span className="mb-0.5 block text-[10px] text-slate-400">
+                {isEn ? 'W (cm)' : '寬(cm)'}
+              </span>
               <input
                 type="number"
                 min={20}
@@ -230,7 +250,9 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               />
             </div>
             <div>
-              <span className="mb-0.5 block text-[10px] text-slate-400">長(cm)</span>
+              <span className="mb-0.5 block text-[10px] text-slate-400">
+                {isEn ? 'D (cm)' : '長(cm)'}
+              </span>
               <input
                 type="number"
                 min={20}
@@ -246,7 +268,9 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               />
             </div>
             <div>
-              <span className="mb-0.5 block text-[10px] text-slate-400">高(cm)</span>
+              <span className="mb-0.5 block text-[10px] text-slate-400">
+                {isEn ? 'H (cm)' : '高(cm)'}
+              </span>
               <input
                 type="number"
                 min={20}
@@ -302,7 +326,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                   className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
                   style={{ backgroundColor: mat.color }}
                 />
-                <span className="truncate">{mat.label}</span>
+                <span className="truncate">{translateLabel(mat.label, language)}</span>
               </button>
             ))}
           </div>
@@ -315,7 +339,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
         return (
           <SubMenuCard
             key={cat.id}
-            title={cat.label}
+            title={CATEGORY_LABELS[cat.id]}
             icon={CATEGORY_ICONS[cat.id]}
             badge={`${items.length}`}
             isOpen={openCat === cat.id}
@@ -338,7 +362,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                     }`}
                   >
                     <span className="text-[11px] font-medium leading-tight">
-                      {preset.label}
+                      {translateLabel(preset.label, language)}
                     </span>
                     <span className="text-[9px] text-slate-500">
                       {preset.widthCm}×{preset.depthCm}cm
@@ -353,7 +377,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
 
       {/* 匯入 .GLB 模型與父子組件清單（置於設備元件下方） */}
       <SubMenuCard
-        title="匯入 3D 模型與組件"
+        title={isEn ? 'Imported 3D Models & Parts' : '匯入 3D 模型與組件'}
         icon={<Box className="h-3.5 w-3.5 text-amber-400" />}
         badge={`${importedModels.length}`}
         isOpen={openCat === 'models'}
@@ -365,12 +389,12 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
           className="flex w-full items-center justify-center gap-1.5 rounded-md border border-amber-500/40 bg-amber-600/20 py-1.5 text-[11px] font-medium text-amber-200 transition hover:bg-amber-600/35"
         >
           <Upload className="h-3.5 w-3.5" />
-          匯入 .GLB / .FBX / .USDZ
+          {isEn ? 'Import .GLB / .FBX / .USDZ' : '匯入 .GLB / .FBX / .USDZ'}
         </button>
 
         {importedModels.length === 0 ? (
           <div className="py-2 text-center text-[10px] text-slate-500">
-            尚未匯入外部 3D 模型
+            {isEn ? 'No external 3D models imported' : '尚未匯入外部 3D 模型'}
           </div>
         ) : (
           <div className="space-y-1.5">
@@ -395,7 +419,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                           }))
                         }
                         className="rounded p-0.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-                        title="展開/收合組件樹"
+                        title={isEn ? 'Expand/Collapse Part Tree' : '展開/收合組件樹'}
                       >
                         {isModelOpen ? (
                           <ChevronDown className="h-3.5 w-3.5" />
@@ -426,7 +450,15 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                         onUpdateModel(model.id, { hidden: !model.hidden })
                       }
                       className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                      title={model.hidden ? '顯示模型' : '隱藏模型'}
+                      title={
+                        isEn
+                          ? model.hidden
+                            ? 'Show Model'
+                            : 'Hide Model'
+                          : model.hidden
+                            ? '顯示模型'
+                            : '隱藏模型'
+                      }
                     >
                       {model.hidden ? (
                         <EyeOff className="h-3 w-3 text-slate-500" />
@@ -438,7 +470,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                       type="button"
                       onClick={() => onDeleteModel(model.id)}
                       className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-                      title="刪除模型"
+                      title={isEn ? 'Delete Model' : '刪除模型'}
                     >
                       <Trash2 className="h-3 w-3" />
                     </button>
@@ -460,7 +492,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
           <div className="space-y-2 rounded-md border border-indigo-500/40 bg-indigo-950/30 p-2">
             <div className="flex items-center justify-between">
               <span className="truncate text-[11px] font-semibold text-indigo-200">
-                組件：
+                {isEn ? 'Part: ' : '組件：'}
                 {findPartById(activeModel.parts ?? [], selectedPartId)?.name ??
                   selectedPartId}
               </span>
@@ -479,12 +511,14 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                 className="flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700"
               >
                 <RotateCcw className="h-2.5 w-2.5" />
-                重設
+                {isEn ? 'Reset' : '重設'}
               </button>
             </div>
 
             <div className="flex items-center justify-between text-[11px]">
-              <span className="text-slate-400">組件顏色</span>
+              <span className="text-slate-400">
+                {isEn ? 'Part Color' : '組件顏色'}
+              </span>
               <input
                 type="color"
                 value={activePartOverride?.color ?? '#cbd5e1'}
@@ -500,7 +534,8 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5 text-[10px]">
               <div>
                 <span className="text-slate-400">
-                  粗糙 {(activePartOverride?.roughness ?? 0.65).toFixed(2)}
+                  {isEn ? 'Roughness ' : '粗糙 '}
+                  {(activePartOverride?.roughness ?? 0.65).toFixed(2)}
                 </span>
                 <input
                   type="range"
@@ -518,7 +553,8 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               </div>
               <div>
                 <span className="text-slate-400">
-                  金屬 {(activePartOverride?.metalness ?? 0.1).toFixed(2)}
+                  {isEn ? 'Metalness ' : '金屬 '}
+                  {(activePartOverride?.metalness ?? 0.1).toFixed(2)}
                 </span>
                 <input
                   type="range"

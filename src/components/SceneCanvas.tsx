@@ -1533,9 +1533,19 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         importedModels.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="rounded-lg border border-slate-800 bg-slate-900/80 px-4 py-3 text-center text-xs text-slate-300 backdrop-blur">
-            請在左側 2D 畫布繪製圖形或建築牆體，
-            <br />
-            右側將即時透過 ExtrudeGeometry 生成多樓層 3D 立體模型。
+            {language === 'en-US' ? (
+              <>
+                Draw shapes or walls on the 2D canvas on the left,
+                <br />
+                and multi-floor 3D models will update here in real time.
+              </>
+            ) : (
+              <>
+                請在左側 2D 畫布繪製圖形或建築牆體，
+                <br />
+                右側將即時透過 ExtrudeGeometry 生成多樓層 3D 立體模型。
+              </>
+            )}
           </div>
         </div>
       )}

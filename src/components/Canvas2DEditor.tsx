@@ -50,6 +50,7 @@ import {
   drawImportedModelTopView,
   formatDimensionLabel,
 } from '../utils/canvasAnnotations';
+import { translateLabel, type AppLanguage } from '../utils/i18n';
 import { drawFurnitureSymbol, getFurnitureFootprint } from '../utils/furniture2d';
 import {
   generateArcPoints,
@@ -112,6 +113,7 @@ interface Canvas2DEditorProps {
   snapStep?: number;
   dimensionUnit?: DimensionUnit;
   resolvedTheme?: 'light' | 'dark';
+  language?: AppLanguage;
   canUndo: boolean;
   canRedo: boolean;
   onSelectShape: (id: string | null) => void;
@@ -293,6 +295,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   snapStep = 0.5,
   dimensionUnit = 'cm',
   resolvedTheme = 'dark',
+  language = 'zh-TW',
   canUndo,
   canRedo,
   onSelectShape,
@@ -767,7 +770,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
       // 4. 即時顯示距離牆體左右兩端點的公分數
       if (showDistLabel) {
-        const label = `左側 ${pose.leftDistCm} cm | 右側 ${pose.rightDistCm} cm`;
+        const label =
+          language === 'en-US'
+            ? `L ${pose.leftDistCm} cm | R ${pose.rightDistCm} cm`
+            : `左側 ${pose.leftDistCm} cm | 右側 ${pose.rightDistCm} cm`;
         ctx.save();
         ctx.font = '600 11px sans-serif';
         const tw = ctx.measureText(label).width + 12;
@@ -896,7 +902,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.fillStyle = '#e0f2fe';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('電梯', 0, -wPx / 2 - 8);
+        ctx.fillText(language === 'en-US' ? 'Elevator' : '電梯', 0, -wPx / 2 - 8);
         ctx.restore();
         return;
       }
@@ -995,7 +1001,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
         ctx.fillText(
-          item.type === 'l-stair' ? 'L梯 UP' : 'U梯 UP',
+          item.type === 'l-stair'
+            ? language === 'en-US'
+              ? 'L-Stair UP'
+              : 'L梯 UP'
+            : language === 'en-US'
+              ? 'U-Stair UP'
+              : 'U梯 UP',
           sc.x,
           sc.y + 4
         );
@@ -1114,7 +1126,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.fillStyle = '#fda4af';
         ctx.font = 'bold 11px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText('樓板開孔', avgX, avgY + 4);
+        ctx.fillText(language === 'en-US' ? 'Slab Cutout' : '樓板開孔', avgX, avgY + 4);
         ctx.restore();
       });
     }
@@ -1423,7 +1435,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       if (isSnappingStart && polyPoints.length >= 3) {
         ctx.fillStyle = '#34d399';
         ctx.font = 'bold 12px sans-serif';
-        ctx.fillText('點擊起點閉合', screenPts[0].x + 10, screenPts[0].y + 16);
+        ctx.fillText(
+          language === 'en-US' ? 'Click start to close' : '點擊起點閉合',
+          screenPts[0].x + 10,
+          screenPts[0].y + 16
+        );
       }
     }
 
@@ -1479,7 +1495,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.stroke();
       ctx.fillStyle = '#34d399';
       ctx.font = 'bold 11px sans-serif';
-      ctx.fillText('吸附端點', sc.x + 10, sc.y - 10);
+      ctx.fillText(language === 'en-US' ? 'Snap Corner' : '吸附端點', sc.x + 10, sc.y - 10);
       ctx.restore();
     }
 
@@ -1511,7 +1527,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (s.groupId) {
           ctx.fillStyle = '#c084fc';
           ctx.font = 'bold 10px sans-serif';
-          ctx.fillText('群組', tl.x - pad, tl.y - pad - 4);
+          ctx.fillText(language === 'en-US' ? 'Group' : '群組', tl.x - pad, tl.y - pad - 4);
         }
         ctx.restore();
       });
@@ -2140,7 +2156,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     }
 
     if (activeTool === 'text') {
-      const txt = window.prompt('輸入文字註解：', '客廳 Living Room');
+      const txt = window.prompt(
+        language === 'en-US' ? 'Enter text annotation:' : '輸入文字註解：',
+        language === 'en-US' ? 'Living Room' : '客廳 Living Room'
+      );
       if (txt !== null && txt.trim()) {
         onCreateAnnotation('text', [snappedWorld], txt.trim());
       }
@@ -2588,7 +2607,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (len >= 0.15) {
           let labelText: string | undefined;
           if (activeTool === 'leader') {
-            labelText = window.prompt('輸入引線說明文字：', '材質說明') ?? '引線說明';
+            labelText =
+              window.prompt(
+                language === 'en-US' ? 'Enter leader callout text:' : '輸入引線說明文字：',
+                language === 'en-US' ? 'Material Note' : '材質說明'
+              ) ?? (language === 'en-US' ? 'Material Note' : '引線說明');
           }
           onCreateAnnotation(activeTool, previewPoints, labelText);
         }
@@ -2758,7 +2781,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }}
           onDoubleClick={() => setToolbarPos(null)}
           className="flex cursor-grab items-center justify-center rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-slate-200 active:cursor-grabbing"
-          title="拖曳移動工具列（雙擊恢復居中）"
+          title={
+            language === 'en-US'
+              ? 'Drag to move toolbar (Double-click to reset)'
+              : '拖曳移動工具列（雙擊恢復居中）'
+          }
         >
           <GripVertical className="h-4 w-4" />
         </div>
@@ -2767,7 +2794,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('select')}
           className={toolButtonClass(activeTool === 'select' && !pendingOpeningPreset)}
-          title="選取 / 移動圖形、牆體與門窗"
+          title={
+            language === 'en-US'
+              ? 'Select / Move shapes, walls & openings'
+              : '選取 / 移動圖形、牆體與門窗'
+          }
         >
           <MousePointer2 className="h-4 w-4" />
         </button>
@@ -2785,9 +2816,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           onClick={() => onChangeTool('polygon')}
           className={toolButtonClass(activeTool === 'polygon' && !pendingOpeningPreset)}
           title={
-            isDirectWall
-              ? '直線 / 折線牆工具（雙擊或 Enter 完成牆段）'
-              : '多邊形 / 折線工具'
+            language === 'en-US'
+              ? isDirectWall
+                ? 'Line / Polyline Wall Tool (Double-click or Enter to finish)'
+                : 'Polygon / Polyline Tool'
+              : isDirectWall
+                ? '直線 / 折線牆工具（雙擊或 Enter 完成牆段）'
+                : '多邊形 / 折線工具'
           }
         >
           <PolylineIcon className="h-4 w-4" />
@@ -2797,7 +2832,15 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('freehand')}
           className={toolButtonClass(activeTool === 'freehand' && !pendingOpeningPreset)}
-          title={isDirectWall ? '自由曲線牆工具' : '自由曲線工具'}
+          title={
+            language === 'en-US'
+              ? isDirectWall
+                ? 'Freehand Wall Tool'
+                : 'Freehand Curve Tool'
+              : isDirectWall
+                ? '自由曲線牆工具'
+                : '自由曲線工具'
+          }
         >
           <PenTool className="h-4 w-4" />
         </button>
@@ -2806,7 +2849,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('arc')}
           className={toolButtonClass(activeTool === 'arc' && !pendingOpeningPreset)}
-          title="圓弧線工具（弧形牆體）"
+          title={
+            language === 'en-US'
+              ? 'Arc Tool (Curved Wall)'
+              : '圓弧線工具（弧形牆體）'
+          }
         >
           <ArcIcon className="h-4 w-4" />
         </button>
@@ -2815,7 +2862,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('rectangle')}
           className={toolButtonClass(activeTool === 'rectangle' && !pendingOpeningPreset)}
-          title="矩形工具（按住 Shift 鎖定正方形）"
+          title={
+            language === 'en-US'
+              ? 'Rectangle Tool (Hold Shift for square)'
+              : '矩形工具（按住 Shift 鎖定正方形）'
+          }
         >
           <Square className="h-4 w-4" />
         </button>
@@ -2825,7 +2876,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             type="button"
             onClick={() => onChangeTool('slab-cutout')}
             className={toolButtonClass(activeTool === 'slab-cutout' && !pendingOpeningPreset)}
-            title="樓板挖洞工具（於 2F 以上拉出樓梯口或挑高天井開孔）"
+            title={
+              language === 'en-US'
+                ? 'Slab Cutout Tool (Create stairwells or voids on 2F+)'
+                : '樓板挖洞工具（於 2F 以上拉出樓梯口或挑高天井開孔）'
+            }
           >
             <Scissors className="h-4 w-4 text-rose-400" />
           </button>
@@ -2835,7 +2890,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('circle')}
           className={toolButtonClass(activeTool === 'circle' && !pendingOpeningPreset)}
-          title="圓形工具"
+          title={language === 'en-US' ? 'Circle Tool' : '圓形工具'}
         >
           <Circle className="h-4 w-4" />
         </button>
@@ -2844,7 +2899,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => onChangeTool('semicircle')}
           className={toolButtonClass(activeTool === 'semicircle' && !pendingOpeningPreset)}
-          title="半圓形工具"
+          title={language === 'en-US' ? 'Semicircle Tool' : '半圓形工具'}
         >
           <SemicircleIcon className="h-4 w-4" />
         </button>
@@ -2854,7 +2909,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             type="button"
             onClick={() => setShowGeoMenu((v) => !v)}
             className={toolButtonClass(isGeoToolActive && !pendingOpeningPreset)}
-            title="常用幾何（正五邊形 / 正六邊形 / 五角星）"
+            title={
+              language === 'en-US'
+                ? 'Geometry Shapes (Pentagon / Hexagon / Star)'
+                : '常用幾何（正五邊形 / 正六邊形 / 五角星）'
+            }
           >
             {activeTool === 'pentagon' ? (
               <Pentagon className="h-4 w-4" />
@@ -2880,7 +2939,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
               >
                 <Pentagon className="h-3.5 w-3.5 text-indigo-400" />
-                正五邊形
+                {language === 'en-US' ? 'Pentagon' : '正五邊形'}
               </button>
               <button
                 type="button"
@@ -2891,7 +2950,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
               >
                 <Hexagon className="h-3.5 w-3.5 text-sky-400" />
-                正六邊形
+                {language === 'en-US' ? 'Hexagon' : '正六邊形'}
               </button>
               <button
                 type="button"
@@ -2902,7 +2961,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
               >
                 <Star className="h-3.5 w-3.5 text-amber-400" />
-                五角星
+                {language === 'en-US' ? 'Star' : '五角星'}
               </button>
             </div>
           )}
@@ -2912,7 +2971,15 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={onToggleCompass}
           className={toolButtonClass(showCompass)}
-          title={showCompass ? '隱藏右上角指南針' : '顯示右上角指南針'}
+          title={
+            language === 'en-US'
+              ? showCompass
+                ? 'Hide Top-Right Compass'
+                : 'Show Top-Right Compass'
+              : showCompass
+                ? '隱藏右上角指南針'
+                : '顯示右上角指南針'
+          }
         >
           <Compass className="h-4 w-4" />
         </button>
@@ -2930,7 +2997,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           disabled={!canUndo}
           onClick={onUndo}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
-          title="復原上一步（Ctrl+Z / Cmd+Z）"
+          title={
+            language === 'en-US'
+              ? 'Undo (Ctrl+Z / Cmd+Z)'
+              : '復原上一步（Ctrl+Z / Cmd+Z）'
+          }
         >
           <Undo2 className="h-4 w-4" />
         </button>
@@ -2940,7 +3011,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           disabled={!canRedo}
           onClick={onRedo}
           className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
-          title="重做（Ctrl+Shift+Z / Ctrl+Y）"
+          title={
+            language === 'en-US'
+              ? 'Redo (Ctrl+Shift+Z / Ctrl+Y)'
+              : '重做（Ctrl+Shift+Z / Ctrl+Y）'
+          }
         >
           <Redo2 className="h-4 w-4" />
         </button>
@@ -2962,9 +3037,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
           className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-300 transition hover:bg-slate-800 hover:text-white"
           title={
-            toolbarLayout === 'horizontal'
-              ? '切換為左側直立工具列'
-              : '切換為頂部橫式工具列'
+            language === 'en-US'
+              ? toolbarLayout === 'horizontal'
+                ? 'Switch to Vertical Left Toolbar'
+                : 'Switch to Horizontal Top Toolbar'
+              : toolbarLayout === 'horizontal'
+                ? '切換為左側直立工具列'
+                : '切換為頂部橫式工具列'
           }
         >
           {toolbarLayout === 'horizontal' ? (
@@ -2980,7 +3059,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {pendingOpeningPreset && (
         <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-amber-500/50 bg-slate-900/90 px-3 py-1.5 text-xs text-amber-200 shadow-lg backdrop-blur-md">
           <span>
-            正在放置「{pendingOpeningPreset.label}」：將滑鼠移至任意牆體上點擊放置
+            {language === 'en-US'
+              ? `Placing "${translateLabel(pendingOpeningPreset.label, language)}": Hover & click any wall to place`
+              : `正在放置「${pendingOpeningPreset.label}」：將滑鼠移至任意牆體上點擊放置`}
           </span>
           <button
             type="button"
@@ -2989,7 +3070,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               setPendingWallSnap(null);
             }}
             className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
-            title="取消放置 (Esc)"
+            title={language === 'en-US' ? 'Cancel (Esc)' : '取消放置 (Esc)'}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -2999,7 +3080,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {pendingCirculationPreset && (
         <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-sky-500/50 bg-slate-900/90 px-3 py-1.5 text-xs text-sky-200 shadow-lg backdrop-blur-md">
           <span>
-            正在放置「{pendingCirculationPreset.label}」：點擊畫布放置（靠近牆體自動平行對齊）
+            {language === 'en-US'
+              ? `Placing "${translateLabel(pendingCirculationPreset.label, language)}": Click canvas to place (auto-aligns near walls)`
+              : `正在放置「${pendingCirculationPreset.label}」：點擊畫布放置（靠近牆體自動平行對齊）`}
           </span>
           <button
             type="button"
@@ -3008,7 +3091,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               setPendingCircPreview(null);
             }}
             className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
-            title="取消放置 (Esc)"
+            title={language === 'en-US' ? 'Cancel (Esc)' : '取消放置 (Esc)'}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -3018,7 +3101,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {pendingFurniturePreset && (
         <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-emerald-500/50 bg-slate-900/90 px-3 py-1.5 text-xs text-emerald-200 shadow-lg backdrop-blur-md">
           <span>
-            正在放置「{pendingFurniturePreset.label}」：點擊畫布放置（靠近牆體自動平行吸附）
+            {language === 'en-US'
+              ? `Placing "${translateLabel(pendingFurniturePreset.label, language)}": Click canvas to place (auto-snaps to walls)`
+              : `正在放置「${pendingFurniturePreset.label}」：點擊畫布放置（靠近牆體自動平行吸附）`}
           </span>
           <button
             type="button"
@@ -3027,7 +3112,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               setPendingFurniturePreview(null);
             }}
             className="rounded bg-slate-800 p-1 text-slate-300 hover:bg-slate-700 hover:text-white"
-            title="取消放置 (Esc)"
+            title={language === 'en-US' ? 'Cancel (Esc)' : '取消放置 (Esc)'}
           >
             <X className="h-3.5 w-3.5" />
           </button>
@@ -3036,14 +3121,18 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
       {isDirectWall && !pendingOpeningPreset && activeTool === 'polygon' && polyPoints.length >= 2 && (
         <div className="absolute left-3 top-16 z-10 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/85 px-3 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
-          <span>繪製牆體中（{polyPoints.length} 點）</span>
+          <span>
+            {language === 'en-US'
+              ? `Drawing walls (${polyPoints.length} pts)`
+              : `繪製牆體中（${polyPoints.length} 點）`}
+          </span>
           <button
             type="button"
             onClick={() => finishPolyline(polyPoints, false)}
             className="flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-white hover:bg-emerald-500"
           >
             <Check className="h-3.5 w-3.5" />
-            完成牆段
+            {language === 'en-US' ? 'Finish Wall' : '完成牆段'}
           </button>
         </div>
       )}
@@ -3057,7 +3146,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               onChange={(e) => setFreehandAutoClose(e.target.checked)}
               className="rounded border-slate-600 bg-slate-800 accent-indigo-500"
             />
-            <span>自由曲線放開自動閉合</span>
+            <span>
+              {language === 'en-US'
+                ? 'Auto-close freehand curve on release'
+                : '自由曲線放開自動閉合'}
+            </span>
           </label>
         </div>
       )}
@@ -3069,7 +3162,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div className="absolute bottom-12 left-3 z-10 flex flex-wrap items-center gap-1 rounded-lg border border-slate-700/70 bg-slate-900/85 px-2 py-1 text-xs backdrop-blur-md">
           {selectedIds.length > 1 && (
             <span className="rounded bg-indigo-600/30 px-1.5 py-0.5 text-[10px] font-medium text-indigo-200">
-              已選 {selectedIds.length} 項
+              {language === 'en-US'
+                ? `${selectedIds.length} selected`
+                : `已選 ${selectedIds.length} 項`}
             </span>
           )}
           {selectedId && (
@@ -3079,7 +3174,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               className="flex items-center gap-1 rounded px-2 py-1 text-slate-200 transition hover:bg-slate-800"
             >
               <Copy className="h-3.5 w-3.5 text-sky-400" />
-              複製
+              {language === 'en-US' ? 'Dup' : '複製'}
             </button>
           )}
           {selectedId && onMoveToFront && (
@@ -3087,10 +3182,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               type="button"
               onClick={onMoveToFront}
               className="flex items-center gap-1 rounded px-2 py-1 text-slate-200 transition hover:bg-slate-800"
-              title="置於最上層 (Ctrl+])"
+              title={language === 'en-US' ? 'Bring to Front (Ctrl+])' : '置於最上層 (Ctrl+])'}
             >
               <ArrowUpToLine className="h-3.5 w-3.5 text-emerald-400" />
-              置前
+              {language === 'en-US' ? 'Front' : '置前'}
             </button>
           )}
           {selectedId && onMoveToBack && (
@@ -3098,10 +3193,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               type="button"
               onClick={onMoveToBack}
               className="flex items-center gap-1 rounded px-2 py-1 text-slate-200 transition hover:bg-slate-800"
-              title="置於最底層 (Ctrl+[)"
+              title={language === 'en-US' ? 'Send to Back (Ctrl+[)' : '置於最底層 (Ctrl+[)'}
             >
               <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
-              置後
+              {language === 'en-US' ? 'Back' : '置後'}
             </button>
           )}
           {selectedIds.length >= 2 && onGroupSelected && (
@@ -3109,10 +3204,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               type="button"
               onClick={onGroupSelected}
               className="flex items-center gap-1 rounded bg-indigo-600/30 px-2 py-1 text-indigo-200 transition hover:bg-indigo-600/50"
-              title="建立群組 (Ctrl+G)"
+              title={language === 'en-US' ? 'Group (Ctrl+G)' : '建立群組 (Ctrl+G)'}
             >
               <Group className="h-3.5 w-3.5" />
-              群組
+              {language === 'en-US' ? 'Group' : '群組'}
             </button>
           )}
           {selectedId &&
@@ -3124,10 +3219,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 type="button"
                 onClick={onUngroupSelected}
                 className="flex items-center gap-1 rounded bg-purple-600/30 px-2 py-1 text-purple-200 transition hover:bg-purple-600/50"
-                title="解散群組 (Ctrl+U)"
+                title={language === 'en-US' ? 'Ungroup (Ctrl+U)' : '解散群組 (Ctrl+U)'}
               >
                 <Ungroup className="h-3.5 w-3.5" />
-                解組
+                {language === 'en-US' ? 'Ungroup' : '解組'}
               </button>
             )}
           <button
@@ -3136,7 +3231,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             className="flex items-center gap-1 rounded px-2 py-1 text-rose-300 transition hover:bg-rose-500/20"
           >
             <Trash2 className="h-3.5 w-3.5" />
-            刪除
+            {language === 'en-US' ? 'Delete' : '刪除'}
           </button>
         </div>
       )}
@@ -3161,7 +3256,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
               >
                 <Copy className="h-3.5 w-3.5 text-sky-400" />
-                複製物件
+                {language === 'en-US' ? 'Duplicate' : '複製物件'}
               </button>
               {selectedIds.length >= 2 && onGroupSelected && (
                 <button
@@ -3173,7 +3268,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-indigo-300 hover:bg-indigo-500/20"
                 >
                   <Group className="h-3.5 w-3.5" />
-                  建立群組 ({selectedIds.length})
+                  {language === 'en-US'
+                    ? `Group (${selectedIds.length})`
+                    : `建立群組 (${selectedIds.length})`}
                 </button>
               )}
               {activeFloorShapes.some(
@@ -3191,7 +3288,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-purple-300 hover:bg-purple-500/20"
                   >
                     <Ungroup className="h-3.5 w-3.5" />
-                    解除群組
+                    {language === 'en-US' ? 'Ungroup' : '解除群組'}
                   </button>
                 )}
               {onMoveToFront && (
@@ -3204,7 +3301,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
                 >
                   <ArrowUpToLine className="h-3.5 w-3.5 text-emerald-400" />
-                  置於最上層
+                  {language === 'en-US' ? 'Bring to Front' : '置於最上層'}
                 </button>
               )}
               {onMoveToBack && (
@@ -3217,7 +3314,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                   className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800"
                 >
                   <ArrowDownToLine className="h-3.5 w-3.5 text-amber-400" />
-                  置於最底層
+                  {language === 'en-US' ? 'Send to Back' : '置於最底層'}
                 </button>
               )}
               {onConvertShapeToWall &&
@@ -3232,7 +3329,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                     className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-amber-300 hover:bg-slate-800"
                   >
                     <Wand2 className="h-3.5 w-3.5" />
-                    轉為建築牆體
+                    {language === 'en-US' ? 'Convert to Wall' : '轉為建築牆體'}
                   </button>
                 )}
             </>
@@ -3248,7 +3345,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-rose-300 hover:bg-rose-500/20"
             >
               <Trash2 className="h-3.5 w-3.5" />
-              刪除選取項目
+              {language === 'en-US' ? 'Delete Selected' : '刪除選取項目'}
             </button>
           )}
 
@@ -3266,7 +3363,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-35"
           >
             <Undo2 className="h-3.5 w-3.5 text-indigo-400" />
-            回復上一步
+            {language === 'en-US' ? 'Undo' : '回復上一步'}
           </button>
 
           <button
@@ -3279,7 +3376,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-200 hover:bg-slate-800 disabled:opacity-35"
           >
             <Redo2 className="h-3.5 w-3.5 text-indigo-400" />
-            重做下一步
+            {language === 'en-US' ? 'Redo' : '重做下一步'}
           </button>
 
           <button
@@ -3292,7 +3389,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-slate-300 hover:bg-slate-800"
           >
             <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
-            重設畫布視角
+            {language === 'en-US' ? 'Reset View' : '重設畫布視角'}
           </button>
         </div>
       )}
@@ -3318,7 +3415,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             )
           }
           className="rounded p-1 hover:bg-slate-800"
-          title="縮小 2D 畫布"
+          title={language === 'en-US' ? 'Zoom Out 2D' : '縮小 2D 畫布'}
         >
           <ZoomOut className="h-3.5 w-3.5" />
         </button>
@@ -3329,7 +3426,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             setPanOffset({ x: 0, y: 0 });
           }}
           className="min-w-[44px] rounded px-1.5 py-0.5 text-center font-mono text-[11px] hover:bg-slate-800"
-          title="點擊重設為 100% 並置中"
+          title={
+            language === 'en-US'
+              ? 'Click to reset to 100% & center'
+              : '點擊重設為 100% 並置中'
+          }
         >
           {Math.round(zoom * 100)}%
         </button>
@@ -3343,18 +3444,24 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             )
           }
           className="rounded p-1 hover:bg-slate-800"
-          title="放大 2D 畫布"
+          title={language === 'en-US' ? 'Zoom In 2D' : '放大 2D 畫布'}
         >
           <ZoomIn className="h-3.5 w-3.5" />
         </button>
       </div>
 
-      <div className="pointer-events-none absolute bottom-3 left-3 rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
+      <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-156px)] truncate rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
         {pendingOpeningPreset
-          ? '點擊牆體即可自動吸附放置門窗（支援 iPad 觸控）'
+          ? language === 'en-US'
+            ? 'Click on any wall to snap and place door/window'
+            : '點擊牆體即可自動吸附放置門窗（支援 iPad 觸控）'
           : isDirectWall
-            ? '滾輪/雙指縮放 · 右鍵/長按開啟功能選單 · 繪製牆體後可放置門窗與樓梯'
-            : '滾輪/雙指縮放 · 右鍵/長按物件可開啟刪除/複製/回復選單'}
+            ? language === 'en-US'
+              ? 'Scroll/Pinch to zoom · Right-click/Hold for menu · Draw walls then place openings'
+              : '滾輪/雙指縮放 · 右鍵/長按開啟功能選單 · 繪製牆體後可放置門窗與樓梯'
+            : language === 'en-US'
+              ? 'Scroll/Pinch to zoom · Right-click/Hold object for Edit/Duplicate/Undo'
+              : '滾輪/雙指縮放 · 右鍵/長按物件可開啟刪除/複製/回復選單'}
       </div>
     </div>
   );

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import QRCode from 'qrcode';
 import { Copy, Download, Smartphone, X } from 'lucide-react';
+import { useLanguage } from '../../utils/i18n';
 
 interface WebARModalProps {
   isOpen: boolean;
@@ -18,6 +19,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
   onExportGLB,
   onExportUSDZ,
 }) => {
+  const { tr } = useLanguage();
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
   const [targetUrl, setTargetUrl] = useState<string>(() => window.location.href);
   const [copied, setCopied] = useState(false);
@@ -42,7 +44,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
           <div className="flex items-center gap-2">
             <Smartphone className="h-4 w-4 text-sky-400" />
             <h2 className="text-sm font-semibold text-white">
-              WebAR 手機與平板預覽連線
+              {tr('WebAR 手機與平板預覽連線', 'WebAR Mobile & Tablet Preview')}
             </h2>
           </div>
           <button
@@ -64,11 +66,14 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               />
             ) : (
               <div className="flex h-44 w-44 items-center justify-center rounded-lg bg-slate-800 text-slate-400">
-                生成 QR Code 中...
+                {tr('生成 QR Code 中...', 'Generating QR Code...')}
               </div>
             )}
             <p className="text-center text-[11px] text-slate-400">
-              使用手機或 iPad 相機掃描，即可同步開啟即時 3D 空間預覽
+              {tr(
+                '使用手機或 iPad 相機掃描，即可同步開啟即時 3D 空間預覽',
+                'Scan with your phone or iPad camera to open live 3D preview'
+              )}
             </p>
           </div>
 
@@ -78,7 +83,10 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               value={targetUrl}
               onChange={(e) => setTargetUrl(e.target.value)}
               className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-slate-200"
-              placeholder="輸入區網連線網址（例如 http://192.168.1.120:5173/）"
+              placeholder={tr(
+                '輸入區網連線網址（例如 http://192.168.1.120:5173/）',
+                'Enter LAN URL (e.g. http://192.168.1.120:5173/)'
+              )}
             />
             <button
               type="button"
@@ -90,7 +98,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-200 hover:bg-slate-700"
             >
               <Copy className="h-3.5 w-3.5" />
-              {copied ? '已複製' : '複製'}
+              {copied ? tr('已複製', 'Copied') : tr('複製', 'Copy')}
             </button>
           </div>
 
@@ -101,7 +109,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 py-2 font-medium text-white hover:bg-indigo-500"
             >
               <Download className="h-3.5 w-3.5" />
-              匯出 Android (.glb)
+              {tr('匯出 Android (.glb)', 'Export Android (.glb)')}
             </button>
             <button
               type="button"
@@ -109,7 +117,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               className="flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 py-2 font-medium text-white hover:bg-sky-500"
             >
               <Download className="h-3.5 w-3.5" />
-              匯出 iOS AR (.usdz)
+              {tr('匯出 iOS AR (.usdz)', 'Export iOS AR (.usdz)')}
             </button>
           </div>
         </div>

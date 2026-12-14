@@ -147,7 +147,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           type="button"
           onClick={() => onToggleOpen(true)}
           className="rounded-lg border border-slate-700 bg-slate-800 p-2 text-slate-200 transition hover:border-indigo-500 hover:text-white"
-          title="展開建築屬性與元件控制板"
+          title={
+            language === 'en-US'
+              ? 'Expand Architecture & Component Panel'
+              : '展開建築屬性與元件控制板'
+          }
         >
           <PanelRightOpen className="h-4 w-4" />
         </button>
@@ -216,7 +220,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
           type="button"
           onClick={() => onToggleOpen(false)}
           className="shrink-0 rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-800 hover:text-white"
-          title="收合控制板"
+          title={language === 'en-US' ? 'Collapse Panel' : '收合控制板'}
         >
           <PanelRightClose className="h-4 w-4" />
         </button>
@@ -226,6 +230,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       <div className="ipad-scroll min-h-0 flex-1 overflow-y-auto p-2.5 pb-10">
         {activeTab === 'structure' && (
           <StructureWallTab
+            language={language}
             floors={floors}
             activeFloorId={activeFloorId}
             showAllFloors={showAllFloors}
@@ -255,6 +260,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
         {activeTab === 'openings' && (
           <OpeningsCirculationTab
+            language={language}
             floors={floors}
             pendingOpeningPreset={pendingOpeningPreset}
             pendingCirculationPreset={pendingCirculationPreset}
@@ -271,6 +277,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
         {activeTab === 'furniture' && (
           <FurnitureTab
+            language={language}
             pendingFurniturePreset={pendingFurniturePreset}
             selectedFurniture={selectedFurniture}
             importedModels={importedModels}
@@ -288,6 +295,7 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
 
         {activeTab === 'roof-ceiling' && activeFloor && (
           <RoofCeilingTab
+            language={language}
             floors={floors}
             activeFloor={activeFloor}
             onUpdateFloor={onUpdateFloor}

@@ -19,8 +19,10 @@ import {
   type VerticalItem,
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
+import { translateFloorName, translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 
 interface OpeningsCirculationTabProps {
+  language?: AppLanguage;
   floors: FloorLevel[];
   pendingOpeningPreset: OpeningPreset | null;
   pendingCirculationPreset: CirculationPreset | null;
@@ -38,6 +40,7 @@ interface OpeningsCirculationTabProps {
  * 分頁 A：門窗與電梯（2 個可折疊次目錄，預設僅展開「門窗元件」）
  */
 export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
+  language = 'zh-TW',
   floors,
   pendingOpeningPreset,
   pendingCirculationPreset,
@@ -50,6 +53,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
   onUpdateCirculation,
   onDeleteCirculation,
 }) => {
+  const isEn = language === 'en-US';
   const [openSection, setOpenSection] = useState<'openings' | 'circulations' | null>('openings');
 
   // 選取特定物件時自動展開對應次目錄
@@ -66,7 +70,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
     <div className="space-y-2 text-xs">
       {/* 次目錄 1：門窗元件 */}
       <SubMenuCard
-        title="門窗元件"
+        title={isEn ? 'Doors & Windows' : '門窗元件'}
         icon={<DoorOpen className="h-3.5 w-3.5 text-amber-400" />}
         badge={`${OPENING_PRESETS.length}`}
         isOpen={openSection === 'openings'}
@@ -91,7 +95,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 }`}
               >
                 <span className="text-[11px] font-medium leading-tight">
-                  {preset.label}
+                  {translateLabel(preset.label, language)}
                 </span>
                 <span className="text-[9px] text-slate-500">
                   {preset.widthCm}×{preset.heightCm}cm
@@ -106,13 +110,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
           <div className="mt-2 space-y-2 rounded-md border border-amber-500/40 bg-amber-950/20 p-2">
             <div className="flex items-center justify-between">
               <span className="truncate font-semibold text-amber-200">
-                {selectedOpening.name}
+                {translateItemName(selectedOpening.name, language)}
               </span>
               <button
                 type="button"
                 onClick={() => onDeleteOpening(selectedOpening.id)}
                 className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-                title="刪除門窗"
+                title={isEn ? 'Delete Opening' : '刪除門窗'}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -121,7 +125,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             {/* 洞口形式 / 加裝門窗轉換 */}
             <div>
               <span className="mb-1 block text-[10px] text-slate-400">
-                洞口加裝門窗或切換開孔形式
+                {isEn
+                  ? 'Convert Opening / Replace Door or Window'
+                  : '洞口加裝門窗或切換開孔形式'}
               </span>
               <div className="grid grid-cols-3 gap-1">
                 {OPENING_PRESETS.map((opt) => {
@@ -146,7 +152,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                           : 'border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700'
                       }`}
                     >
-                      {opt.label}
+                      {translateLabel(opt.label, language)}
                     </button>
                   );
                 })}
@@ -156,7 +162,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  寬度 (cm)
+                  {isEn ? 'Width (cm)' : '寬度 (cm)'}
                 </span>
                 <input
                   type="number"
@@ -174,7 +180,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  高度 (cm)
+                  {isEn ? 'Height (cm)' : '高度 (cm)'}
                 </span>
                 <input
                   type="number"
@@ -192,7 +198,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  離地高 (cm)
+                  {isEn ? 'Sill Height (cm)' : '離地高 (cm)'}
                 </span>
                 <input
                   type="number"
@@ -210,7 +216,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  開門方向翻轉
+                  {isEn ? 'Swing Direction' : '開門方向翻轉'}
                 </span>
                 <div className="grid grid-cols-2 gap-1">
                   <button
@@ -223,7 +229,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                     }
                     className="rounded border border-slate-700 bg-slate-800 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
                   >
-                    {selectedOpening.swingHinge === 'left' ? '左開' : '右開'}
+                    {selectedOpening.swingHinge === 'left'
+                      ? isEn
+                        ? 'Left'
+                        : '左開'
+                      : isEn
+                        ? 'Right'
+                        : '右開'}
                   </button>
                   <button
                     type="button"
@@ -237,7 +249,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                     }
                     className="rounded border border-slate-700 bg-slate-800 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
                   >
-                    {selectedOpening.swingSide === 'inward' ? '內推' : '外拉'}
+                    {selectedOpening.swingSide === 'inward'
+                      ? isEn
+                        ? 'Inward'
+                        : '內推'
+                      : isEn
+                        ? 'Outward'
+                        : '外拉'}
                   </button>
                 </div>
               </div>
@@ -248,7 +266,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
 
       {/* 次目錄 2：電梯與樓梯 */}
       <SubMenuCard
-        title="電梯與樓梯"
+        title={isEn ? 'Elevators & Stairs' : '電梯與樓梯'}
         icon={<ArrowUpDown className="h-3.5 w-3.5 text-sky-400" />}
         badge={`${CIRCULATION_PRESETS.length}`}
         isOpen={openSection === 'circulations'}
@@ -258,7 +276,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
           )
         }
       >
-        <div className="text-[10px] font-medium text-slate-400">電梯模組</div>
+        <div className="text-[10px] font-medium text-slate-400">
+          {isEn ? 'Elevators' : '電梯模組'}
+        </div>
         <div className="grid grid-cols-2 gap-1.5">
           {elevatorPresets.map((preset) => {
             const isActive =
@@ -277,7 +297,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 }`}
               >
                 <span className="text-[11px] font-medium leading-tight">
-                  {preset.label}
+                  {translateLabel(preset.label, language)}
                 </span>
                 <span className="text-[9px] text-slate-500">{preset.desc}</span>
               </button>
@@ -286,7 +306,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
         </div>
 
         <div className="pt-1 text-[10px] font-medium text-slate-400">
-          樓梯模組
+          {isEn ? 'Stairs' : '樓梯模組'}
         </div>
         <div className="grid grid-cols-2 gap-1.5">
           {stairPresets.map((preset) => {
@@ -306,7 +326,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 }`}
               >
                 <span className="text-[11px] font-medium leading-tight">
-                  {preset.label}
+                  {translateLabel(preset.label, language)}
                 </span>
                 <span className="text-[9px] text-slate-500">{preset.desc}</span>
               </button>
@@ -319,13 +339,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
           <div className="mt-2 space-y-2 rounded-md border border-sky-500/40 bg-sky-950/20 p-2">
             <div className="flex items-center justify-between">
               <span className="truncate font-semibold text-sky-200">
-                {selectedCirculation.name}
+                {translateItemName(selectedCirculation.name, language)}
               </span>
               <button
                 type="button"
                 onClick={() => onDeleteCirculation(selectedCirculation.id)}
                 className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-                title="刪除"
+                title={isEn ? 'Delete' : '刪除'}
               >
                 <Trash2 className="h-3.5 w-3.5" />
               </button>
@@ -334,7 +354,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isElevator ? '井道寬 (cm)' : '梯寬 (cm)'}
+                  {isElevator
+                    ? isEn
+                      ? 'Shaft Width (cm)'
+                      : '井道寬 (cm)'
+                    : isEn
+                      ? 'Stair Width (cm)'
+                      : '梯寬 (cm)'}
                 </span>
                 <input
                   type="number"
@@ -354,7 +380,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               {!isElevator ? (
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    踏深 (cm)
+                    {isEn ? 'Tread Depth (cm)' : '踏深 (cm)'}
                   </span>
                   <input
                     type="number"
@@ -373,7 +399,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               ) : (
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    井道樣式
+                    {isEn ? 'Shaft Style' : '井道樣式'}
                   </span>
                   <button
                     type="button"
@@ -388,8 +414,12 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                     className="w-full rounded border border-slate-700 bg-slate-800 py-1 text-[11px] text-sky-200 hover:bg-slate-700"
                   >
                     {selectedCirculation.elevatorShaftType === 'glass'
-                      ? '全景玻璃'
-                      : '實心井道'}
+                      ? isEn
+                        ? 'Glass Shaft'
+                        : '全景玻璃'
+                      : isEn
+                        ? 'Solid Shaft'
+                        : '實心井道'}
                   </button>
                 </div>
               )}
@@ -398,7 +428,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             {isElevator && (
               <div>
                 <span className="mb-1 block text-[10px] text-slate-400">
-                  貫穿樓層範圍（自動樓板開孔）
+                  {isEn
+                    ? 'Floor Range (Auto Slab Cutout)'
+                    : '貫穿樓層範圍（自動樓板開孔）'}
                 </span>
                 <div className="grid grid-cols-2 gap-1.5">
                   <select
@@ -412,7 +444,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                   >
                     {floors.map((f, idx) => (
                       <option key={f.id} value={idx}>
-                        起：{f.name}
+                        {isEn
+                          ? `From: ${translateFloorName(f.name, language)}`
+                          : `起：${f.name}`}
                       </option>
                     ))}
                   </select>
@@ -427,7 +461,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                   >
                     {floors.map((f, idx) => (
                       <option key={f.id} value={idx}>
-                        迄：{f.name}
+                        {isEn
+                          ? `To: ${translateFloorName(f.name, language)}`
+                          : `迄：${f.name}`}
                       </option>
                     ))}
                   </select>
@@ -446,7 +482,9 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 className="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
               >
                 <RotateCw className="h-3 w-3 text-sky-400" />
-                旋轉 {selectedCirculation.rotationDeg}°
+                {isEn
+                  ? `Rotate ${selectedCirculation.rotationDeg}°`
+                  : `旋轉 ${selectedCirculation.rotationDeg}°`}
               </button>
               <button
                 type="button"
@@ -458,7 +496,13 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 className="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
               >
                 <FlipHorizontal2 className="h-3 w-3" />
-                {selectedCirculation.mirror ? '已鏡像' : '鏡像翻轉'}
+                {selectedCirculation.mirror
+                  ? isEn
+                    ? 'Mirrored'
+                    : '已鏡像'
+                  : isEn
+                    ? 'Mirror'
+                    : '鏡像翻轉'}
               </button>
             </div>
 
@@ -473,10 +517,10 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                   }
                   className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-200"
                 >
-                  <option value="none">無扶手</option>
-                  <option value="single">單側扶手</option>
-                  <option value="double">雙側扶手</option>
-                  <option value="glass">玻璃護欄</option>
+                  <option value="none">{isEn ? 'No Handrail' : '無扶手'}</option>
+                  <option value="single">{isEn ? 'Single Rail' : '單側扶手'}</option>
+                  <option value="double">{isEn ? 'Double Rail' : '雙側扶手'}</option>
+                  <option value="glass">{isEn ? 'Glass Guard' : '玻璃護欄'}</option>
                 </select>
                 <select
                   value={selectedCirculation.materialId}
@@ -489,7 +533,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 >
                   {CIRCULATION_MATERIALS.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.label}
+                      {translateLabel(m.label, language)}
                     </option>
                   ))}
                 </select>

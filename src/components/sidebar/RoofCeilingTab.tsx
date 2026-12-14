@@ -9,8 +9,10 @@ import {
 } from '../../types/scene';
 import { ROOF_MATERIALS } from '../../utils/proceduralMaterials';
 import { SubMenuCard } from './SubMenuCard';
+import { translateLabel, type AppLanguage } from '../../utils/i18n';
 
 interface RoofCeilingTabProps {
+  language?: AppLanguage;
   floors: FloorLevel[];
   activeFloor: FloorLevel;
   onUpdateFloor: (id: string, patch: Partial<FloorLevel>) => void;
@@ -28,10 +30,12 @@ const ROOF_STYLE_OPTIONS: { id: RoofType; label: string }[] = [
  * 分頁 C：天花板與屋頂（核心重點，2 個可折疊次目錄，預設僅展開「天花板設置」）
  */
 export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
+  language = 'zh-TW',
   floors,
   activeFloor,
   onUpdateFloor,
 }) => {
+  const isEn = language === 'en-US';
   const [openSection, setOpenSection] = useState<'ceiling' | 'roof' | null>('ceiling');
 
   const topFloor = [...floors].sort((a, b) => b.levelIndex - a.levelIndex)[0];
@@ -51,18 +55,24 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
     <div className="space-y-2 text-xs">
       {/* 目前目標樓層提示 */}
       <div className="flex items-center justify-between rounded-md border border-slate-800 bg-slate-950/70 px-2.5 py-1.5 text-[11px]">
-        <span className="text-slate-400">目標樓層</span>
+        <span className="text-slate-400">
+          {isEn ? 'Target Floor' : '目標樓層'}
+        </span>
         <span className="font-semibold text-sky-300">{activeFloor.name}</span>
       </div>
 
       {/* 次目錄 1：天花板設置 */}
       <SubMenuCard
-        title="天花板設置"
+        title={isEn ? 'Ceiling Settings' : '天花板設置'}
         icon={<PanelTop className="h-3.5 w-3.5 text-indigo-400" />}
         badge={
           activeFloor.ceiling.enabled && ceilingStyle !== 'none'
-            ? '啟用'
-            : '停用'
+            ? isEn
+              ? 'On'
+              : '啟用'
+            : isEn
+              ? 'Off'
+              : '停用'
         }
         isOpen={openSection === 'ceiling'}
         onToggle={() =>
@@ -86,7 +96,13 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                 : 'border-slate-700 bg-slate-800 text-slate-400'
             }`}
           >
-            {activeFloor.ceiling.enabled ? '✓ 天花板已啟用' : '天花板已停用'}
+            {activeFloor.ceiling.enabled
+              ? isEn
+                ? '✓ Ceiling Enabled'
+                : '✓ 天花板已啟用'
+              : isEn
+                ? 'Ceiling Disabled'
+                : '天花板已停用'}
           </button>
 
           <button
@@ -104,18 +120,26 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                 ? 'border-emerald-500/60 bg-emerald-600/20 text-emerald-200'
                 : 'border-slate-700 bg-slate-800 text-slate-400'
             }`}
-            title="3D 俯視檢視室內時自動隱藏天花板，匯出時仍完整保留"
+            title={
+              isEn
+                ? 'Auto-hide ceiling when viewing from top in 3D (kept on export)'
+                : '3D 俯視檢視室內時自動隱藏天花板，匯出時仍完整保留'
+            }
           >
             {!activeFloor.ceiling.visibleInTopView
-              ? '✓ 俯視自動隱藏'
-              : '俯視維持顯示'}
+              ? isEn
+                ? '✓ Auto-hide Top'
+                : '✓ 俯視自動隱藏'
+              : isEn
+                ? 'Always Show Top'
+                : '俯視維持顯示'}
           </button>
         </div>
 
         {/* 4 種天花板形式 */}
         <div>
           <span className="mb-1 block text-[10px] text-slate-400">
-            天花板形式
+            {isEn ? 'Ceiling Style' : '天花板形式'}
           </span>
           <div className="grid grid-cols-2 gap-1.5">
             {CEILING_STYLE_OPTIONS.map((opt) => (
@@ -137,7 +161,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                     : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-slate-600'
                 }`}
               >
-                {opt.label}
+                {translateLabel(opt.label, language)}
               </button>
             ))}
           </div>
@@ -146,7 +170,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
         {/* 精簡參數：吊頂降板高度 + 4 色色票 */}
         <div>
           <div className="mb-1 flex justify-between text-[11px] text-slate-300">
-            <span>吊頂降板高度</span>
+            <span>{isEn ? 'Drop Height' : '吊頂降板高度'}</span>
             <span className="font-mono text-indigo-300">
               {activeFloor.ceiling.heightOffsetCm} cm
             </span>
@@ -171,7 +195,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
 
         <div>
           <span className="mb-1 block text-[10px] text-slate-400">
-            材質色票
+            {isEn ? 'Material Swatches' : '材質色票'}
           </span>
           <div className="grid grid-cols-4 gap-1">
             {CEILING_COLOR_OPTIONS.map((c) => (
@@ -197,7 +221,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                   className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
                   style={{ backgroundColor: c.color }}
                 />
-                <span className="truncate">{c.label}</span>
+                <span className="truncate">{translateLabel(c.label, language)}</span>
               </button>
             ))}
           </div>
@@ -206,9 +230,17 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
 
       {/* 次目錄 2：屋頂形式生成器 */}
       <SubMenuCard
-        title="屋頂形式生成器"
+        title={isEn ? 'Roof Generator' : '屋頂形式生成器'}
         icon={<Home className="h-3.5 w-3.5 text-amber-400" />}
-        badge={activeFloor.roof.enabled ? '已套用' : '未啟用'}
+        badge={
+          activeFloor.roof.enabled
+            ? isEn
+              ? 'Active'
+              : '已套用'
+            : isEn
+              ? 'Off'
+              : '未啟用'
+        }
         isOpen={openSection === 'roof'}
         onToggle={() =>
           setOpenSection((prev) => (prev === 'roof' ? null : 'roof'))
@@ -231,7 +263,13 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                 : 'border-amber-500/50 bg-amber-600/20 text-amber-200 hover:bg-amber-600/35'
             }`}
           >
-            {activeFloor.roof.enabled ? '✓ 本層屋頂開啟' : '一鍵套用本層'}
+            {activeFloor.roof.enabled
+              ? isEn
+                ? '✓ Roof Active'
+                : '✓ 本層屋頂開啟'
+              : isEn
+                ? 'Apply to Floor'
+                : '一鍵套用本層'}
           </button>
 
           {topFloor && topFloor.id !== activeFloor.id && (
@@ -240,7 +278,9 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
               onClick={applyRoofToTopFloor}
               className="min-h-[34px] rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
             >
-              套用至頂層 ({topFloor.name.split(' ')[0]})
+              {isEn
+                ? `Apply to Top (${topFloor.name.split(' ')[0]})`
+                : `套用至頂層 (${topFloor.name.split(' ')[0]})`}
             </button>
           )}
         </div>
@@ -266,7 +306,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                   : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-slate-600'
               }`}
             >
-              {opt.label}
+              {translateLabel(opt.label, language)}
             </button>
           ))}
         </div>
@@ -290,7 +330,9 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                     : 'border-slate-700 bg-slate-800 text-slate-300'
                 }`}
               >
-                屋脊方向：{axis.toUpperCase()} 軸
+                {isEn
+                  ? `Ridge Axis: ${axis.toUpperCase()}`
+                  : `屋脊方向：${axis.toUpperCase()} 軸`}
               </button>
             ))}
           </div>
@@ -300,10 +342,10 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
           <div className="grid grid-cols-4 gap-1">
             {(
               [
-                ['south', '朝南'],
-                ['north', '朝北'],
-                ['east', '朝東'],
-                ['west', '朝西'],
+                ['south', isEn ? 'South' : '朝南'],
+                ['north', isEn ? 'North' : '朝北'],
+                ['east', isEn ? 'East' : '朝東'],
+                ['west', isEn ? 'West' : '朝西'],
               ] as const
             ).map(([dir, label]) => (
               <button
@@ -329,7 +371,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
         {/* 4 項精簡參數 */}
         <div>
           <div className="mb-0.5 flex justify-between text-[11px] text-slate-300">
-            <span>屋頂坡度</span>
+            <span>{isEn ? 'Roof Pitch' : '屋頂坡度'}</span>
             <span className="font-mono text-amber-300">
               {activeFloor.roof.pitchAngle}°
             </span>
@@ -355,7 +397,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              屋簷出挑 (cm)
+              {isEn ? 'Overhang (cm)' : '屋簷出挑 (cm)'}
             </span>
             <input
               type="number"
@@ -376,7 +418,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              屋頂厚度 (cm)
+              {isEn ? 'Thickness (cm)' : '屋頂厚度 (cm)'}
             </span>
             <input
               type="number"
@@ -399,7 +441,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
 
         <div>
           <span className="mb-1 block text-[10px] text-slate-400">
-            屋頂材質
+            {isEn ? 'Roof Material' : '屋頂材質'}
           </span>
           <div className="grid grid-cols-2 gap-1.5">
             {ROOF_MATERIALS.map((mat) => (
@@ -425,7 +467,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
                   className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
                   style={{ backgroundColor: mat.baseColor }}
                 />
-                <span className="truncate">{mat.label}</span>
+                <span className="truncate">{translateLabel(mat.label, language)}</span>
               </button>
             ))}
           </div>

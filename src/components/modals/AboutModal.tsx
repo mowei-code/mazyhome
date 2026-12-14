@@ -1,6 +1,7 @@
 import React from 'react';
 import { Box, Mail, ShieldCheck, X } from 'lucide-react';
 import versionInfo from '../../version.json';
+import { useLanguage } from '../../utils/i18n';
 
 interface AboutModalProps {
   isOpen: boolean;
@@ -11,6 +12,7 @@ interface AboutModalProps {
  * 「關於」資訊卡片（顯示 Mazylab studio.、imazylab 版權宣告與自動遞增版號）
  */
 export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
+  const { tr } = useLanguage();
   if (!isOpen) return null;
 
   return (
@@ -22,9 +24,11 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
               <Box className="h-4 w-4" />
             </div>
             <div>
-              <h2 className="text-sm font-semibold text-white">關於 MazyHome</h2>
+              <h2 className="text-sm font-semibold text-white">
+                {tr('關於 MazyHome', 'About MazyHome')}
+              </h2>
               <p className="text-[11px] text-slate-400">
-                2D/3D 智慧建築空間設計系統
+                {tr('2D/3D 智慧建築空間設計系統', '2D/3D Smart Architecture & Space Design')}
               </p>
             </div>
           </div>
@@ -40,21 +44,21 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
         <div className="space-y-3 p-5 text-xs text-slate-300">
           <div className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-800 bg-slate-950/70 p-3.5">
             <div>
-              <div className="text-[10px] text-slate-500">軟體開發</div>
+              <div className="text-[10px] text-slate-500">{tr('軟體開發', 'Developer')}</div>
               <div className="font-semibold text-white">{versionInfo.studio}</div>
             </div>
             <div>
-              <div className="text-[10px] text-slate-500">開發版本</div>
+              <div className="text-[10px] text-slate-500">{tr('開發版本', 'Version')}</div>
               <div className="font-mono font-semibold text-indigo-300">
                 v{versionInfo.version}
               </div>
             </div>
             <div>
-              <div className="text-[10px] text-slate-500">開發日期</div>
+              <div className="text-[10px] text-slate-500">{tr('開發日期', 'Build Date')}</div>
               <div className="font-mono text-slate-200">{versionInfo.buildDate}</div>
             </div>
             <div>
-              <div className="text-[10px] text-slate-500">版權擁有者</div>
+              <div className="text-[10px] text-slate-500">{tr('版權擁有者', 'Copyright')}</div>
               <div className="font-semibold text-emerald-300">
                 {versionInfo.owner}
               </div>
@@ -63,7 +67,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
 
           <div className="flex items-center gap-2 rounded-lg border border-slate-800 bg-slate-950/50 px-3 py-2">
             <Mail className="h-4 w-4 shrink-0 text-sky-400" />
-            <span className="text-slate-400">聯絡郵箱：</span>
+            <span className="text-slate-400">{tr('聯絡郵箱：', 'Email: ')}</span>
             <a
               href={`mailto:${versionInfo.email}`}
               className="font-mono text-sky-300 hover:underline"
@@ -84,7 +88,7 @@ export const AboutModal: React.FC<AboutModalProps> = ({ isOpen, onClose }) => {
             onClick={onClose}
             className="rounded-lg bg-indigo-600 px-4 py-1.5 text-xs font-medium text-white hover:bg-indigo-500"
           >
-            關閉
+            {tr('關閉', 'Close')}
           </button>
         </div>
       </div>

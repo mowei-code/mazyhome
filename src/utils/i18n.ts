@@ -1,3 +1,5 @@
+import { createContext, useContext } from 'react';
+
 export type ThemeMode = 'light' | 'dark' | 'system';
 export type ResolvedTheme = 'light' | 'dark';
 export type AppLanguage = 'zh-TW' | 'en-US';
@@ -141,3 +143,166 @@ export const I18N = {
     aiRefMat: 'Ref Image 2 (Material)',
   },
 } as const;
+
+const PRESET_LABELS_EN: Record<string, string> = {
+  // 門窗預設
+  '單開門': 'Single Door',
+  '雙開拉門': 'Double Sliding Door',
+  '標準窗': 'Standard Window',
+  '落地窗': 'Floor Window',
+  '矩形開孔': 'Rect Opening',
+  '拱形門洞': 'Archway',
+  // 電梯與樓梯預設
+  '直跑梯': 'Straight Stair',
+  'L 型轉角梯': 'L-Shape Stair',
+  'U 型折返梯': 'U-Shape Stair',
+  '螺旋旋轉梯': 'Spiral Stair',
+  '標準家用電梯': 'Home Elevator',
+  '全景玻璃電梯': 'Glass Elevator',
+  // 家具預設
+  '三人沙發': '3-Seat Sofa',
+  '單人扶手椅': 'Armchair',
+  '茶幾': 'Coffee Table',
+  '電視櫃': 'TV Stand',
+  '雙人床': 'Double Bed',
+  '單人床': 'Single Bed',
+  '衣櫃': 'Wardrobe',
+  '床頭櫃': 'Nightstand',
+  '四人餐桌椅組': 'Dining Set',
+  '中島吧台': 'Island Bar',
+  '流理台櫥櫃': 'Kitchen Counter',
+  '冰箱': 'Refrigerator',
+  '馬桶': 'Toilet',
+  '洗手台浴櫃': 'Vanity Sink',
+  '淋浴間': 'Shower Booth',
+  '浴缸': 'Bathtub',
+  // 牆面材質預設
+  '純白乳膠漆': 'White Paint',
+  '清水模灰': 'Exposed Concrete',
+  '經典紅磚牆': 'Red Brick',
+  '淺灰文化磚': 'Gray Stone',
+  '木質隔間': 'Wood Panel',
+  '拉絲金屬板': 'Brushed Metal',
+  '黑鐵金屬牆': 'Dark Accent',
+  '玻璃帷幕牆': 'Glass Curtain',
+  // 地板材質預設
+  '超耐磨實木地板': 'Hardwood Flooring',
+  '架高和室木地板': 'Raised Tatami Wood',
+  '拋光大理石磚': 'Polished Marble Tile',
+  '清水模無縫地坪': 'Seamless Concrete Floor',
+  '復古六角花磚': 'Hexagon Ceramic Tile',
+  '戶外防腐木甲板': 'Outdoor Wood Deck',
+  // 樓梯材質
+  '原木踏階': 'Wood Treads',
+  '金屬工業風': 'Industrial Metal',
+  '玻璃現代風': 'Modern Glass',
+  // 天花板色票
+  '暖白': 'Warm White',
+  '原木色': 'Natural Wood',
+  '清水模': 'Concrete',
+  // 家具材質
+  '原木': 'Wood',
+  '布藝灰': 'Gray Fabric',
+  '皮革棕': 'Brown Leather',
+  '純白': 'Pure White',
+  // 天花板與屋頂樣式
+  '平釘石膏板': 'Flat Gypsum',
+  '間接照明層板': 'Cove Lighting',
+  '現代木格柵': 'Wood Slat',
+  '無天花板(裸頂)': 'Exposed Ceiling',
+  '平屋頂 (女兒牆)': 'Flat Roof',
+  '雙坡人字斜屋頂': 'Gable Roof',
+  '四坡歇山屋頂': 'Hip Roof',
+  '單坡現代屋頂': 'Shed Roof',
+  '傳統斜瓦屋頂': 'Pitched Tile Roof',
+};
+
+export function translateLabel(zhLabel: string, lang: AppLanguage): string {
+  if (lang !== 'en-US') return zhLabel;
+  return PRESET_LABELS_EN[zhLabel] ?? zhLabel;
+}
+
+export function translateFloorName(name: string, lang: AppLanguage): string {
+  if (lang !== 'en-US') return name;
+  const trimmed = name.trim();
+  if (/^B\d+/i.test(trimmed)) {
+    const code = trimmed.split(/\s+/)[0];
+    return `${code} Basement`;
+  }
+  const match = trimmed.match(/^(\d+F)\b/i);
+  if (match) {
+    return match[1];
+  }
+  return trimmed;
+}
+
+const ITEM_NAME_TOKENS_EN: Array<[string, string]> = [
+  ['正五邊形牆體', 'Pentagon Wall'],
+  ['正六邊形牆體', 'Hexagon Wall'],
+  ['自由曲線牆體', 'Freehand Wall'],
+  ['多邊形牆體', 'Polygon Wall'],
+  ['圓弧線牆體', 'Arc Wall'],
+  ['矩形牆體', 'Rectangle Wall'],
+  ['圓形牆體', 'Circle Wall'],
+  ['半圓形牆體', 'Semicircle Wall'],
+  ['五角星牆體', 'Star Wall'],
+  ['正五邊形', 'Pentagon'],
+  ['正六邊形', 'Hexagon'],
+  ['自由曲線', 'Freehand'],
+  ['多邊形', 'Polygon'],
+  ['圓弧線', 'Arc'],
+  ['半圓形', 'Semicircle'],
+  ['矩形', 'Rectangle'],
+  ['圓形', 'Circle'],
+  ['五角星', 'Star'],
+  ['分區地板', 'Floor Zone'],
+  ['文字註解', 'Text Note'],
+  ['尺寸標註', 'Dimension'],
+  ['引線說明', 'Leader Callout'],
+  ['指北針', 'Compass'],
+  ['(複製)', '(Copy)'],
+  ['(貼上)', '(Paste)'],
+  ['(牆體)', '(Wall)'],
+  ['牆體', 'Wall'],
+  ['樓板', 'Slab'],
+  ['一樓', ''],
+  ['二樓', ''],
+  ['三樓', ''],
+  ['地下室', 'Basement'],
+];
+
+export function translateItemName(name: string, lang: AppLanguage): string {
+  if (lang !== 'en-US') return name;
+  let out = name;
+  for (const [zh, en] of Object.entries(PRESET_LABELS_EN)) {
+    if (out.includes(zh)) {
+      out = out.split(zh).join(en);
+    }
+  }
+  for (const [zh, en] of ITEM_NAME_TOKENS_EN) {
+    if (out.includes(zh)) {
+      out = out.split(zh).join(en);
+    }
+  }
+  return out.replace(/\s{2,}/g, ' ').trim();
+}
+
+export const LanguageContext = createContext<AppLanguage>('zh-TW');
+
+/**
+ * 全域統一語系 Hook：所有元件透過 useLanguage() 即時取得當前語系與統一轉譯函數
+ */
+export function useLanguage(overrideLang?: AppLanguage) {
+  const ctxLang = useContext(LanguageContext);
+  const language = overrideLang ?? ctxLang;
+  const isEn = language === 'en-US';
+  return {
+    language,
+    isEn,
+    t: I18N[language],
+    tr: (zh: string, en: string) => (isEn ? en : zh),
+    translateLabel: (label: string) => translateLabel(label, language),
+    translateFloorName: (name: string) => translateFloorName(name, language),
+    translateItemName: (name: string) => translateItemName(name, language),
+  };
+}

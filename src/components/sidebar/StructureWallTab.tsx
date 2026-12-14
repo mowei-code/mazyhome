@@ -30,8 +30,10 @@ import {
   translatePolygonToCenter,
 } from '../../utils/geometry2d';
 import { SubMenuCard } from './SubMenuCard';
+import { translateFloorName, translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 
 interface StructureWallTabProps {
+  language?: AppLanguage;
   floors: FloorLevel[];
   activeFloorId: string;
   showAllFloors: boolean;
@@ -62,6 +64,7 @@ interface StructureWallTabProps {
  * 分頁 1：結構與牆體（極簡雙欄 + 可折疊次目錄，預設僅展開「樓層切換」）
  */
 export const StructureWallTab: React.FC<StructureWallTabProps> = ({
+  language = 'zh-TW',
   floors,
   activeFloorId,
   showAllFloors,
@@ -87,6 +90,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
   onConvertToWall,
   onChangeLightConfig,
 }) => {
+  const isEn = language === 'en-US';
   const [openSection, setOpenSection] = useState<
     'selected' | 'floors' | 'wall-defaults' | 'flooring' | null
   >('floors');
@@ -106,9 +110,17 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
       {/* 次目錄 0：已選取牆體或 2D 圖形屬性（置頂顯示「一鍵轉為建築牆體」） */}
       {selectedShape && bounds && (
         <SubMenuCard
-          title={selectedShape.isWall ? '已選牆體屬性' : '已選圖形屬性'}
+          title={
+            selectedShape.isWall
+              ? isEn
+                ? 'Selected Wall'
+                : '已選牆體屬性'
+              : isEn
+                ? 'Selected Shape'
+                : '已選圖形屬性'
+          }
           icon={<Sliders className="h-3.5 w-3.5 text-indigo-400" />}
-          badge={selectedShape.name}
+          badge={translateItemName(selectedShape.name, language)}
           isOpen={openSection === 'selected'}
           onToggle={() =>
             setOpenSection((p) => (p === 'selected' ? null : 'selected'))
@@ -123,7 +135,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 className="flex min-h-[40px] w-full touch-manipulation items-center justify-center gap-1.5 rounded-lg bg-amber-600 py-2 text-xs font-semibold text-white shadow-sm transition hover:bg-amber-500 active:scale-[0.99]"
               >
                 <Wand2 className="h-4 w-4" />
-                一鍵轉為建築牆體
+                {isEn ? 'Convert to Architectural Wall' : '一鍵轉為建築牆體'}
               </button>
             )}
 
@@ -132,10 +144,10 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               type="button"
               onClick={onDuplicateSelected}
               className="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 py-1.5 text-[10px] text-slate-200 hover:bg-slate-700"
-              title="複製"
+              title={isEn ? 'Duplicate' : '複製'}
             >
               <Copy className="h-3 w-3 text-sky-400" />
-              複製
+              {isEn ? 'Dup' : '複製'}
             </button>
             <button
               type="button"
@@ -151,7 +163,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 )
               }
               className="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 py-1.5 text-[10px] text-slate-200 hover:bg-slate-700"
-              title="旋轉 90°"
+              title={isEn ? 'Rotate 90°' : '旋轉 90°'}
             >
               <RotateCw className="h-3 w-3 text-indigo-400" />
               90°
@@ -166,26 +178,26 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 )
               }
               className="flex items-center justify-center gap-1 rounded border border-slate-700 bg-slate-800 py-1.5 text-[10px] text-slate-200 hover:bg-slate-700"
-              title="鏡像"
+              title={isEn ? 'Mirror' : '鏡像'}
             >
               <FlipHorizontal2 className="h-3 w-3 text-indigo-400" />
-              鏡像
+              {isEn ? 'Flip' : '鏡像'}
             </button>
             <button
               type="button"
               onClick={onDeleteSelected}
               className="flex items-center justify-center gap-1 rounded border border-rose-500/40 bg-rose-500/10 py-1.5 text-[10px] text-rose-300 hover:bg-rose-500/20"
-              title="刪除"
+              title={isEn ? 'Delete' : '刪除'}
             >
               <Trash2 className="h-3 w-3" />
-              刪除
+              {isEn ? 'Del' : '刪除'}
             </button>
           </div>
 
           <div className="grid grid-cols-2 gap-1.5">
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                X 座標 (m)
+                {isEn ? 'X Pos (m)' : 'X 座標 (m)'}
               </span>
               <input
                 type="number"
@@ -210,7 +222,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                Y 座標 (m)
+                {isEn ? 'Y Pos (m)' : 'Y 座標 (m)'}
               </span>
               <input
                 type="number"
@@ -235,7 +247,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                寬度 (m)
+                {isEn ? 'Width (m)' : '寬度 (m)'}
               </span>
               <input
                 type="number"
@@ -261,7 +273,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                長度 (m)
+                {isEn ? 'Length (m)' : '長度 (m)'}
               </span>
               <input
                 type="number"
@@ -292,7 +304,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    牆厚 (cm)
+                    {isEn ? 'Thickness (cm)' : '牆厚 (cm)'}
                   </span>
                   <input
                     type="number"
@@ -313,7 +325,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 </div>
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    牆高 (cm)
+                    {isEn ? 'Height (cm)' : '牆高 (cm)'}
                   </span>
                   <input
                     type="number"
@@ -362,7 +374,9 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                         className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
                         style={{ backgroundColor: preset.color }}
                       />
-                      <span className="truncate">{preset.label}</span>
+                      <span className="truncate">
+                        {translateLabel(preset.label, language)}
+                      </span>
                     </button>
                   );
                 })}
@@ -370,7 +384,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
 
               <div>
                 <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
-                  <span>牆面紋路縮放</span>
+                  <span>{isEn ? 'Wall Texture Scale' : '牆面紋路縮放'}</span>
                   <span className="font-mono text-amber-300">
                     {(selectedShape.uvScale ?? 1).toFixed(1)}x
                   </span>
@@ -394,7 +408,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  擠出高度 (m)
+                  {isEn ? 'Height (m)' : '擠出高度 (m)'}
                 </span>
                 <input
                   type="number"
@@ -412,7 +426,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  顏色
+                  {isEn ? 'Color' : '顏色'}
                 </span>
                 <input
                   type="color"
@@ -430,7 +444,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
 
       {/* 次目錄 1：樓層切換（預設展開） */}
       <SubMenuCard
-        title="樓層切換與設定"
+        title={isEn ? 'Floors & Levels' : '樓層切換與設定'}
         icon={<Layers className="h-3.5 w-3.5 text-sky-400" />}
         badge={activeFloor.name.split(' ')[0]}
         isOpen={openSection === 'floors'}
@@ -460,14 +474,22 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                       isActive ? 'bg-sky-400' : 'bg-slate-600'
                     }`}
                   />
-                  <span>{floor.name}</span>
+                  <span>{translateFloorName(floor.name, language)}</span>
                 </button>
                 <div className="flex items-center gap-1">
                   <button
                     type="button"
                     onClick={() => onToggleFloorVisible(floor.id)}
                     className="rounded p-1 text-slate-400 hover:bg-slate-800 hover:text-white"
-                    title={floor.visible ? '隱藏 3D' : '顯示 3D'}
+                    title={
+                      isEn
+                        ? floor.visible
+                          ? 'Hide 3D'
+                          : 'Show 3D'
+                        : floor.visible
+                          ? '隱藏 3D'
+                          : '顯示 3D'
+                    }
                   >
                     {floor.visible ? (
                       <Eye className="h-3.5 w-3.5 text-emerald-400" />
@@ -480,7 +502,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                       type="button"
                       onClick={() => onDeleteFloor(floor.id)}
                       className="rounded p-1 text-rose-400 hover:bg-rose-500/20"
-                      title="刪除樓層"
+                      title={isEn ? 'Delete Floor' : '刪除樓層'}
                     >
                       <Trash2 className="h-3.5 w-3.5" />
                     </button>
@@ -498,7 +520,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             className="flex items-center justify-center gap-0.5 rounded border border-sky-500/40 bg-sky-500/15 py-1 text-[10px] font-medium text-sky-200 hover:bg-sky-500/25"
           >
             <Plus className="h-3 w-3" />
-            空白層
+            {isEn ? 'Floor' : '空白層'}
           </button>
           <button
             type="button"
@@ -506,21 +528,21 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             className="flex items-center justify-center gap-0.5 rounded border border-indigo-500/40 bg-indigo-500/15 py-1 text-[10px] font-medium text-indigo-200 hover:bg-indigo-500/25"
           >
             <Copy className="h-3 w-3" />
-            複製上建
+            {isEn ? 'Clone Up' : '複製上建'}
           </button>
           <button
             type="button"
             onClick={onAddBasement}
             className="flex items-center justify-center gap-0.5 rounded border border-slate-700 bg-slate-800 py-1 text-[10px] text-slate-200 hover:bg-slate-700"
           >
-            +地下室
+            {isEn ? '+ B1' : '+地下室'}
           </button>
         </div>
 
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              樓層淨高 (cm)
+              {isEn ? 'Floor Height (cm)' : '樓層淨高 (cm)'}
             </span>
             <input
               type="number"
@@ -541,7 +563,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              樓板厚度 (cm)
+              {isEn ? 'Slab Thick (cm)' : '樓板厚度 (cm)'}
             </span>
             <input
               type="number"
@@ -571,13 +593,19 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               : 'border-amber-500/60 bg-amber-600/20 text-amber-200'
           }`}
         >
-          {showAllFloors ? '3D 視圖：顯示全部樓層' : '3D 視圖：僅顯示目前樓層'}
+          {showAllFloors
+            ? isEn
+              ? '3D View: All Floors'
+              : '3D 視圖：顯示全部樓層'
+            : isEn
+              ? '3D View: Active Floor Only'
+              : '3D 視圖：僅顯示目前樓層'}
         </button>
       </SubMenuCard>
 
       {/* 次目錄 2：牆體繪製預設 */}
       <SubMenuCard
-        title="牆體預設與繪圖"
+        title={isEn ? 'Wall Defaults & Drawing' : '牆體預設與繪圖'}
         icon={<Building2 className="h-3.5 w-3.5 text-amber-400" />}
         badge={`${wallSettings.thicknessCm}cm`}
         isOpen={openSection === 'wall-defaults'}
@@ -588,7 +616,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              預設牆厚 (cm)
+              {isEn ? 'Default Thickness (cm)' : '預設牆厚 (cm)'}
             </span>
             <input
               type="number"
@@ -606,7 +634,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              預設牆高 (cm)
+              {isEn ? 'Default Height (cm)' : '預設牆高 (cm)'}
             </span>
             <input
               type="number"
@@ -645,7 +673,9 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                   className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
                   style={{ backgroundColor: preset.color }}
                 />
-                <span className="truncate">{preset.label}</span>
+                <span className="truncate">
+                  {translateLabel(preset.label, language)}
+                </span>
               </button>
             );
           })}
@@ -653,7 +683,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
 
         <div>
           <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
-            <span>預設紋路縮放</span>
+            <span>{isEn ? 'Default Texture Scale' : '預設紋路縮放'}</span>
             <span className="font-mono text-amber-300">
               {(wallSettings.uvScale ?? 1).toFixed(1)}x
             </span>
@@ -674,10 +704,10 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5 text-[10px]">
           {(
             [
-              ['directWallMode', '直接畫牆模式'],
-              ['showDimensions', '尺寸與夾角標註'],
-              ['cornerSnap', '端點轉角吸附'],
-              ['showLowerFloorRef', '顯示下層參考線'],
+              ['directWallMode', isEn ? 'Direct Wall Mode' : '直接畫牆模式'],
+              ['showDimensions', isEn ? 'Dimensions & Angles' : '尺寸與夾角標註'],
+              ['cornerSnap', isEn ? 'Corner Snap' : '端點轉角吸附'],
+              ['showLowerFloorRef', isEn ? 'Lower Underlay' : '顯示下層參考線'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -701,9 +731,17 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
 
       {/* 次目錄 3：地板規格與場景光線 */}
       <SubMenuCard
-        title="地板規格與光線"
+        title={isEn ? 'Flooring & Lighting' : '地板規格與光線'}
         icon={<Layers className="h-3.5 w-3.5 text-emerald-400" />}
-        badge={activeFloor.flooring.enabled ? '開啟' : '關閉'}
+        badge={
+          activeFloor.flooring.enabled
+            ? isEn
+              ? 'On'
+              : '開啟'
+            : isEn
+              ? 'Off'
+              : '關閉'
+        }
         isOpen={openSection === 'flooring'}
         onToggle={() =>
           setOpenSection((p) => (p === 'flooring' ? null : 'flooring'))
@@ -715,14 +753,14 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             onClick={onGenerateSlabForActiveFloor}
             className="rounded border border-emerald-500/50 bg-emerald-600/20 py-1.5 text-[10px] font-medium text-emerald-200 hover:bg-emerald-600/35"
           >
-            自動生成地板
+            {isEn ? 'Auto Generate Floor' : '自動生成地板'}
           </button>
           <button
             type="button"
             onClick={onStartDrawFloorZone}
             className="rounded border border-slate-700 bg-slate-800 py-1.5 text-[10px] text-slate-200 hover:bg-slate-700"
           >
-            繪製分區地板
+            {isEn ? 'Draw Floor Zone' : '繪製分區地板'}
           </button>
         </div>
 
@@ -751,11 +789,11 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-200"
         >
           <option value="" disabled>
-            選擇地板規格...
+            {isEn ? 'Select Floor Spec...' : '選擇地板規格...'}
           </option>
           {FLOOR_SPEC_PRESETS.map((spec) => (
             <option key={spec.id} value={spec.id}>
-              {spec.label} ({spec.desc})
+              {translateLabel(spec.label, language)} ({spec.desc})
             </option>
           ))}
         </select>
@@ -763,7 +801,9 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              日照方位 ({lightConfig.azimuthDeg}°)
+              {isEn
+                ? `Sun Azimuth (${lightConfig.azimuthDeg}°)`
+                : `日照方位 (${lightConfig.azimuthDeg}°)`}
             </span>
             <input
               type="range"
@@ -781,7 +821,9 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              日照仰角 ({lightConfig.elevationDeg}°)
+              {isEn
+                ? `Sun Elevation (${lightConfig.elevationDeg}°)`
+                : `日照仰角 (${lightConfig.elevationDeg}°)`}
             </span>
             <input
               type="range"

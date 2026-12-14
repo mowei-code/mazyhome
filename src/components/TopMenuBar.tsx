@@ -217,6 +217,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   const [isFullscreen, setIsFullscreen] = useState(false);
   const navRef = useRef<HTMLDivElement>(null);
   const t = I18N[language];
+  const isEn = language === 'en-US';
 
   // AI 渲染下拉面板狀態（對照 D:\Gemini\mazydesign）
   const [aiPrompt, setAiPrompt] = useState('');
@@ -274,7 +275,11 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
     };
     const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
     if (!SpeechRec) {
-      alert('目前瀏覽器不支援語音輸入功能。');
+      alert(
+        isEn
+          ? 'Voice input is not supported in this browser.'
+          : '目前瀏覽器不支援語音輸入功能。'
+      );
       return;
     }
     const rec = new SpeechRec();
@@ -396,7 +401,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <FilePlus2 className="h-3.5 w-3.5 text-sky-400" />
-                  新增專案
+                  {isEn ? 'New Project' : '新增專案'}
                 </span>
               </button>
               <button
@@ -409,7 +414,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
-                  開啟專案 (.json)
+                  {isEn ? 'Open Project (.json)' : '開啟專案 (.json)'}
                 </span>
               </button>
               <button
@@ -422,7 +427,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <History className="h-3.5 w-3.5 text-emerald-400" />
-                  恢復上次草稿
+                  {isEn ? 'Restore Last Draft' : '恢復上次草稿'}
                 </span>
               </button>
               <button
@@ -435,7 +440,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Save className="h-3.5 w-3.5 text-indigo-400" />
-                  儲存專案 (.json)
+                  {isEn ? 'Save Project (.json)' : '儲存專案 (.json)'}
                 </span>
               </button>
 
@@ -451,7 +456,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Upload className="h-3.5 w-3.5 text-amber-400" />
-                  匯入 2D (.dxf / .svg)
+                  {isEn ? 'Import 2D (.dxf / .svg)' : '匯入 2D (.dxf / .svg)'}
                 </span>
               </button>
               <button
@@ -464,7 +469,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Box className="h-3.5 w-3.5 text-amber-400" />
-                  匯入 3D (.glb / .fbx / .usdz)
+                  {isEn
+                    ? 'Import 3D (.glb / .fbx / .usdz)'
+                    : '匯入 3D (.glb / .fbx / .usdz)'}
                 </span>
               </button>
 
@@ -480,7 +487,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Download className="h-3.5 w-3.5 text-slate-400" />
-                  匯出 2D CAD (.dxf)
+                  {isEn ? 'Export 2D CAD (.dxf)' : '匯出 2D CAD (.dxf)'}
                 </span>
               </button>
               <button
@@ -493,7 +500,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Download className="h-3.5 w-3.5 text-slate-400" />
-                  匯出 2D 向量 (.svg)
+                  {isEn ? 'Export 2D Vector (.svg)' : '匯出 2D 向量 (.svg)'}
                 </span>
               </button>
               <button
@@ -506,7 +513,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <ImageIcon className="h-3.5 w-3.5 text-slate-400" />
-                  匯出 2D 平面圖 (.png)
+                  {isEn ? 'Export Floorplan (.png)' : '匯出 2D 平面圖 (.png)'}
                 </span>
               </button>
               <button
@@ -520,7 +527,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Download className="h-3.5 w-3.5 text-indigo-400" />
-                  匯出 3D 模型 (.glb)
+                  {isEn ? 'Export 3D Model (.glb)' : '匯出 3D 模型 (.glb)'}
                 </span>
               </button>
               <button
@@ -534,7 +541,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Download className="h-3.5 w-3.5 text-sky-400" />
-                  匯出 AR 模型 (.usdz)
+                  {isEn ? 'Export AR Model (.usdz)' : '匯出 AR 模型 (.usdz)'}
                 </span>
               </button>
 
@@ -550,7 +557,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <RotateCcw className="h-3.5 w-3.5" />
-                  重置畫布
+                  {isEn ? 'Reset Canvas' : '重置畫布'}
                 </span>
               </button>
             </div>
@@ -577,7 +584,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>全選</span>
+                <span>{isEn ? 'Select All' : '全選'}</span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+A</span>
               </button>
               <button
@@ -591,7 +598,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Undo2 className="h-3.5 w-3.5" />
-                  復原
+                  {isEn ? 'Undo' : '復原'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+Z</span>
               </button>
@@ -606,7 +613,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Redo2 className="h-3.5 w-3.5" />
-                  重做
+                  {isEn ? 'Redo' : '重做'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+Y</span>
               </button>
@@ -623,7 +630,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   }}
                   className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
                 >
-                  複製
+                  {isEn ? 'Copy' : '複製'}
                 </button>
                 <button
                   type="button"
@@ -633,7 +640,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   }}
                   className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800"
                 >
-                  貼上
+                  {isEn ? 'Paste' : '貼上'}
                 </button>
                 <button
                   type="button"
@@ -645,7 +652,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   className="flex items-center justify-center gap-0.5 rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
                 >
                   <Copy className="h-2.5 w-2.5" />
-                  再製
+                  {isEn ? 'Dup' : '再製'}
                 </button>
               </div>
 
@@ -662,7 +669,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Group className="h-3.5 w-3.5 text-indigo-400" />
-                  建立群組
+                  {isEn ? 'Group' : '建立群組'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+G</span>
               </button>
@@ -677,7 +684,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Ungroup className="h-3.5 w-3.5 text-indigo-400" />
-                  解散群組
+                  {isEn ? 'Ungroup' : '解散群組'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+U</span>
               </button>
@@ -685,7 +692,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               <div className="my-1 h-px bg-slate-800" />
 
               <div className="px-2 py-0.5 text-[10px] text-slate-400">
-                對齊與等距分佈
+                {isEn ? 'Align & Distribute' : '對齊與等距分佈'}
               </div>
               <div className="grid grid-cols-4 gap-1 px-1 py-1">
                 <button
@@ -696,7 +703,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="靠左對齊"
+                  title={isEn ? 'Align Left' : '靠左對齊'}
                 >
                   <AlignStartVertical className="h-3.5 w-3.5" />
                 </button>
@@ -708,7 +715,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="水平置中"
+                  title={isEn ? 'Align Center (H)' : '水平置中'}
                 >
                   <AlignCenterVertical className="h-3.5 w-3.5" />
                 </button>
@@ -720,7 +727,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="靠右對齊"
+                  title={isEn ? 'Align Right' : '靠右對齊'}
                 >
                   <AlignEndVertical className="h-3.5 w-3.5" />
                 </button>
@@ -732,7 +739,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="水平等距分佈"
+                  title={isEn ? 'Distribute Horizontally' : '水平等距分佈'}
                 >
                   <AlignHorizontalDistributeCenter className="h-3.5 w-3.5" />
                 </button>
@@ -744,7 +751,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="靠上對齊"
+                  title={isEn ? 'Align Top' : '靠上對齊'}
                 >
                   <AlignStartHorizontal className="h-3.5 w-3.5" />
                 </button>
@@ -756,7 +763,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="垂直置中"
+                  title={isEn ? 'Align Middle (V)' : '垂直置中'}
                 >
                   <AlignCenterHorizontal className="h-3.5 w-3.5" />
                 </button>
@@ -768,7 +775,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="靠下對齊"
+                  title={isEn ? 'Align Bottom' : '靠下對齊'}
                 >
                   <AlignEndHorizontal className="h-3.5 w-3.5" />
                 </button>
@@ -780,7 +787,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     setOpenMenu(null);
                   }}
                   className="flex items-center justify-center rounded p-1 text-slate-300 hover:bg-slate-800 disabled:opacity-35"
-                  title="垂直等距分佈"
+                  title={isEn ? 'Distribute Vertically' : '垂直等距分佈'}
                 >
                   <AlignVerticalDistributeCenter className="h-3.5 w-3.5" />
                 </button>
@@ -799,7 +806,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <ArrowUpToLine className="h-3.5 w-3.5" />
-                  置前
+                  {isEn ? 'Bring to Front' : '置前'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+]</span>
               </button>
@@ -814,7 +821,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <ArrowDownToLine className="h-3.5 w-3.5" />
-                  置後
+                  {isEn ? 'Send to Back' : '置後'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+[</span>
               </button>
@@ -827,7 +834,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>隱藏選取</span>
+                <span>{isEn ? 'Hide Selected' : '隱藏選取'}</span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+H</span>
               </button>
               <button
@@ -838,7 +845,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>顯示全部</span>
+                <span>{isEn ? 'Show All' : '顯示全部'}</span>
                 <span className="font-mono text-[10px] text-slate-400">
                   Shift+Ctrl+H
                 </span>
@@ -857,7 +864,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Trash2 className="h-3.5 w-3.5" />
-                  刪除
+                  {isEn ? 'Delete' : '刪除'}
                 </span>
                 <span className="font-mono text-[10px]">Del</span>
               </button>
@@ -879,16 +886,16 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             <div className="absolute left-0 top-8 z-50 w-48 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
               {(
                 [
-                  ['select', '選擇 (箭頭)'],
-                  ['polygon', '牆體 / 折線'],
-                  ['freehand', '自由曲線'],
-                  ['arc', '圓弧線'],
-                  ['rectangle', '矩形'],
-                  ['circle', '圓形'],
-                  ['semicircle', '半圓形'],
-                  ['pentagon', '正五邊形'],
-                  ['hexagon', '正六邊形'],
-                  ['star', '五角星'],
+                  ['select', isEn ? 'Select (Arrow)' : '選擇 (箭頭)'],
+                  ['polygon', isEn ? 'Wall / Polyline' : '牆體 / 折線'],
+                  ['freehand', isEn ? 'Freehand Curve' : '自由曲線'],
+                  ['arc', isEn ? 'Arc' : '圓弧線'],
+                  ['rectangle', isEn ? 'Rectangle' : '矩形'],
+                  ['circle', isEn ? 'Circle' : '圓形'],
+                  ['semicircle', isEn ? 'Semicircle' : '半圓形'],
+                  ['pentagon', isEn ? 'Pentagon' : '正五邊形'],
+                  ['hexagon', isEn ? 'Hexagon' : '正六邊形'],
+                  ['star', isEn ? 'Star' : '五角星'],
                 ] as [DrawTool, string][]
               ).map(([toolId, label]) => (
                 <button
@@ -914,7 +921,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Type className="h-3.5 w-3.5 text-sky-400" />
-                  文字註解
+                  {isEn ? 'Text Note' : '文字註解'}
                 </span>
               </button>
               <button
@@ -925,7 +932,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>尺寸標註線</span>
+                <span>{isEn ? 'Dimension Line' : '尺寸標註線'}</span>
               </button>
               <button
                 type="button"
@@ -935,7 +942,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>引線標註</span>
+                <span>{isEn ? 'Leader Callout' : '引線標註'}</span>
               </button>
               <button
                 type="button"
@@ -947,7 +954,13 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Compass className="h-3.5 w-3.5 text-amber-400" />
-                  {showCompass ? '✓ 右上角指南針 (開)' : '右上角指南針 (關)'}
+                  {showCompass
+                    ? isEn
+                      ? '✓ 2D Compass (On)'
+                      : '✓ 右上角指南針 (開)'
+                    : isEn
+                      ? '2D Compass (Off)'
+                      : '右上角指南針 (關)'}
                 </span>
               </button>
               <div className="my-1 h-px bg-slate-800" />
@@ -959,7 +972,15 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>{snapEnabled ? '✓ 格線粘住已開啟' : '開啟格線粘住'}</span>
+                <span>
+                  {snapEnabled
+                    ? isEn
+                      ? '✓ Grid Snap Enabled'
+                      : '✓ 格線粘住已開啟'
+                    : isEn
+                      ? 'Enable Grid Snap'
+                      : '開啟格線粘住'}
+                </span>
               </button>
             </div>
           )}
@@ -987,7 +1008,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>設備元件與 .GLB</span>
+                <span>{isEn ? 'Components & .GLB' : '設備元件與 .GLB'}</span>
               </button>
               <button
                 type="button"
@@ -997,7 +1018,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>門窗與電梯樓梯</span>
+                <span>{isEn ? 'Doors, Windows & Stairs' : '門窗與電梯樓梯'}</span>
               </button>
               <button
                 type="button"
@@ -1007,7 +1028,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>結構牆體與樓層</span>
+                <span>{isEn ? 'Walls & Floors' : '結構牆體與樓層'}</span>
               </button>
               <button
                 type="button"
@@ -1017,7 +1038,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>天花板與屋頂</span>
+                <span>{isEn ? 'Ceiling & Roof' : '天花板與屋頂'}</span>
               </button>
             </div>
           )}
@@ -1062,7 +1083,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                       ? 'animate-pulse bg-rose-500 text-white shadow'
                       : 'text-slate-400 hover:bg-slate-800 hover:text-sky-300'
                   }`}
-                  title="語音輸入設計需求"
+                  title={isEn ? 'Voice input design prompt' : '語音輸入設計需求'}
                 >
                   {isListening ? (
                     <Mic className="h-4 w-4" />
@@ -1095,7 +1116,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                           setRefImage1(null);
                         }}
                         className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/80 text-white opacity-0 transition group-hover:opacity-100"
-                        title="移除參考圖 1"
+                        title={isEn ? 'Remove reference image 1' : '移除參考圖 1'}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -1136,7 +1157,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                           setRefImage2(null);
                         }}
                         className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-slate-950/80 text-white opacity-0 transition group-hover:opacity-100"
-                        title="移除參考圖 2"
+                        title={isEn ? 'Remove reference image 2' : '移除參考圖 2'}
                       >
                         <X className="h-3.5 w-3.5" />
                       </button>
@@ -1316,7 +1337,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   className={itemCls}
                 >
                   <span>
-                    {snapEnabled ? `✓ 格線黏住 (${snapStep}m)` : '格線黏住 (關)'}
+                    {snapEnabled
+                      ? `✓ ${t.snapGrid} (${snapStep}m)`
+                      : t.snapGridOff}
                   </span>
                   <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
                 </button>
@@ -1325,7 +1348,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <div className="absolute right-full top-0 z-50 mr-1 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-2xl backdrop-blur-md">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-slate-200">
-                        格線單位設定
+                        {isEn ? 'Grid Unit Settings' : '格線單位設定'}
                       </span>
                       <button
                         type="button"
@@ -1336,7 +1359,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                             : 'bg-slate-800 text-slate-400 hover:text-white'
                         }`}
                       >
-                        {snapEnabled ? '已開啟' : '已關閉'}
+                        {snapEnabled ? (isEn ? 'On' : '已開啟') : isEn ? 'Off' : '已關閉'}
                       </button>
                     </div>
 
@@ -1361,7 +1384,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     </div>
 
                     <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
-                      <span>自訂間距</span>
+                      <span>{isEn ? 'Custom Step' : '自訂間距'}</span>
                       <span className="font-mono text-sky-300">{snapStep} m</span>
                     </div>
                     <input
@@ -1409,10 +1432,10 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   className={itemCls}
                 >
                   <span>
-                    尺寸標記單位 (
+                    {t.dimUnit} (
                     {dimensionUnit === 'in' || dimensionUnit === 'ft'
-                      ? `英制 ${dimensionUnit}`
-                      : `公制 ${dimensionUnit}`}
+                      ? `${t.imperial} ${dimensionUnit}`
+                      : `${t.metric} ${dimensionUnit}`}
                     )
                   </span>
                   <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
@@ -1421,13 +1444,13 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 {settingsSubmenu === 'unit' && (
                   <div className="absolute right-full top-0 z-50 mr-1 w-48 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
                     <div className="px-2 py-1 text-[10px] font-semibold text-slate-400">
-                      公制 (Metric)
+                      {isEn ? 'Metric' : '公制 (Metric)'}
                     </div>
                     {(
                       [
-                        { id: 'cm', label: '公分 (cm)' },
-                        { id: 'm', label: '公尺 (m)' },
-                        { id: 'mm', label: '公釐 (mm)' },
+                        { id: 'cm', label: isEn ? 'Centimeters (cm)' : '公分 (cm)' },
+                        { id: 'm', label: isEn ? 'Meters (m)' : '公尺 (m)' },
+                        { id: 'mm', label: isEn ? 'Millimeters (mm)' : '公釐 (mm)' },
                       ] as const
                     ).map((u) => (
                       <button
@@ -1443,12 +1466,12 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                     ))}
                     <div className="my-1 border-t border-slate-800" />
                     <div className="px-2 py-1 text-[10px] font-semibold text-slate-400">
-                      英制 (Imperial)
+                      {isEn ? 'Imperial' : '英制 (Imperial)'}
                     </div>
                     {(
                       [
-                        { id: 'in', label: '英吋 (in)' },
-                        { id: 'ft', label: '英尺 (ft)' },
+                        { id: 'in', label: isEn ? 'Inches (in)' : '英吋 (in)' },
+                        { id: 'ft', label: isEn ? 'Feet (ft)' : '英尺 (ft)' },
                       ] as const
                     ).map((u) => (
                       <button
@@ -1629,7 +1652,11 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           type="button"
           onClick={onOpenWebAR}
           className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-600/20 px-2 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-600/35"
-          title="WebAR 手機預覽連線 / 匯出 AR"
+          title={
+            isEn
+              ? 'WebAR Mobile Preview / Export AR'
+              : 'WebAR 手機預覽連線 / 匯出 AR'
+          }
         >
           <Smartphone className="h-3.5 w-3.5" />
           <span className="hidden lg:inline">{t.arPreview}</span>
@@ -1639,7 +1666,15 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           type="button"
           onClick={toggleFullscreen}
           className="rounded-lg border border-slate-700 bg-slate-800 p-1.5 text-slate-300 transition hover:bg-slate-700 hover:text-white"
-          title={isFullscreen ? '退出全螢幕' : '全螢幕模式'}
+          title={
+            isEn
+              ? isFullscreen
+                ? 'Exit Fullscreen'
+                : 'Fullscreen'
+              : isFullscreen
+                ? '退出全螢幕'
+                : '全螢幕模式'
+          }
         >
           {isFullscreen ? (
             <Minimize2 className="h-3.5 w-3.5" />

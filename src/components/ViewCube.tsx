@@ -174,7 +174,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
         type="button"
         onClick={() => onSelectPreset('home')}
         className="viewcube-home absolute -left-5 -top-1 z-30 flex h-7 w-7 items-center justify-center rounded-lg border border-indigo-400/80 bg-slate-800/95 text-slate-100 shadow-lg transition hover:border-indigo-300 hover:bg-indigo-600 hover:text-white"
-        title="回到預設透視原點"
+        title={language === 'en-US' ? 'Reset to default perspective' : '回到預設透視原點'}
       >
         <Home className="h-3.5 w-3.5" />
       </button>
@@ -196,7 +196,11 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
           onPointerMove={handleRingPointerMove}
           onPointerUp={handleRingPointerUp}
           onPointerCancel={handleRingPointerUp}
-          title="按住拖曳旋轉東西南北視角，或點擊方位文字切換視角"
+          title={
+            language === 'en-US'
+              ? 'Drag to orbit N/S/E/W or click a direction'
+              : '按住拖曳旋轉東西南北視角，或點擊方位文字切換視角'
+          }
           className={`viewcube-ring pointer-events-auto absolute bottom-0 h-[76px] w-[76px] rounded-full border-[5px] transition-colors duration-150 ${
             isDraggingRing
               ? 'cursor-grabbing border-sky-400 bg-sky-500/20 shadow-[0_0_18px_rgba(56,189,248,0.75)] ring-2 ring-sky-300/60'
@@ -216,7 +220,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             className={`absolute -top-[18px] left-1/2 -translate-x-1/2 rounded px-1 text-[10px] font-bold drop-shadow transition ${
               ringActive ? 'text-rose-300 hover:text-rose-200' : 'text-rose-400/90'
             }`}
-            title="北方視角"
+            title={language === 'en-US' ? 'North View' : '北方視角'}
           >
             {t.dirNorth}
           </button>
@@ -226,7 +230,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             className={`absolute -bottom-[18px] left-1/2 -translate-x-1/2 rounded px-1 text-[10px] font-bold drop-shadow transition ${
               ringActive ? 'text-sky-200 hover:text-white' : 'text-slate-300'
             }`}
-            title="南方視角"
+            title={language === 'en-US' ? 'South View' : '南方視角'}
           >
             {t.dirSouth}
           </button>
@@ -236,7 +240,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             className={`absolute -right-[18px] top-1/2 -translate-y-1/2 rounded px-1 text-[10px] font-bold drop-shadow transition ${
               ringActive ? 'text-sky-200 hover:text-white' : 'text-slate-300'
             }`}
-            title="東方視角"
+            title={language === 'en-US' ? 'East View' : '東方視角'}
           >
             {t.dirEast}
           </button>
@@ -246,7 +250,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             className={`absolute -left-[18px] top-1/2 -translate-y-1/2 rounded px-1 text-[10px] font-bold drop-shadow transition ${
               ringActive ? 'text-sky-200 hover:text-white' : 'text-slate-300'
             }`}
-            title="西方視角"
+            title={language === 'en-US' ? 'West View' : '西方視角'}
           >
             {t.dirWest}
           </button>
@@ -259,7 +263,11 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
           onPointerMove={handleCubePointerMove}
           onPointerUp={handleCubePointerUp}
           onPointerCancel={handleCubePointerUp}
-          title="按住拖曳 360° 旋轉視角，輕點各面切換標準視角"
+          title={
+            language === 'en-US'
+              ? 'Drag to orbit 360° or click a face for standard view'
+              : '按住拖曳 360° 旋轉視角，輕點各面切換標準視角'
+          }
           className="pointer-events-auto relative h-[42px] w-[42px]"
           style={{
             transformStyle: 'preserve-3d',
@@ -272,7 +280,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'front')}
             className={faceBase}
             style={{ transform: `translateZ(${half}px)` }}
-            title="前視角"
+            title={language === 'en-US' ? 'Front View' : '前視角'}
           >
             {t.cubeFront}
           </button>
@@ -281,7 +289,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'back')}
             className={faceBase}
             style={{ transform: `rotateY(180deg) translateZ(${half}px)` }}
-            title="後視角"
+            title={language === 'en-US' ? 'Back View' : '後視角'}
           >
             {t.cubeBack}
           </button>
@@ -290,7 +298,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'right')}
             className={faceBase}
             style={{ transform: `rotateY(90deg) translateZ(${half}px)` }}
-            title="右視角"
+            title={language === 'en-US' ? 'Right View' : '右視角'}
           >
             {t.cubeRight}
           </button>
@@ -299,7 +307,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'left')}
             className={faceBase}
             style={{ transform: `rotateY(-90deg) translateZ(${half}px)` }}
-            title="左視角"
+            title={language === 'en-US' ? 'Left View' : '左視角'}
           >
             {t.cubeLeft}
           </button>
@@ -308,7 +316,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'top')}
             className={faceBase}
             style={{ transform: `rotateX(90deg) translateZ(${half}px)` }}
-            title="上視角 (俯視)"
+            title={language === 'en-US' ? 'Top View' : '上視角 (俯視)'}
           >
             {t.cubeTop}
           </button>
@@ -317,7 +325,7 @@ export const ViewCube: React.FC<ViewCubeProps> = ({
             onClick={(e) => handleFaceClick(e, 'bottom')}
             className={faceBase}
             style={{ transform: `rotateX(-90deg) translateZ(${half}px)` }}
-            title="下視角 (仰視)"
+            title={language === 'en-US' ? 'Bottom View' : '下視角 (仰視)'}
           >
             {t.cubeBottom}
           </button>

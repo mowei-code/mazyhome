@@ -2,7 +2,10 @@ import React from 'react';
 import { Pause, Play, Repeat, Square } from 'lucide-react';
 import type { ImportedModelItem } from '../types/scene';
 
+import { useLanguage, type AppLanguage } from '../utils/i18n';
+
 interface AnimationControlBarProps {
+  language?: AppLanguage;
   model: ImportedModelItem | null;
   onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
 }
@@ -11,9 +14,11 @@ interface AnimationControlBarProps {
  * 3D 視窗底部動畫時間軸控制條（當匯入並選取包含動畫的 GLB/FBX 模型時自動顯示）
  */
 export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
+  language,
   model,
   onUpdateModel,
 }) => {
+  const { isEn } = useLanguage(language);
   if (!model || model.availableAnimations.length === 0) {
     return null;
   }
@@ -30,7 +35,15 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
             onUpdateModel(model.id, { isPlaying: !model.isPlaying })
           }
           className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white hover:bg-indigo-500"
-          title={model.isPlaying ? '暫停動畫' : '播放動畫'}
+          title={
+            isEn
+              ? model.isPlaying
+                ? 'Pause Animation'
+                : 'Play Animation'
+              : model.isPlaying
+                ? '暫停動畫'
+                : '播放動畫'
+          }
         >
           {model.isPlaying ? (
             <Pause className="h-3.5 w-3.5" />
@@ -44,7 +57,7 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
             onUpdateModel(model.id, { isPlaying: false, currentTime: 0 })
           }
           className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
-          title="停止並歸零"
+          title={isEn ? 'Stop & Reset' : '停止並歸零'}
         >
           <Square className="h-3 w-3" />
         </button>
@@ -60,10 +73,16 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
               ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200'
               : 'border-slate-700 bg-slate-800 text-slate-400'
           }`}
-          title="切換循環 / 單次播放"
+          title={isEn ? 'Toggle Loop / Once' : '切換循環 / 單次播放'}
         >
           <Repeat className="h-3 w-3" />
-          {model.loopMode === 'repeat' ? '循環' : '單次'}
+          {model.loopMode === 'repeat'
+            ? isEn
+              ? 'Loop'
+              : '循環'
+            : isEn
+              ? 'Once'
+              : '單次'}
         </button>
       </div>
 
@@ -116,7 +135,7 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
           })
         }
         className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-sky-300"
-        title="動畫播放倍速"
+        title={isEn ? 'Animation Playback Speed' : '動畫播放倍速'}
       >
         {[0.25, 0.5, 1, 1.5, 2].map((spd) => (
           <option key={spd} value={spd}>

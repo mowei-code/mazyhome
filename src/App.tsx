@@ -98,17 +98,26 @@ export function App() {
     furnitures: FurnitureItem[];
     importedModels: ImportedModelItem[];
   };
-  const [history, setHistory] = useState<SceneHistoryEntry[]>([
-    {
-      shapes: [],
-      openings: [],
-      circulations: [],
-      furnitures: [],
-      importedModels: [],
-    },
-  ]);
-  const [historyIndex, setHistoryIndex] = useState(0);
-  const currentEntry = history[historyIndex] ?? history[0];
+  const [historyState, setHistoryState] = useState<{
+    entries: SceneHistoryEntry[];
+    index: number;
+  }>({
+    entries: [
+      {
+        shapes: [],
+        openings: [],
+        circulations: [],
+        furnitures: [],
+        importedModels: [],
+      },
+    ],
+    index: 0,
+  });
+  const safeHistoryIndex = Math.max(
+    0,
+    Math.min(historyState.index, historyState.entries.length - 1)
+  );
+  const currentEntry = historyState.entries[safeHistoryIndex] ?? historyState.entries[0];
   const shapes = currentEntry.shapes;
   const openings = currentEntry.openings;
   const circulations = currentEntry.circulations;
@@ -117,16 +126,26 @@ export function App() {
 
   const commitEntryUpdater = useCallback(
     (updater: (curr: SceneHistoryEntry) => SceneHistoryEntry) => {
-      setHistory((prev) => {
-        const safeIdx = Math.min(historyIndex, prev.length - 1);
-        const curr = prev[safeIdx] ?? prev[0];
+      setHistoryState((prev) => {
+        const safeIdx = Math.max(0, Math.min(prev.index, prev.entries.length - 1));
+        const curr = prev.entries[safeIdx] ?? prev.entries[0];
         const next = updater(curr);
-        const sliced = prev.slice(0, safeIdx + 1);
-        return [...sliced, next];
+        const sliced = prev.entries.slice(0, safeIdx + 1);
+        const nextEntries = [...sliced, next];
+        if (nextEntries.length > 100) {
+          const drop = nextEntries.length - 100;
+          return {
+            entries: nextEntries.slice(drop),
+            index: nextEntries.length - 1 - drop,
+          };
+        }
+        return {
+          entries: nextEntries,
+          index: nextEntries.length - 1,
+        };
       });
-      setHistoryIndex((idx) => idx + 1);
     },
-    [historyIndex]
+    []
   );
 
   const setOpenings = useCallback(
@@ -313,48 +332,46 @@ export function App() {
     [furnitures, selectedFurnitureId]
   );
 
-  const canUndo = historyIndex > 0;
-  const canRedo = historyIndex < history.length - 1;
+  const canUndo = safeHistoryIndex > 0;
+  const canRedo = safeHistoryIndex < historyState.entries.length - 1;
 
   const commitShapes = useCallback(
     (nextShapes: Shape2DItem[]) => {
-      setHistory((prev) => {
-        const safeIdx = Math.min(historyIndex, prev.length - 1);
-        const curr = prev[safeIdx] ?? prev[0];
-        const sliced = prev.slice(0, safeIdx + 1);
-        return [...sliced, { ...curr, shapes: nextShapes }];
-      });
-      setHistoryIndex((idx) => idx + 1);
+      commitEntryUpdater((curr) => ({ ...curr, shapes: nextShapes }));
     },
-    [historyIndex]
+    [commitEntryUpdater]
   );
 
   const replaceCurrentShapes = useCallback(
     (updater: (curr: Shape2DItem[]) => Shape2DItem[]) => {
-      setHistory((prev) => {
-        const copy = [...prev];
-        const safeIdx = Math.min(historyIndex, copy.length - 1);
+      setHistoryState((prev) => {
+        const safeIdx = Math.max(0, Math.min(prev.index, prev.entries.length - 1));
+        const copy = [...prev.entries];
         const curr = copy[safeIdx] ?? copy[0];
         copy[safeIdx] = { ...curr, shapes: updater(curr.shapes) };
-        return copy;
+        return { ...prev, entries: copy };
       });
     },
-    [historyIndex]
+    []
   );
 
   const handleUndo = useCallback(() => {
-    if (!canUndo) return;
     moveStartSnapshotRef.current = null;
-    setHistoryIndex((idx) => Math.max(0, idx - 1));
+    setHistoryState((prev) => {
+      if (prev.index <= 0) return prev;
+      return { ...prev, index: prev.index - 1 };
+    });
     setStatusMessage(isEnRef.current ? 'Undid last action' : '已復原上一個動作');
-  }, [canUndo]);
+  }, []);
 
   const handleRedo = useCallback(() => {
-    if (!canRedo) return;
     moveStartSnapshotRef.current = null;
-    setHistoryIndex((idx) => Math.min(history.length - 1, idx + 1));
+    setHistoryState((prev) => {
+      if (prev.index >= prev.entries.length - 1) return prev;
+      return { ...prev, index: prev.index + 1 };
+    });
     setStatusMessage(isEnRef.current ? 'Redid last action' : '已重做上一個動作');
-  }, [canRedo, history.length]);
+  }, []);
 
   const handleSwitchMode = (mode: AppMode) => {
     setAppMode(mode);
@@ -514,20 +531,23 @@ export function App() {
       } else if (moveStartSnapshotRef.current) {
         const snapshotBefore = moveStartSnapshotRef.current;
         moveStartSnapshotRef.current = null;
-        setHistory((prev) => {
-          const safeIdx = Math.min(historyIndex, prev.length - 1);
-          const currEntry = prev[safeIdx] ?? prev[0];
-          const sliced = prev.slice(0, safeIdx);
-          return [
+        setHistoryState((prev) => {
+          const safeIdx = Math.max(0, Math.min(prev.index, prev.entries.length - 1));
+          const currEntry = prev.entries[safeIdx] ?? prev.entries[0];
+          const sliced = prev.entries.slice(0, safeIdx);
+          const nextEntries = [
             ...sliced,
             { ...currEntry, shapes: snapshotBefore },
             currEntry,
           ];
+          return {
+            entries: nextEntries,
+            index: nextEntries.length - 1,
+          };
         });
-        setHistoryIndex((idx) => idx + 1);
       }
     },
-    [shapes, selectedIds, historyIndex, replaceCurrentShapes]
+    [shapes, selectedIds, replaceCurrentShapes]
   );
 
   /** 支援 2D 控制點縮放/旋轉/頂點編輯的即時與提交更新 */
@@ -546,20 +566,23 @@ export function App() {
         if (moveStartSnapshotRef.current) {
           const snapshotBefore = moveStartSnapshotRef.current;
           moveStartSnapshotRef.current = null;
-          setHistory((prev) => {
-            const safeIdx = Math.min(historyIndex, prev.length - 1);
-            const currEntry = prev[safeIdx] ?? prev[0];
+          setHistoryState((prev) => {
+            const safeIdx = Math.max(0, Math.min(prev.index, prev.entries.length - 1));
+            const currEntry = prev.entries[safeIdx] ?? prev.entries[0];
             const updatedShapes = currEntry.shapes.map((item) =>
               item.id === id ? { ...item, points: nextPoints } : item
             );
-            const sliced = prev.slice(0, safeIdx);
-            return [
+            const sliced = prev.entries.slice(0, safeIdx);
+            const nextEntries = [
               ...sliced,
               { ...currEntry, shapes: snapshotBefore },
               { ...currEntry, shapes: updatedShapes },
             ];
+            return {
+              entries: nextEntries,
+              index: nextEntries.length - 1,
+            };
           });
-          setHistoryIndex((idx) => idx + 1);
         } else {
           commitShapes(
             shapes.map((item) =>
@@ -569,7 +592,7 @@ export function App() {
         }
       }
     },
-    [shapes, historyIndex, replaceCurrentShapes, commitShapes]
+    [shapes, replaceCurrentShapes, commitShapes]
   );
 
   /** 更新指定造型/牆體屬性（寫入歷史紀錄以支援動作級 Undo/Redo） */
@@ -1210,16 +1233,18 @@ export function App() {
     if (snap.floors?.length) setFloors(snap.floors);
     if (snap.activeFloorId) setActiveFloorId(snap.activeFloorId);
     if (snap.appMode) setAppMode(snap.appMode);
-    setHistory([
-      {
-        shapes: Array.isArray(snap.shapes) ? snap.shapes : [],
-        openings: Array.isArray(snap.openings) ? snap.openings : [],
-        circulations: Array.isArray(snap.circulations) ? snap.circulations : [],
-        furnitures: Array.isArray(snap.furnitures) ? snap.furnitures : [],
-        importedModels: [],
-      },
-    ]);
-    setHistoryIndex(0);
+    setHistoryState({
+      entries: [
+        {
+          shapes: Array.isArray(snap.shapes) ? snap.shapes : [],
+          openings: Array.isArray(snap.openings) ? snap.openings : [],
+          circulations: Array.isArray(snap.circulations) ? snap.circulations : [],
+          furnitures: Array.isArray(snap.furnitures) ? snap.furnitures : [],
+          importedModels: [],
+        },
+      ],
+      index: 0,
+    });
     if (snap.wallSettings) setWallSettings(snap.wallSettings);
     if (snap.lightConfig) setLightConfig(snap.lightConfig);
     setSelectedId(null);
@@ -1291,16 +1316,18 @@ export function App() {
   const handleNewProject = useCallback(() => {
     setFloors(DEFAULT_FLOORS);
     setActiveFloorId(DEFAULT_FLOORS[0].id);
-    setHistory([
-      {
-        shapes: [],
-        openings: [],
-        circulations: [],
-        furnitures: [],
-        importedModels: [],
-      },
-    ]);
-    setHistoryIndex(0);
+    setHistoryState({
+      entries: [
+        {
+          shapes: [],
+          openings: [],
+          circulations: [],
+          furnitures: [],
+          importedModels: [],
+        },
+      ],
+      index: 0,
+    });
     setSelectedId(null);
     setSelectedOpeningId(null);
     setSelectedCirculationId(null);
@@ -2355,9 +2382,9 @@ export function App() {
                   k === 'isPlaying'
               );
               if (isRuntimeOnly) {
-                setHistory((prev) => {
-                  const copy = [...prev];
-                  const safeIdx = Math.min(historyIndex, copy.length - 1);
+                setHistoryState((prev) => {
+                  const safeIdx = Math.max(0, Math.min(prev.index, prev.entries.length - 1));
+                  const copy = [...prev.entries];
                   const curr = copy[safeIdx] ?? copy[0];
                   copy[safeIdx] = {
                     ...curr,
@@ -2365,7 +2392,7 @@ export function App() {
                       m.id === id ? { ...m, ...patch } : m
                     ),
                   };
-                  return copy;
+                  return { ...prev, entries: copy };
                 });
               } else {
                 setImportedModels((prev) =>

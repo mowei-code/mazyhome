@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Armchair,
   Building2,
@@ -168,9 +168,49 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onGenerateSlabForActiveFloor,
   onStartDrawFloorZone,
 }) => {
+  const [dragOffsetX, setDragOffsetX] = useState(0);
+  const swipeStartRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
+
   if (!isOpen) {
     return (
-      <div className="flex shrink-0 flex-col items-center border-l border-slate-800 bg-slate-900/90 px-1.5 py-2.5">
+      <div className="relative flex shrink-0 flex-col items-center border-l border-slate-800 bg-slate-900/90 px-1.5 py-2.5">
+        <div
+          role="button"
+          tabIndex={0}
+          onPointerDown={(e) => {
+            e.currentTarget.setPointerCapture(e.pointerId);
+            swipeStartRef.current = { pointerId: e.pointerId, startX: e.clientX, moved: false };
+          }}
+          onPointerMove={(e) => {
+            if (!swipeStartRef.current || swipeStartRef.current.pointerId !== e.pointerId) return;
+            const dx = e.clientX - swipeStartRef.current.startX;
+            if (Math.abs(dx) > 6) swipeStartRef.current.moved = true;
+            if (dx < -45) {
+              swipeStartRef.current = null;
+              onToggleOpen(true);
+            }
+          }}
+          onPointerUp={() => {
+            if (swipeStartRef.current && !swipeStartRef.current.moved) {
+              onToggleOpen(true);
+            }
+            swipeStartRef.current = null;
+          }}
+          onPointerCancel={() => {
+            swipeStartRef.current = null;
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') onToggleOpen(true);
+          }}
+          className="group absolute -left-3.5 top-1/2 z-30 flex h-24 w-6 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center"
+          title={
+            language === 'en-US'
+              ? 'Drag left or tap to expand panel'
+              : '向左滑動或點擊展開控制板'
+          }
+        >
+          <span className="h-14 w-1.5 rounded-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.45)] transition group-hover:w-2 group-hover:bg-white" />
+        </div>
         <button
           type="button"
           onClick={() => onToggleOpen(true)}
@@ -235,7 +275,52 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   ];
 
   return (
-    <aside className="flex min-h-0 w-[292px] shrink-0 flex-col overflow-hidden border-l border-slate-800 bg-slate-900/95">
+    <aside
+      style={{
+        transform: dragOffsetX > 0 ? `translateX(${dragOffsetX}px)` : undefined,
+        transition: dragOffsetX === 0 ? 'transform 160ms ease-out' : 'none',
+      }}
+      className="relative flex min-h-0 w-[292px] shrink-0 flex-col overflow-visible border-l border-slate-800 bg-slate-900/95"
+    >
+      {/* 左側白色拉把：滑鼠或手指觸控向右滑動即可收合面板 */}
+      <div
+        role="button"
+        tabIndex={0}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          swipeStartRef.current = { pointerId: e.pointerId, startX: e.clientX, moved: false };
+        }}
+        onPointerMove={(e) => {
+          if (!swipeStartRef.current || swipeStartRef.current.pointerId !== e.pointerId) return;
+          const dx = Math.max(0, e.clientX - swipeStartRef.current.startX);
+          if (dx > 5) swipeStartRef.current.moved = true;
+          setDragOffsetX(Math.min(240, dx));
+        }}
+        onPointerUp={(e) => {
+          if (!swipeStartRef.current || swipeStartRef.current.pointerId !== e.pointerId) return;
+          const dx = e.clientX - swipeStartRef.current.startX;
+          swipeStartRef.current = null;
+          setDragOffsetX(0);
+          if (dx > 60) {
+            onToggleOpen(false);
+          }
+        }}
+        onPointerCancel={() => {
+          swipeStartRef.current = null;
+          setDragOffsetX(0);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' || e.key === ' ') onToggleOpen(false);
+        }}
+        className="group absolute -left-3.5 top-1/2 z-30 flex h-24 w-6 -translate-y-1/2 cursor-ew-resize touch-none items-center justify-center"
+        title={
+          language === 'en-US'
+            ? 'Swipe right to collapse panel'
+            : '向右滑動即可收合右側屬性面板'
+        }
+      >
+        <span className="h-14 w-1.5 rounded-full bg-white/90 shadow-[0_0_8px_rgba(255,255,255,0.45)] transition group-hover:w-2 group-hover:bg-white" />
+      </div>
       {/* 第一層：6 個核心圖示分類分頁（3x2 整齊排列）+ 右上角收合按鈕 */}
       <div className="flex shrink-0 items-center gap-1 border-b border-slate-800 px-1.5 py-1.5">
         <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-lg bg-slate-950/90 p-0.5">

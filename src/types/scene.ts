@@ -16,10 +16,31 @@ export type ViewMode = '2d' | 'split' | '3d';
 /** 尺寸標註顯示單位（公制：cm/m/mm · 英制：in/ft） */
 export type DimensionUnit = 'cm' | 'm' | 'mm' | 'in' | 'ft';
 
-/** 3D 方向光角度設定 */
+/** 3D 方向光與環境光設定 */
 export interface LightConfig {
   azimuthDeg: number; // 水平方位角 (0 ~ 360)
   elevationDeg: number; // 仰角 (10 ~ 85)
+  ambientIntensity?: number; // 環境補光強度 (0.1 ~ 1.5)
+  sunIntensity?: number; // 主太陽光強度 (0.2 ~ 3.0)
+}
+
+/** 場景自訂光點類型 */
+export type SceneLightType = 'point' | 'spot' | 'area';
+
+/** 3D 場景可互動光點燈源（支援選取、位移、旋轉光軸、縮放範圍/光束角） */
+export interface SceneLightItem {
+  id: string;
+  name: string;
+  type: SceneLightType;
+  enabled: boolean;
+  position: [number, number, number];
+  rotation: [number, number, number];
+  color: string;
+  intensity: number;
+  distance: number;
+  angleDeg: number;
+  penumbra: number;
+  castShadow: boolean;
 }
 
 /** 2D 繪圖工具類型 */
@@ -77,6 +98,8 @@ export interface Shape2DItem {
   materialId?: string;
   /** 紋理重複縮放比例 */
   uvScale?: number;
+  /** 自訂凹凸深度 */
+  bumpScale?: number;
   /** 擠出倒角大小（公尺，預設 0） */
   bevelSize?: number;
   /** 群組 ID（Ctrl+G 編組） */

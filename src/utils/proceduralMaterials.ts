@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 
-export type ArchSurfaceCategory = 'floor' | 'ceiling' | 'roof' | 'wall';
+export type ArchSurfaceCategory = 'floor' | 'ceiling' | 'roof' | 'wall' | 'metal' | 'fabric';
 
 export interface ProceduralMaterialPreset {
   id: string;
@@ -57,6 +57,51 @@ export const FLOOR_MATERIALS: ProceduralMaterialPreset[] = [
     defaultRoughness: 0.78,
     metalness: 0.03,
     bumpScale: 0.03,
+  },
+  {
+    id: 'walnut-wood',
+    category: 'floor',
+    label: '深胡桃木',
+    baseColor: '#5c3a24',
+    defaultRoughness: 0.52,
+    metalness: 0.05,
+    bumpScale: 0.02,
+  },
+  {
+    id: 'herringbone-wood',
+    category: 'floor',
+    label: '人字拼木紋',
+    baseColor: '#b98552',
+    defaultRoughness: 0.56,
+    metalness: 0.04,
+    bumpScale: 0.022,
+  },
+  {
+    id: 'black-marble',
+    category: 'floor',
+    label: '黑金花大理石',
+    baseColor: '#1e242b',
+    defaultRoughness: 0.16,
+    metalness: 0.08,
+    bumpScale: 0.012,
+  },
+  {
+    id: 'terrazzo',
+    category: 'floor',
+    label: '水磨石 Terrazzo',
+    baseColor: '#e2ded5',
+    defaultRoughness: 0.36,
+    metalness: 0.04,
+    bumpScale: 0.014,
+  },
+  {
+    id: 'slate-stone',
+    category: 'floor',
+    label: '深灰板岩',
+    baseColor: '#475569',
+    defaultRoughness: 0.84,
+    metalness: 0.05,
+    bumpScale: 0.035,
   },
 ];
 
@@ -211,6 +256,51 @@ export const WALL_TEXTURE_MATERIALS: ProceduralMaterialPreset[] = [
     metalness: 0.12,
     bumpScale: 0.008,
   },
+  {
+    id: 'plaster-beige',
+    category: 'wall',
+    label: '暖杏藝術漆',
+    baseColor: '#dfd3c3',
+    defaultRoughness: 0.85,
+    metalness: 0.01,
+    bumpScale: 0.018,
+  },
+  {
+    id: 'brushed-brass',
+    category: 'metal',
+    label: '拉絲香檳金',
+    baseColor: '#c9a66b',
+    defaultRoughness: 0.26,
+    metalness: 0.88,
+    bumpScale: 0.012,
+  },
+  {
+    id: 'linen-fabric',
+    category: 'fabric',
+    label: '亞麻織布',
+    baseColor: '#d6cfc2',
+    defaultRoughness: 0.94,
+    metalness: 0.0,
+    bumpScale: 0.028,
+  },
+  {
+    id: 'velvet-navy',
+    category: 'fabric',
+    label: '絲絨深藍',
+    baseColor: '#1e3a5f',
+    defaultRoughness: 0.88,
+    metalness: 0.04,
+    bumpScale: 0.02,
+  },
+  {
+    id: 'frosted-glass',
+    category: 'wall',
+    label: '長虹磨砂玻璃',
+    baseColor: '#dbeafe',
+    defaultRoughness: 0.34,
+    metalness: 0.08,
+    bumpScale: 0.032,
+  },
 ];
 
 export const ALL_ARCH_MATERIALS: ProceduralMaterialPreset[] = [
@@ -233,12 +323,12 @@ interface TexturePair {
 
 const baseTextureCache = new Map<string, TexturePair>();
 
-/** 建立 256x256 Canvas 繪製程式化無縫紋理與凹凸貼圖 */
+/** 建立 512x512 Canvas 繪製高精細程式化無縫紋理與凹凸貼圖 */
 function generateBaseTexturePair(presetId: string): TexturePair {
   const cached = baseTextureCache.get(presetId);
   if (cached) return cached;
 
-  const size = 256;
+  const size = 512;
   const colorCanvas = document.createElement('canvas');
   colorCanvas.width = size;
   colorCanvas.height = size;
@@ -255,7 +345,7 @@ function generateBaseTexturePair(presetId: string): TexturePair {
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, size, size);
 
-  if (presetId === 'oak-wood' || presetId === 'deck-wood') {
+  if (presetId === 'oak-wood' || presetId === 'deck-wood' || presetId === 'walnut-wood') {
     const planks = presetId === 'deck-wood' ? 6 : 4;
     const plankH = size / planks;
     for (let i = 0; i < planks; i++) {
@@ -511,6 +601,89 @@ function generateBaseTexturePair(presetId: string): TexturePair {
     cctx.clearRect(0, 0, size, size);
     cctx.fillStyle = 'rgba(186, 230, 253, 0.22)';
     cctx.fillRect(0, 0, size, size);
+  } else if (presetId === 'herringbone-wood') {
+    const step = 64;
+    for (let y = 0; y < size; y += step) {
+      for (let x = 0; x < size; x += step) {
+        const alt = ((x + y) / step) % 2 === 0;
+        cctx.fillStyle = alt ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.08)';
+        cctx.fillRect(x, y, step, step);
+        cctx.strokeStyle = 'rgba(0,0,0,0.22)';
+        cctx.lineWidth = 2;
+        cctx.strokeRect(x, y, step, step);
+        bctx.strokeStyle = '#303030';
+        bctx.lineWidth = 2;
+        bctx.strokeRect(x, y, step, step);
+      }
+    }
+  } else if (presetId === 'black-marble') {
+    cctx.strokeStyle = 'rgba(234, 179, 8, 0.48)';
+    cctx.lineWidth = 2;
+    for (let i = 0; i < 8; i++) {
+      cctx.beginPath();
+      cctx.moveTo((i * 71) % size, 0);
+      cctx.bezierCurveTo(
+        ((i * 93) % size) + 30,
+        size * 0.35,
+        ((i * 141) % size) - 30,
+        size * 0.68,
+        (i * 88 + 40) % size,
+        size
+      );
+      cctx.stroke();
+    }
+  } else if (presetId === 'terrazzo') {
+    const chipColors = ['#94a3b8', '#b45309', '#334155', '#cbd5e1', '#d97706'];
+    for (let i = 0; i < 240; i++) {
+      const cx = (i * 137) % size;
+      const cy = (i * 223) % size;
+      const r = 3 + (i % 7);
+      cctx.fillStyle = chipColors[i % chipColors.length];
+      cctx.beginPath();
+      cctx.arc(cx, cy, r, 0, Math.PI * 2);
+      cctx.fill();
+      bctx.fillStyle = '#909090';
+      bctx.beginPath();
+      bctx.arc(cx, cy, r, 0, Math.PI * 2);
+      bctx.fill();
+    }
+  } else if (presetId === 'slate-stone' || presetId === 'plaster-beige') {
+    for (let i = 0; i < 420; i++) {
+      const x = (i * 89) % size;
+      const y = (i * 149) % size;
+      const w = 16 + (i % 36);
+      const h = 10 + (i % 24);
+      cctx.fillStyle = i % 2 === 0 ? 'rgba(255,255,255,0.04)' : 'rgba(0,0,0,0.05)';
+      cctx.fillRect(x, y, w, h);
+      bctx.fillStyle = i % 2 === 0 ? '#8c8c8c' : '#737373';
+      bctx.fillRect(x, y, w, h);
+    }
+  } else if (presetId === 'brushed-brass') {
+    for (let y = 0; y < size; y += 2) {
+      const a = ((y * 19) % 10) * 0.012;
+      cctx.fillStyle = y % 4 === 0 ? `rgba(255,248,220,${a})` : `rgba(80,50,10,${a})`;
+      cctx.fillRect(0, y, size, 1);
+      bctx.fillStyle = y % 4 === 0 ? '#8a8a8a' : '#747474';
+      bctx.fillRect(0, y, size, 1);
+    }
+  } else if (presetId === 'linen-fabric' || presetId === 'velvet-navy') {
+    for (let i = 0; i < size; i += 4) {
+      cctx.fillStyle = i % 8 === 0 ? 'rgba(255,255,255,0.05)' : 'rgba(0,0,0,0.05)';
+      cctx.fillRect(i, 0, 1, size);
+      cctx.fillRect(0, i, size, 1);
+      bctx.fillStyle = i % 8 === 0 ? '#929292' : '#6e6e6e';
+      bctx.fillRect(i, 0, 1, size);
+      bctx.fillRect(0, i, size, 1);
+    }
+  } else if (presetId === 'frosted-glass') {
+    for (let x = 0; x < size; x += 16) {
+      cctx.fillStyle = 'rgba(255,255,255,0.16)';
+      cctx.fillRect(x, 0, 8, size);
+      bctx.fillStyle = '#b0b0b0';
+      bctx.fillRect(x, 0, 8, size);
+      bctx.fillStyle = '#505050';
+      bctx.fillRect(x + 8, 0, 8, size);
+    }
   }
 
   const map = new THREE.CanvasTexture(colorCanvas);

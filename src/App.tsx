@@ -55,6 +55,8 @@ import {
   type OpeningPreset,
   type Point2D,
   type ProjectSnapshot,
+  type SceneLightItem,
+  type SceneLightType,
   type Shape2DItem,
   type ShapeType,
   type VerticalItem,
@@ -212,6 +214,13 @@ export function App() {
   );
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
+  const [sceneLights, setSceneLights] = useState<SceneLightItem[]>([]);
+  const [selectedLightId, setSelectedLightId] = useState<string | null>(null);
+  const [showLightHelpers, setShowLightHelpers] = useState(true);
+  const [gizmoModeSignal, setGizmoModeSignal] = useState<{
+    mode: 'none' | 'translate' | 'rotate' | 'scale';
+    nonce: number;
+  } | null>(null);
   const [copiedShape, setCopiedShape] = useState<Shape2DItem | null>(null);
   const [viewCommand, setViewCommand] = useState<{
     type: 'origin' | 'fit';
@@ -2458,12 +2467,16 @@ export function App() {
             circulations={circulations}
             furnitures={furnitures}
             importedModels={importedModels}
+            sceneLights={sceneLights}
             selectedId={selectedId}
             selectedOpeningId={selectedOpeningId}
             selectedCirculationId={selectedCirculationId}
             selectedFurnitureId={selectedFurnitureId}
             selectedModelId={selectedModelId}
             selectedPartId={selectedPartId}
+            selectedLightId={selectedLightId}
+            showLightHelpers={showLightHelpers}
+            gizmoModeSignal={gizmoModeSignal}
             showGrid={showGrid}
             showAxes={showAxes}
             lightConfig={lightConfig}
@@ -2551,6 +2564,18 @@ export function App() {
             onUpdateShape={handleUpdateShapeById}
             onUpdateShapesBatch={handleUpdateShapesBatch}
             onUpdateCirculation={handleUpdateCirculation}
+            onSelectLight={(id) => {
+              setSelectedLightId(id);
+              if (id) {
+                setSidebarTab('lighting');
+                setIsPanelOpen(true);
+              }
+            }}
+            onUpdateLight={(id, patch) => {
+              setSceneLights((prev) =>
+                prev.map((l) => (l.id === id ? { ...l, ...patch } : l))
+              );
+            }}
           />
         </section>
 
@@ -2573,12 +2598,72 @@ export function App() {
           selectedPartId={selectedPartId}
           wallSettings={wallSettings}
           lightConfig={lightConfig}
+          sceneLights={sceneLights}
+          selectedLightId={selectedLightId}
+          showLightHelpers={showLightHelpers}
+          onToggleLightHelpers={() => setShowLightHelpers((v) => !v)}
           pendingOpeningPreset={pendingOpeningPreset}
           pendingCirculationPreset={pendingCirculationPreset}
           pendingFurniturePreset={pendingFurniturePreset}
           onChangeLightConfig={(patch) =>
             setLightConfig((prev) => ({ ...prev, ...patch }))
           }
+          onAddLight={(type: SceneLightType) => {
+            const count = sceneLights.filter((l) => l.type === type).length + 1;
+            const labelMap: Record<SceneLightType, string> = {
+              point: isEnRef.current ? `Point Light ${count}` : `點光源 ${count}`,
+              spot: isEnRef.current ? `Spot Light ${count}` : `聚光燈 ${count}`,
+              area: isEnRef.current ? `Fill Light ${count}` : `補光燈 ${count}`,
+            };
+            const newLight: SceneLightItem = {
+              id: `light-${Date.now()}`,
+              name: labelMap[type],
+              type,
+              enabled: true,
+              position: [0, 2.4, 0],
+              rotation: [0, 0, 0],
+              color: type === 'spot' ? '#fff3d6' : '#ffd8a8',
+              intensity: type === 'spot' ? 4.5 : 3.0,
+              distance: 8,
+              angleDeg: 36,
+              penumbra: 0.45,
+              castShadow: type === 'spot',
+            };
+            setSceneLights((prev) => [...prev, newLight]);
+            setSelectedId(null);
+            setSelectedOpeningId(null);
+            setSelectedCirculationId(null);
+            setSelectedFurnitureId(null);
+            setSelectedModelId(null);
+            setSelectedLightId(newLight.id);
+            setGizmoModeSignal({ mode: 'translate', nonce: Date.now() });
+            setStatusMessage(
+              isEnRef.current
+                ? `Added "${newLight.name}" in 3D`
+                : `已於 3D 場景新增「${newLight.name}」`
+            );
+          }}
+          onSelectLight={(id, gizmo) => {
+            setSelectedId(null);
+            setSelectedOpeningId(null);
+            setSelectedCirculationId(null);
+            setSelectedFurnitureId(null);
+            setSelectedModelId(null);
+            setSelectedLightId(id);
+            if (gizmo) {
+              setGizmoModeSignal({ mode: gizmo, nonce: Date.now() });
+            }
+          }}
+          onUpdateLight={(id, patch) => {
+            setSceneLights((prev) =>
+              prev.map((l) => (l.id === id ? { ...l, ...patch } : l))
+            );
+          }}
+          onDeleteLight={(id) => {
+            setSceneLights((prev) => prev.filter((l) => l.id !== id));
+            if (selectedLightId === id) setSelectedLightId(null);
+            setStatusMessage(isEnRef.current ? 'Deleted scene light' : '已刪除場景光點');
+          }}
           onUpdateShape={handleUpdateShapeById}
           onUpdateShapePoints={handleUpdateShapePoints}
           onDuplicateSelected={handleDuplicateSelected}

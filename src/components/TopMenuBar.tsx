@@ -1129,6 +1129,27 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span>{isEn ? 'Ceiling & Roof' : '天花板與屋頂'}</span>
               </button>
+              <div className="my-1 h-px bg-slate-800" />
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('materials');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>{isEn ? 'Materials & Textures' : '材質與紋理'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenSidebarTab('lighting');
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span>{isEn ? 'Lighting & Spots' : '光線與燈源'}</span>
+              </button>
             </div>
           )}
         </div>

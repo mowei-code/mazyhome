@@ -215,6 +215,17 @@ const PRESET_LABELS_EN: Record<string, string> = {
   '四坡歇山屋頂': 'Hip Roof',
   '單坡現代屋頂': 'Shed Roof',
   '傳統斜瓦屋頂': 'Pitched Tile Roof',
+  // 擴充材質紋理預設
+  '深胡桃木': 'Dark Walnut',
+  '人字拼木紋': 'Herringbone Oak',
+  '黑金花大理石': 'Black Gold Marble',
+  '水磨石 Terrazzo': 'Terrazzo Stone',
+  '深灰板岩': 'Dark Slate Stone',
+  '暖杏藝術漆': 'Warm Beige Plaster',
+  '拉絲香檳金': 'Brushed Brass',
+  '亞麻織布': 'Linen Fabric',
+  '絲絨深藍': 'Navy Velvet',
+  '長虹磨砂玻璃': 'Fluted Frosted Glass',
 };
 
 export function translateLabel(zhLabel: string, lang: AppLanguage): string {

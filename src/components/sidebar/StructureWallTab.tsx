@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import {
   FLOOR_SPEC_PRESETS,
-  WALL_MATERIAL_PRESETS,
   type FloorLevel,
   type LightConfig,
   type Point2D,
@@ -82,7 +81,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
   onGenerateSlabForActiveFloor,
   onStartDrawFloorZone,
   onChangeWallSettings,
-  onApplyWallPreset,
+  onApplyWallPreset: _onApplyWallPreset,
   onUpdateShape,
   onUpdateShapePoints,
   onDuplicateSelected,
@@ -345,64 +344,6 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                   />
                 </div>
               </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                {WALL_MATERIAL_PRESETS.map((preset) => {
-                  const isMatSelected =
-                    (selectedShape.materialId ?? '') === preset.materialId ||
-                    (!selectedShape.materialId &&
-                      selectedShape.color.toLowerCase() ===
-                        preset.color.toLowerCase());
-                  return (
-                    <button
-                      key={preset.id}
-                      type="button"
-                      onClick={() =>
-                        onUpdateShape(selectedShape.id, {
-                          color: preset.color,
-                          roughness: preset.roughness,
-                          metalness: preset.metalness,
-                          materialId: preset.materialId,
-                        })
-                      }
-                      className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] ${
-                        isMatSelected
-                          ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                          : 'border-slate-700 bg-slate-800 text-slate-300'
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
-                        style={{ backgroundColor: preset.color }}
-                      />
-                      <span className="truncate">
-                        {translateLabel(preset.label, language)}
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <div>
-                <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
-                  <span>{isEn ? 'Wall Texture Scale' : '牆面紋路縮放'}</span>
-                  <span className="font-mono text-amber-300">
-                    {(selectedShape.uvScale ?? 1).toFixed(1)}x
-                  </span>
-                </div>
-                <input
-                  type="range"
-                  min={0.4}
-                  max={4}
-                  step={0.1}
-                  value={selectedShape.uvScale ?? 1}
-                  onChange={(e) =>
-                    onUpdateShape(selectedShape.id, {
-                      uvScale: parseFloat(e.target.value),
-                    })
-                  }
-                  className="w-full accent-amber-500"
-                />
-              </div>
             </>
           ) : (
             <div className="grid grid-cols-2 gap-1.5">
@@ -650,55 +591,6 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>
-        </div>
-
-        <div className="grid grid-cols-2 gap-1.5">
-          {WALL_MATERIAL_PRESETS.map((preset) => {
-            const isDefaultSelected =
-              (wallSettings.materialId ?? '') === preset.materialId ||
-              (!wallSettings.materialId &&
-                wallSettings.color.toLowerCase() === preset.color.toLowerCase());
-            return (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => onApplyWallPreset(preset)}
-                className={`flex items-center gap-1.5 rounded border px-2 py-1 text-[10px] ${
-                  isDefaultSelected
-                    ? 'border-amber-500 bg-amber-500/20 text-amber-200'
-                    : 'border-slate-700 bg-slate-800 text-slate-300'
-                }`}
-              >
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full border border-white/25"
-                  style={{ backgroundColor: preset.color }}
-                />
-                <span className="truncate">
-                  {translateLabel(preset.label, language)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-
-        <div>
-          <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
-            <span>{isEn ? 'Default Texture Scale' : '預設紋路縮放'}</span>
-            <span className="font-mono text-amber-300">
-              {(wallSettings.uvScale ?? 1).toFixed(1)}x
-            </span>
-          </div>
-          <input
-            type="range"
-            min={0.4}
-            max={4}
-            step={0.1}
-            value={wallSettings.uvScale ?? 1}
-            onChange={(e) =>
-              onChangeWallSettings({ uvScale: parseFloat(e.target.value) })
-            }
-            className="w-full accent-amber-500"
-          />
         </div>
 
         <div className="grid grid-cols-2 gap-1.5 text-[10px]">

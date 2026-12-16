@@ -4,6 +4,8 @@ import {
   Building2,
   DoorOpen,
   Home,
+  Lightbulb,
+  Palette,
   PanelRightClose,
   PanelRightOpen,
 } from 'lucide-react';
@@ -17,18 +19,28 @@ import type {
   OpeningItem,
   OpeningPreset,
   Point2D,
+  SceneLightItem,
+  SceneLightType,
   Shape2DItem,
   VerticalItem,
   WallMaterialPreset,
   WallSettings,
 } from '../types/scene';
 import { FurnitureTab } from './sidebar/FurnitureTab';
+import { LightingTab } from './sidebar/LightingTab';
+import { MaterialsTab } from './sidebar/MaterialsTab';
 import { OpeningsCirculationTab } from './sidebar/OpeningsCirculationTab';
 import { RoofCeilingTab } from './sidebar/RoofCeilingTab';
 import { StructureWallTab } from './sidebar/StructureWallTab';
 import { I18N, type AppLanguage } from '../utils/i18n';
 
-export type SidebarTab = 'structure' | 'openings' | 'furniture' | 'roof-ceiling';
+export type SidebarTab =
+  | 'structure'
+  | 'openings'
+  | 'furniture'
+  | 'roof-ceiling'
+  | 'materials'
+  | 'lighting';
 
 interface RightSidebarProps {
   language?: AppLanguage;
@@ -48,10 +60,18 @@ interface RightSidebarProps {
   selectedPartId: string | null;
   wallSettings: WallSettings;
   lightConfig: LightConfig;
+  sceneLights: SceneLightItem[];
+  selectedLightId: string | null;
+  showLightHelpers?: boolean;
+  onToggleLightHelpers?: () => void;
   pendingOpeningPreset: OpeningPreset | null;
   pendingCirculationPreset: CirculationPreset | null;
   pendingFurniturePreset: FurniturePreset | null;
   onChangeLightConfig: (patch: Partial<LightConfig>) => void;
+  onAddLight: (type: SceneLightType) => void;
+  onSelectLight: (id: string | null, gizmo?: 'translate' | 'rotate' | 'scale') => void;
+  onUpdateLight: (id: string, patch: Partial<SceneLightItem>) => void;
+  onDeleteLight: (id: string) => void;
   onUpdateShape: (id: string, patch: Partial<Shape2DItem>) => void;
   onUpdateShapePoints: (id: string, points: Point2D[], commit: boolean) => void;
   onDuplicateSelected: () => void;
@@ -105,10 +125,18 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   selectedPartId,
   wallSettings,
   lightConfig,
+  sceneLights,
+  selectedLightId,
+  showLightHelpers = true,
+  onToggleLightHelpers,
   pendingOpeningPreset,
   pendingCirculationPreset,
   pendingFurniturePreset,
   onChangeLightConfig,
+  onAddLight,
+  onSelectLight,
+  onUpdateLight,
+  onDeleteLight,
   onUpdateShape,
   onUpdateShapePoints,
   onDuplicateSelected,
@@ -192,13 +220,25 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
       icon: <Home className="h-3.5 w-3.5" />,
       activeClass: 'bg-indigo-600 text-white shadow-sm',
     },
+    {
+      id: 'materials',
+      label: language === 'en-US' ? 'Materials' : '材質紋理',
+      icon: <Palette className="h-3.5 w-3.5" />,
+      activeClass: 'bg-pink-600 text-white shadow-sm',
+    },
+    {
+      id: 'lighting',
+      label: language === 'en-US' ? 'Lighting' : '光線燈源',
+      icon: <Lightbulb className="h-3.5 w-3.5" />,
+      activeClass: 'bg-yellow-600 text-white shadow-sm',
+    },
   ];
 
   return (
     <aside className="flex min-h-0 w-[292px] shrink-0 flex-col overflow-hidden border-l border-slate-800 bg-slate-900/95">
-      {/* 第一層：4 個核心圖示分類分頁 + 右上角收合按鈕 */}
+      {/* 第一層：6 個核心圖示分類分頁（3x2 整齊排列）+ 右上角收合按鈕 */}
       <div className="flex shrink-0 items-center gap-1 border-b border-slate-800 px-1.5 py-1.5">
-        <div className="grid flex-1 grid-cols-4 gap-0.5 rounded-lg bg-slate-950/90 p-0.5">
+        <div className="grid flex-1 grid-cols-3 gap-0.5 rounded-lg bg-slate-950/90 p-0.5">
           {tabs.map((tab) => (
             <button
               key={tab.id}
@@ -299,6 +339,35 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             floors={floors}
             activeFloor={activeFloor}
             onUpdateFloor={onUpdateFloor}
+          />
+        )}
+
+        {activeTab === 'materials' && (
+          <MaterialsTab
+            selectedShape={selectedShape}
+            selectedModel={
+              importedModels.find((m) => m.id === selectedModelId) ?? null
+            }
+            selectedPartId={selectedPartId}
+            wallSettings={wallSettings}
+            onUpdateShape={onUpdateShape}
+            onUpdateModel={onUpdateModel}
+            onChangeWallSettings={onChangeWallSettings}
+          />
+        )}
+
+        {activeTab === 'lighting' && (
+          <LightingTab
+            lightConfig={lightConfig}
+            sceneLights={sceneLights}
+            selectedLightId={selectedLightId}
+            showLightHelpers={showLightHelpers}
+            onToggleLightHelpers={onToggleLightHelpers}
+            onChangeLightConfig={onChangeLightConfig}
+            onAddLight={onAddLight}
+            onSelectLight={onSelectLight}
+            onUpdateLight={onUpdateLight}
+            onDeleteLight={onDeleteLight}
           />
         )}
       </div>

@@ -19,6 +19,7 @@ import type {
   LightConfig,
   OpeningItem,
   Point2D,
+  SceneLightItem,
   Shape2DItem,
   VerticalItem,
 } from '../types/scene';
@@ -68,12 +69,16 @@ interface SceneCanvasProps {
   circulations: VerticalItem[];
   furnitures: FurnitureItem[];
   importedModels: ImportedModelItem[];
+  sceneLights?: SceneLightItem[];
   selectedId: string | null;
   selectedOpeningId: string | null;
   selectedCirculationId: string | null;
   selectedFurnitureId: string | null;
   selectedModelId: string | null;
   selectedPartId: string | null;
+  selectedLightId?: string | null;
+  showLightHelpers?: boolean;
+  gizmoModeSignal?: { mode: GizmoMode; nonce: number } | null;
   showGrid: boolean;
   showAxes: boolean;
   lightConfig: LightConfig;
@@ -86,6 +91,7 @@ interface SceneCanvasProps {
   onSelectCirculation: (id: string | null) => void;
   onSelectFurniture: (id: string | null) => void;
   onSelectModel: (id: string | null, partId?: string | null) => void;
+  onSelectLight?: (id: string | null) => void;
   onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
   onUpdateFurniture?: (id: string, patch: Partial<FurnitureItem>) => void;
   onUpdateShape?: (id: string, patch: Partial<Shape2DItem>) => void;
@@ -93,6 +99,7 @@ interface SceneCanvasProps {
     updates: Array<{ id: string; patch: Partial<Shape2DItem> }>
   ) => void;
   onUpdateCirculation?: (id: string, patch: Partial<VerticalItem>) => void;
+  onUpdateLight?: (id: string, patch: Partial<SceneLightItem>) => void;
 }
 
 /** 響應 ViewCube / 標準視角切換，並即時將主相機旋轉同步至右上角 ViewCube 與羅盤 */
@@ -689,16 +696,26 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
   };
 
   const surfaceTex = useMemo(() => {
-    if ((!item.isFloorZone && !item.isWall) || !item.materialId) return null;
+    if (!item.materialId) return null;
     return getScaledTexturePair(item.materialId, item.uvScale ?? 1);
-  }, [item.isFloorZone, item.isWall, item.materialId, item.uvScale]);
+  }, [item.materialId, item.uvScale]);
 
   const surfacePreset = useMemo(() => {
-    if ((!item.isFloorZone && !item.isWall) || !item.materialId) return null;
+    if (!item.materialId) return null;
     return findMaterialPreset(item.materialId);
-  }, [item.isFloorZone, item.isWall, item.materialId]);
+  }, [item.materialId]);
 
-  const isGlassWall = item.isWall && item.materialId === 'wall-glass-curtain';
+  const isGlassWall =
+    item.materialId === 'wall-glass-curtain' ||
+    item.materialId === 'frosted-glass';
+  const effectiveColor =
+    surfaceTex &&
+    surfacePreset &&
+    item.color.toLowerCase() === surfacePreset.baseColor.toLowerCase()
+      ? '#ffffff'
+      : item.color;
+  const effectiveBumpScale = item.bumpScale ?? surfacePreset?.bumpScale ?? 0.015;
+  const matKey = `${item.materialKind}-${item.materialId ?? 'solid'}-${Boolean(surfaceTex)}-${isGlassWall}`;
 
   // 樓板頂面齊平該樓層地板基準高度；分區地板略微抬高 0.004m 避免 Z-fighting
   const localY = item.isSlab
@@ -727,15 +744,16 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       >
         {item.materialKind === 'physical' ? (
           <meshPhysicalMaterial
-            color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+            key={matKey}
+            color={effectiveColor}
             map={surfaceTex?.map ?? null}
             bumpMap={surfaceTex?.bumpMap ?? null}
-            bumpScale={surfacePreset?.bumpScale ?? 0.01}
+            bumpScale={effectiveBumpScale}
             roughness={item.roughness}
             metalness={item.metalness}
             clearcoat={0.35}
             transparent={isGlassWall}
-            opacity={isGlassWall ? 0.35 : 1}
+            opacity={isGlassWall ? (item.materialId === 'frosted-glass' ? 0.58 : 0.35) : 1}
             depthWrite={!isGlassWall}
             side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
             wireframe={wireframe}
@@ -744,14 +762,15 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
           />
         ) : (
           <meshStandardMaterial
-            color={surfaceTex && item.isWall ? '#ffffff' : item.color}
+            key={matKey}
+            color={effectiveColor}
             map={surfaceTex?.map ?? null}
             bumpMap={surfaceTex?.bumpMap ?? null}
-            bumpScale={surfacePreset?.bumpScale ?? 0.01}
+            bumpScale={effectiveBumpScale}
             roughness={item.roughness}
             metalness={item.metalness}
             transparent={isGlassWall}
-            opacity={isGlassWall ? 0.35 : 1}
+            opacity={isGlassWall ? (item.materialId === 'frosted-glass' ? 0.58 : 0.35) : 1}
             depthWrite={!isGlassWall}
             side={isGlassWall ? THREE.DoubleSide : THREE.FrontSide}
             wireframe={wireframe}
@@ -760,6 +779,109 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
           />
         )}
       </mesh>
+    </group>
+  );
+};
+
+/**
+ * 可互動 3D 場景光點燈源（支援選取、位移、旋轉光軸、縮放範圍/光束角）
+ */
+const SceneLightNode: React.FC<{
+  light: SceneLightItem;
+  isSelected: boolean;
+  showHelper: boolean;
+  onSelect: (id: string) => void;
+  onRegisterObject: (key: string, obj: THREE.Object3D | null) => void;
+}> = ({ light, isSelected, showHelper, onSelect, onRegisterObject }) => {
+  const groupRef = useRef<THREE.Group>(null);
+  const spotTargetRef = useRef<THREE.Object3D>(null);
+  const spotLightRef = useRef<THREE.SpotLight>(null);
+
+  useEffect(() => {
+    onRegisterObject(`light:${light.id}`, groupRef.current);
+    return () => onRegisterObject(`light:${light.id}`, null);
+  }, [light.id, onRegisterObject]);
+
+  useEffect(() => {
+    if (spotLightRef.current && spotTargetRef.current) {
+      spotLightRef.current.target = spotTargetRef.current;
+    }
+  }, [light.type]);
+
+  const coneRadius = Math.tan((light.angleDeg * Math.PI) / 180) * 0.55;
+
+  return (
+    <group
+      ref={groupRef}
+      name={`scene-light-${light.id}`}
+      position={light.position}
+      rotation={light.rotation}
+    >
+      {showHelper && (
+        <mesh
+          onClick={(e) => {
+            e.stopPropagation();
+            onSelect(light.id);
+          }}
+        >
+          <sphereGeometry args={[0.13, 16, 16]} />
+          <meshStandardMaterial
+            color={light.enabled ? light.color : '#64748b'}
+            emissive={light.enabled ? light.color : '#000000'}
+            emissiveIntensity={light.enabled ? (isSelected ? 1.8 : 1.1) : 0}
+            roughness={0.2}
+          />
+        </mesh>
+      )}
+
+      {showHelper && isSelected && (
+        <mesh>
+          <sphereGeometry args={[0.2, 12, 12]} />
+          <meshBasicMaterial color="#facc15" wireframe />
+        </mesh>
+      )}
+
+      {light.type === 'spot' && (
+        <>
+          {showHelper && (
+            <mesh position={[0, -0.28, 0]}>
+              <coneGeometry args={[coneRadius, 0.55, 16, 1, true]} />
+              <meshBasicMaterial
+                color={isSelected ? '#fde047' : light.color}
+                wireframe
+                transparent
+                opacity={isSelected ? 0.65 : 0.28}
+              />
+            </mesh>
+          )}
+          <object3D ref={spotTargetRef} position={[0, -1, 0]} />
+        </>
+      )}
+
+      {light.enabled && light.type === 'spot' && (
+        <spotLight
+          ref={spotLightRef}
+          color={light.color}
+          intensity={light.intensity * 3}
+          distance={light.distance}
+          angle={(light.angleDeg * Math.PI) / 180}
+          penumbra={light.penumbra}
+          decay={1.4}
+          castShadow={light.castShadow}
+        />
+      )}
+
+      {light.enabled && light.type !== 'spot' && (
+        <pointLight
+          color={light.color}
+          intensity={
+            light.type === 'area' ? light.intensity * 2.2 : light.intensity * 2.6
+          }
+          distance={light.distance}
+          decay={light.type === 'area' ? 1.0 : 1.5}
+          castShadow={light.castShadow}
+        />
+      )}
     </group>
   );
 };
@@ -780,12 +902,16 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   circulations,
   furnitures,
   importedModels,
+  sceneLights = [],
   selectedId,
   selectedOpeningId,
   selectedCirculationId,
   selectedFurnitureId,
   selectedModelId,
   selectedPartId,
+  selectedLightId = null,
+  showLightHelpers = true,
+  gizmoModeSignal = null,
   showGrid,
   showAxes,
   lightConfig,
@@ -798,11 +924,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   onSelectCirculation,
   onSelectFurniture,
   onSelectModel,
+  onSelectLight,
   onUpdateModel,
   onUpdateFurniture,
   onUpdateShape,
   onUpdateShapesBatch,
   onUpdateCirculation,
+  onUpdateLight,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
@@ -813,6 +941,12 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   const [isWireframe, setIsWireframe] = useState(false);
+
+  useEffect(() => {
+    if (gizmoModeSignal) {
+      setGizmoMode(gizmoModeSignal.mode);
+    }
+  }, [gizmoModeSignal]);
   const [cameraPresetSignal, setCameraPresetSignal] = useState<{
     preset: CameraViewPreset;
     nonce: number;
@@ -855,6 +989,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
   const activeGizmoKey = useMemo(() => {
     if (gizmoMode === 'none') return null;
+    if (selectedLightId) return `light:${selectedLightId}`;
     if (selectedModelId) {
       return selectedPartId
         ? `part:${selectedModelId}:${selectedPartId}`
@@ -866,6 +1001,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
     return null;
   }, [
     gizmoMode,
+    selectedLightId,
     selectedModelId,
     selectedPartId,
     selectedFurnitureId,
@@ -947,6 +1083,37 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
   const handleGizmoCommit = useCallback(() => {
     if (!activeGizmoTarget) return;
+
+    if (selectedLightId && onUpdateLight) {
+      const light = sceneLights.find((l) => l.id === selectedLightId);
+      if (!light) return;
+      const sx = activeGizmoTarget.scale.x;
+      const sy = activeGizmoTarget.scale.y;
+      const sz = activeGizmoTarget.scale.z;
+      const avgScale = (sx + sy + sz) / 3;
+      const xzScale = (sx + sz) / 2;
+      onUpdateLight(light.id, {
+        position: [
+          Number(activeGizmoTarget.position.x.toFixed(3)),
+          Number(activeGizmoTarget.position.y.toFixed(3)),
+          Number(activeGizmoTarget.position.z.toFixed(3)),
+        ],
+        rotation: [
+          Number(activeGizmoTarget.rotation.x.toFixed(3)),
+          Number(activeGizmoTarget.rotation.y.toFixed(3)),
+          Number(activeGizmoTarget.rotation.z.toFixed(3)),
+        ],
+        distance: Number(
+          Math.max(1, Math.min(30, light.distance * avgScale)).toFixed(2)
+        ),
+        angleDeg:
+          light.type === 'spot'
+            ? Math.round(Math.max(10, Math.min(80, light.angleDeg * xzScale)))
+            : light.angleDeg,
+      });
+      activeGizmoTarget.scale.set(1, 1, 1);
+      return;
+    }
 
     if (selectedModelId) {
       const model = importedModels.find((m) => m.id === selectedModelId);
@@ -1170,6 +1337,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           onSelectCirculation(null);
           onSelectFurniture(null);
           onSelectModel(null, null);
+          onSelectLight?.(null);
         }}
       >
         <CanvasResizeSync containerRef={containerRef} />
@@ -1188,15 +1356,34 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           attach="background"
           args={[resolvedTheme === 'light' ? '#e2e8f0' : '#0f172a']}
         />
-        <ambientLight intensity={0.55} />
+        <ambientLight intensity={lightConfig.ambientIntensity ?? 0.55} />
         <directionalLight
           position={lightPosition}
-          intensity={1.35}
+          intensity={lightConfig.sunIntensity ?? 1.25}
           castShadow
           shadow-mapSize-width={2048}
           shadow-mapSize-height={2048}
         />
         <Environment preset="apartment" />
+
+        {/* 自訂場景光點燈源（不屬於 export-root，支援選取與 3D 光軸 Gizmo） */}
+        {sceneLights.map((light) => (
+          <SceneLightNode
+            key={light.id}
+            light={light}
+            isSelected={light.id === selectedLightId}
+            showHelper={showLightHelpers}
+            onSelect={(id) => {
+              onSelectShape(null);
+              onSelectOpening(null);
+              onSelectCirculation(null);
+              onSelectFurniture(null);
+              onSelectModel(null, null);
+              onSelectLight?.(id);
+            }}
+            onRegisterObject={registerObject}
+          />
+        ))}
 
         {/* 地面網格輔助線與座標軸（不屬於 export-root） */}
         {showGrid && (
@@ -1465,7 +1652,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         selectedOpeningId ||
         selectedCirculationId ||
         selectedFurnitureId ||
-        selectedModelId) && (
+        selectedModelId ||
+        selectedLightId) && (
         <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs shadow-2xl backdrop-blur-md">
           <button
             type="button"

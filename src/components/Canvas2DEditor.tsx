@@ -114,6 +114,7 @@ interface Canvas2DEditorProps {
   dimensionUnit?: DimensionUnit;
   resolvedTheme?: 'light' | 'dark';
   language?: AppLanguage;
+  viewCommand?: { type: 'origin' | 'fit'; nonce: number } | null;
   canUndo: boolean;
   canRedo: boolean;
   onSelectShape: (id: string | null) => void;
@@ -296,6 +297,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   dimensionUnit = 'cm',
   resolvedTheme = 'dark',
   language = 'zh-TW',
+  viewCommand = null,
   canUndo,
   canRedo,
   onSelectShape,
@@ -451,6 +453,52 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ),
     [shapes, floors, activeFloorId]
   );
+
+  // 處理編輯選單「回到原點 (Ctrl+Alt+O)」與「全覽模式 (Ctrl+Alt+F)」
+  useEffect(() => {
+    if (!viewCommand) return;
+    if (viewCommand.type === 'origin') {
+      setZoom(1);
+      setPanOffset({ x: 0, y: 0 });
+      return;
+    }
+    if (viewCommand.type === 'fit') {
+      const visible = activeFloorShapes.filter((s) => !s.hidden && s.points.length > 0);
+      if (visible.length === 0) {
+        setZoom(1);
+        setPanOffset({ x: 0, y: 0 });
+        return;
+      }
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const s of visible) {
+        for (const p of s.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      const wM = Math.max(0.5, maxX - minX);
+      const hM = Math.max(0.5, maxY - minY);
+      const padPx = 80;
+      const availW = Math.max(120, canvasSize.width - padPx * 2);
+      const availH = Math.max(120, canvasSize.height - padPx * 2);
+      const fitZoom = Math.max(
+        0.25,
+        Math.min(4, Math.min(availW / (wM * 50), availH / (hM * 50)))
+      );
+      const cxM = (minX + maxX) / 2;
+      const cyM = (minY + maxY) / 2;
+      setZoom(fitZoom);
+      setPanOffset({
+        x: -cxM * 50 * fitZoom,
+        y: -cyM * 50 * fitZoom,
+      });
+    }
+  }, [viewCommand, activeFloorShapes, canvasSize.width, canvasSize.height]);
 
   const activeFloorIndex = Math.max(
     0,

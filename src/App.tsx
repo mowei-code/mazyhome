@@ -213,6 +213,10 @@ export function App() {
   const [selectedModelId, setSelectedModelId] = useState<string | null>(null);
   const [selectedPartId, setSelectedPartId] = useState<string | null>(null);
   const [copiedShape, setCopiedShape] = useState<Shape2DItem | null>(null);
+  const [viewCommand, setViewCommand] = useState<{
+    type: 'origin' | 'fit';
+    nonce: number;
+  } | null>(null);
   const [pendingOpeningPreset, setPendingOpeningPreset] =
     useState<OpeningPreset | null>(null);
   const [pendingCirculationPreset, setPendingCirculationPreset] =
@@ -1506,23 +1510,95 @@ export function App() {
   );
 
   const handleHideSelected = useCallback(() => {
-    if (!selectedId) return;
+    const ids = new Set(
+      selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    );
+    if (ids.size === 0) return;
     commitShapes(
-      shapes.map((s) => (s.id === selectedId ? { ...s, hidden: true } : s))
+      shapes.map((s) => (ids.has(s.id) ? { ...s, hidden: true } : s))
     );
     setSelectedId(null);
+    setSelectedIds([]);
     setStatusMessage(
       isEnRef.current
-        ? 'Hid selected shape (Shift+Ctrl+H to show all)'
-        : '已隱藏選取圖元 (Shift+Ctrl+H 可全部顯示)'
+        ? `Hid ${ids.size} selected item(s) (Shift+Ctrl+H to show all)`
+        : `已隱藏 ${ids.size} 個選取圖元 (Shift+Ctrl+H 可全部顯示)`
     );
-  }, [selectedId, shapes, commitShapes]);
+  }, [selectedId, selectedIds, shapes, commitShapes]);
 
   const handleShowAll = useCallback(() => {
     commitShapes(shapes.map((s) => ({ ...s, hidden: false })));
     setImportedModels((prev) => prev.map((m) => ({ ...m, hidden: false })));
     setStatusMessage(isEnRef.current ? 'Showed all hidden shapes' : '已顯示所有隱藏圖元');
-  }, [shapes, commitShapes]);
+  }, [shapes, commitShapes, setImportedModels]);
+
+  const handleSelectAll = useCallback(() => {
+    const allIds = shapes
+      .filter(
+        (s) =>
+          (s.floorId ?? floors[0]?.id) === activeFloorId &&
+          !s.isSlab &&
+          !s.hidden
+      )
+      .map((s) => s.id);
+    setSelectedIds(allIds);
+    setSelectedId(allIds[allIds.length - 1] ?? null);
+    if (allIds.length > 0) {
+      setStatusMessage(
+        isEnRef.current
+          ? `Selected all ${allIds.length} items`
+          : `已全選 ${allIds.length} 個圖元`
+      );
+    }
+  }, [shapes, floors, activeFloorId]);
+
+  const handleCopy = useCallback(() => {
+    if (!selectedShape) return;
+    setCopiedShape(selectedShape);
+    setStatusMessage(
+      isEnRef.current ? 'Copied selected shape' : '已複製選取圖元'
+    );
+  }, [selectedShape]);
+
+  const handleCut = useCallback(() => {
+    if (!selectedShape) return;
+    setCopiedShape(selectedShape);
+    const next = shapes.filter((s) => s.id !== selectedShape.id);
+    commitShapes(next);
+    setSelectedId(null);
+    setSelectedIds([]);
+    setStatusMessage(
+      isEnRef.current ? 'Cut selected shape' : '已剪下選取圖元'
+    );
+  }, [selectedShape, shapes, commitShapes]);
+
+  const handlePaste = useCallback(() => {
+    if (!copiedShape) return;
+    const pasted: Shape2DItem = {
+      ...copiedShape,
+      id: `${copiedShape.type}-${Date.now()}`,
+      name: `${copiedShape.name} (${isEnRef.current ? 'Copy' : '貼上'})`,
+      points: copiedShape.points.map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 })),
+    };
+    commitShapes([...shapes, pasted]);
+    setSelectedId(pasted.id);
+    setSelectedIds([pasted.id]);
+    setStatusMessage(isEnRef.current ? 'Pasted shape' : '已貼上圖元');
+  }, [copiedShape, shapes, commitShapes]);
+
+  const handleResetOrigin = useCallback(() => {
+    setViewCommand({ type: 'origin', nonce: Date.now() });
+    setStatusMessage(
+      isEnRef.current ? 'Reset view to origin' : '已回到畫布原點 (100%)'
+    );
+  }, []);
+
+  const handleFitAll = useCallback(() => {
+    setViewCommand({ type: 'fit', nonce: Date.now() });
+    setStatusMessage(
+      isEnRef.current ? 'Zoomed to fit all shapes' : '已切換為全覽模式'
+    );
+  }, []);
 
   const handleExport2D = useCallback(
     (fmt: 'dxf' | 'svg' | 'png') => {
@@ -1688,6 +1764,37 @@ export function App() {
       }
 
       const mod = e.metaKey || e.ctrlKey;
+      const lowerKey = e.key.toLowerCase();
+
+      // 檔案選單快捷鍵 (Ctrl/Cmd + N / O / S / I / E)
+      if (mod && !e.altKey && !e.shiftKey) {
+        if (lowerKey === 'n') {
+          e.preventDefault();
+          handleNewProject();
+          return;
+        }
+        if (lowerKey === 'o') {
+          e.preventDefault();
+          projectInputRef.current?.click();
+          return;
+        }
+        if (lowerKey === 's') {
+          e.preventDefault();
+          handleSaveProject();
+          return;
+        }
+        if (lowerKey === 'i') {
+          e.preventDefault();
+          import2DInputRef.current?.click();
+          return;
+        }
+        if (lowerKey === 'e') {
+          e.preventDefault();
+          handleExport2D('dxf');
+          return;
+        }
+      }
+
       if (!mod && !e.altKey) {
         if (e.key === '1') {
           e.preventDefault();
@@ -1704,8 +1811,69 @@ export function App() {
           handleSwitchViewMode('3d');
           return;
         }
+
+        // 2D 繪圖工具單鍵快捷鍵（僅在未按 Shift/Alt/Ctrl 且非純 3D 模式時觸發）
+        if (!e.shiftKey && viewMode !== '3d') {
+          const toolKeyMap: Record<string, DrawTool> = {
+            v: 'select',
+            w: 'polygon',
+            l: 'polygon',
+            f: 'freehand',
+            a: 'arc',
+            r: 'rectangle',
+            c: 'circle',
+            p: 'pentagon',
+            t: 'text',
+            d: 'dimension',
+            m: 'leader',
+          };
+          const mappedTool = toolKeyMap[lowerKey];
+          if (mappedTool) {
+            e.preventDefault();
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(null);
+            setPendingFurniturePreset(null);
+            setActiveTool(mappedTool);
+            return;
+          }
+          if (lowerKey === 'g') {
+            e.preventDefault();
+            setSnapEnabled((v) => !v);
+            return;
+          }
+        }
       }
 
+      if (mod && e.altKey && e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        handleResetOrigin();
+        return;
+      }
+      if (mod && e.altKey && e.key.toLowerCase() === 'f') {
+        e.preventDefault();
+        handleFitAll();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'a') {
+        e.preventDefault();
+        handleSelectAll();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'c') {
+        e.preventDefault();
+        handleCopy();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'x') {
+        e.preventDefault();
+        handleCut();
+        return;
+      }
+      if (mod && !e.altKey && e.key.toLowerCase() === 'v') {
+        e.preventDefault();
+        handlePaste();
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         if (e.shiftKey) handleRedo();
@@ -1756,7 +1924,17 @@ export function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [
+    viewMode,
     handleSwitchViewMode,
+    handleNewProject,
+    handleSaveProject,
+    handleExport2D,
+    handleSelectAll,
+    handleCopy,
+    handleCut,
+    handlePaste,
+    handleResetOrigin,
+    handleFitAll,
     handleUndo,
     handleRedo,
     handleDuplicateSelected,
@@ -1867,6 +2045,7 @@ export function App() {
             selectedFurnitureId ||
             selectedModelId
         )}
+        hasCopied={Boolean(copiedShape)}
         selectedCount={selectedIds.length}
         hasModel={
           shapes.length > 0 || circulations.length > 0 || importedModels.length > 0
@@ -1886,50 +2065,17 @@ export function App() {
         onExportGLB={() => handleExport('glb')}
         onExportUSDZ={() => handleExport('usdz')}
         onResetCanvas={handleNewProject}
-        onSelectAll={() => {
-          const allIds = shapes
-            .filter(
-              (s) =>
-                (s.floorId ?? floors[0]?.id) === activeFloorId &&
-                !s.isSlab &&
-                !s.hidden
-            )
-            .map((s) => s.id);
-          setSelectedIds(allIds);
-          setSelectedId(allIds[allIds.length - 1] ?? null);
-          if (allIds.length > 0) {
-            setStatusMessage(
-              isEnRef.current
-                ? `Selected all ${allIds.length} items`
-                : `已全選 ${allIds.length} 個圖元`
-            );
-          }
-        }}
+        onSelectAll={handleSelectAll}
         onUndo={handleUndo}
         onRedo={handleRedo}
-        onCopy={() => {
-          if (selectedShape) {
-            setCopiedShape(selectedShape);
-            setStatusMessage(
-              isEnRef.current ? 'Copied selected shape' : '已複製選取圖元'
-            );
-          }
-        }}
-        onPaste={() => {
-          if (!copiedShape) return;
-          const pasted: Shape2DItem = {
-            ...copiedShape,
-            id: `${copiedShape.type}-${Date.now()}`,
-            name: `${copiedShape.name} (${isEnRef.current ? 'Copy' : '貼上'})`,
-            points: copiedShape.points.map((p) => ({ x: p.x + 0.5, y: p.y + 0.5 })),
-          };
-          commitShapes([...shapes, pasted]);
-          setSelectedId(pasted.id);
-          setStatusMessage(isEnRef.current ? 'Pasted shape' : '已貼上圖元');
-        }}
+        onCopy={handleCopy}
+        onCut={handleCut}
+        onPaste={handlePaste}
         onDuplicate={handleDuplicateSelected}
         onGroup={handleGroupSelected}
         onUngroup={handleUngroupSelected}
+        onResetOrigin={handleResetOrigin}
+        onFitAll={handleFitAll}
         onMoveToFront={() => handleMoveLayer('front')}
         onMoveToBack={() => handleMoveLayer('back')}
         onAlign={handleAlignShapes}
@@ -2153,6 +2299,7 @@ export function App() {
             dimensionUnit={dimensionUnit}
             resolvedTheme={resolvedTheme}
             language={language}
+            viewCommand={viewCommand}
             canUndo={canUndo}
             canRedo={canRedo}
             onSelectShape={(id) => {

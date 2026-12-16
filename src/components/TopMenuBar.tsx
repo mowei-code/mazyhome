@@ -18,11 +18,14 @@ import {
   Compass,
   Copy,
   Download,
+  Eye,
+  EyeOff,
   FilePlus2,
   FolderOpen,
   Globe,
   Group,
   History,
+  Home,
   Image as ImageIcon,
   ImagePlus,
   Info,
@@ -36,6 +39,8 @@ import {
   Redo2,
   RotateCcw,
   Save,
+  Scan,
+  Scissors,
   Settings,
   Shapes,
   Smartphone,
@@ -89,6 +94,7 @@ interface TopMenuBarProps {
   canUndo: boolean;
   canRedo: boolean;
   hasSelection: boolean;
+  hasCopied?: boolean;
   selectedCount: number;
   hasModel: boolean;
   isExporting: 'glb' | 'usdz' | null;
@@ -110,10 +116,13 @@ interface TopMenuBarProps {
   onUndo: () => void;
   onRedo: () => void;
   onCopy: () => void;
+  onCut: () => void;
   onPaste: () => void;
   onDuplicate: () => void;
   onGroup: () => void;
   onUngroup: () => void;
+  onResetOrigin: () => void;
+  onFitAll: () => void;
   onMoveToFront: () => void;
   onMoveToBack: () => void;
   onAlign: (action: AlignAction) => void;
@@ -162,6 +171,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   canUndo,
   canRedo,
   hasSelection,
+  hasCopied = false,
   selectedCount,
   hasModel,
   isExporting,
@@ -183,10 +193,13 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onUndo,
   onRedo,
   onCopy,
+  onCut,
   onPaste,
   onDuplicate,
   onGroup,
   onUngroup,
+  onResetOrigin,
+  onFitAll,
   onMoveToFront,
   onMoveToBack,
   onAlign,
@@ -390,7 +403,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'file' && (
-            <div className="absolute left-0 top-8 z-50 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+            <div className="absolute left-0 top-8 z-50 w-64 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
               <button
                 type="button"
                 onClick={() => {
@@ -403,6 +416,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <FilePlus2 className="h-3.5 w-3.5 text-sky-400" />
                   {isEn ? 'New Project' : '新增專案'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+N</span>
               </button>
               <button
                 type="button"
@@ -416,6 +430,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <FolderOpen className="h-3.5 w-3.5 text-sky-400" />
                   {isEn ? 'Open Project (.json)' : '開啟專案 (.json)'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+O</span>
               </button>
               <button
                 type="button"
@@ -442,6 +457,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <Save className="h-3.5 w-3.5 text-indigo-400" />
                   {isEn ? 'Save Project (.json)' : '儲存專案 (.json)'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+S</span>
               </button>
 
               <div className="my-1 h-px bg-slate-800" />
@@ -458,6 +474,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <Upload className="h-3.5 w-3.5 text-amber-400" />
                   {isEn ? 'Import 2D (.dxf / .svg)' : '匯入 2D (.dxf / .svg)'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+I</span>
               </button>
               <button
                 type="button"
@@ -489,6 +506,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <Download className="h-3.5 w-3.5 text-slate-400" />
                   {isEn ? 'Export 2D CAD (.dxf)' : '匯出 2D CAD (.dxf)'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+E</span>
               </button>
               <button
                 type="button"
@@ -620,41 +638,66 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
 
               <div className="my-1 h-px bg-slate-800" />
 
-              <div className="grid grid-cols-3 gap-1 px-1 py-0.5">
-                <button
-                  type="button"
-                  disabled={!hasSelection}
-                  onClick={() => {
-                    onCopy();
-                    setOpenMenu(null);
-                  }}
-                  className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-                >
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onCut();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Scissors className="h-3.5 w-3.5" />
+                  {isEn ? 'Cut' : '剪下'}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+X</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onCopy();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Copy className="h-3.5 w-3.5" />
                   {isEn ? 'Copy' : '複製'}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    onPaste();
-                    setOpenMenu(null);
-                  }}
-                  className="rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800"
-                >
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+C</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasCopied}
+                onClick={() => {
+                  onPaste();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Copy className="h-3.5 w-3.5 text-sky-400" />
                   {isEn ? 'Paste' : '貼上'}
-                </button>
-                <button
-                  type="button"
-                  disabled={!hasSelection}
-                  onClick={() => {
-                    onDuplicate();
-                    setOpenMenu(null);
-                  }}
-                  className="flex items-center justify-center gap-0.5 rounded border border-slate-800 bg-slate-950/60 py-1 text-[10px] text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-                >
-                  <Copy className="h-2.5 w-2.5" />
-                  {isEn ? 'Dup' : '再製'}
-                </button>
-              </div>
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+V</span>
+              </button>
+              <button
+                type="button"
+                disabled={!hasSelection}
+                onClick={() => {
+                  onDuplicate();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Copy className="h-3.5 w-3.5 text-emerald-400" />
+                  {isEn ? 'Duplicate' : '再製'}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+D</span>
+              </button>
 
               <div className="my-1 h-px bg-slate-800" />
 
@@ -687,6 +730,37 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   {isEn ? 'Ungroup' : '解散群組'}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+U</span>
+              </button>
+
+              <div className="my-1 h-px bg-slate-800" />
+
+              <button
+                type="button"
+                onClick={() => {
+                  onResetOrigin();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Home className="h-3.5 w-3.5 text-sky-400" />
+                  {isEn ? 'Reset to Origin' : '回到原點'}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+Alt+O</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFitAll();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <Scan className="h-3.5 w-3.5 text-emerald-400" />
+                  {isEn ? 'Zoom to Fit' : '全覽模式'}
+                </span>
+                <span className="font-mono text-[10px] text-slate-400">Ctrl+Alt+F</span>
               </button>
 
               <div className="my-1 h-px bg-slate-800" />
@@ -834,7 +908,10 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>{isEn ? 'Hide Selected' : '隱藏選取'}</span>
+                <span className="flex items-center gap-2">
+                  <EyeOff className="h-3.5 w-3.5" />
+                  {isEn ? 'Hide' : '隱藏'}
+                </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+H</span>
               </button>
               <button
@@ -845,7 +922,10 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 }}
                 className={itemCls}
               >
-                <span>{isEn ? 'Show All' : '顯示全部'}</span>
+                <span className="flex items-center gap-2">
+                  <Eye className="h-3.5 w-3.5" />
+                  {isEn ? 'Show All' : '顯示所有'}
+                </span>
                 <span className="font-mono text-[10px] text-slate-400">
                   Shift+Ctrl+H
                 </span>
@@ -883,21 +963,21 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             <ChevronDown className="h-3 w-3 opacity-70" />
           </button>
           {openMenu === 'tools' && (
-            <div className="absolute left-0 top-8 z-50 w-48 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
+            <div className="absolute left-0 top-8 z-50 w-56 rounded-xl border border-slate-700 bg-slate-900/95 p-1.5 shadow-2xl backdrop-blur-md">
               {(
                 [
-                  ['select', isEn ? 'Select (Arrow)' : '選擇 (箭頭)'],
-                  ['polygon', isEn ? 'Wall / Polyline' : '牆體 / 折線'],
-                  ['freehand', isEn ? 'Freehand Curve' : '自由曲線'],
-                  ['arc', isEn ? 'Arc' : '圓弧線'],
-                  ['rectangle', isEn ? 'Rectangle' : '矩形'],
-                  ['circle', isEn ? 'Circle' : '圓形'],
-                  ['semicircle', isEn ? 'Semicircle' : '半圓形'],
-                  ['pentagon', isEn ? 'Pentagon' : '正五邊形'],
-                  ['hexagon', isEn ? 'Hexagon' : '正六邊形'],
-                  ['star', isEn ? 'Star' : '五角星'],
-                ] as [DrawTool, string][]
-              ).map(([toolId, label]) => (
+                  ['select', isEn ? 'Select (Arrow)' : '選擇 (箭頭)', 'V'],
+                  ['polygon', isEn ? 'Wall / Polyline' : '牆體 / 折線', 'W / L'],
+                  ['freehand', isEn ? 'Freehand Curve' : '自由曲線', 'F'],
+                  ['arc', isEn ? 'Arc' : '圓弧線', 'A'],
+                  ['rectangle', isEn ? 'Rectangle' : '矩形', 'R'],
+                  ['circle', isEn ? 'Circle' : '圓形', 'C'],
+                  ['semicircle', isEn ? 'Semicircle' : '半圓形', ''],
+                  ['pentagon', isEn ? 'Pentagon' : '正五邊形', 'P'],
+                  ['hexagon', isEn ? 'Hexagon' : '正六邊形', ''],
+                  ['star', isEn ? 'Star' : '五角星', ''],
+                ] as [DrawTool, string, string][]
+              ).map(([toolId, label, shortcut]) => (
                 <button
                   key={toolId}
                   type="button"
@@ -908,6 +988,11 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   className={itemCls}
                 >
                   <span>{label}</span>
+                  {shortcut && (
+                    <span className="font-mono text-[10px] text-slate-400">
+                      {shortcut}
+                    </span>
+                  )}
                 </button>
               ))}
               <div className="my-1 h-px bg-slate-800" />
@@ -923,6 +1008,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   <Type className="h-3.5 w-3.5 text-sky-400" />
                   {isEn ? 'Text Note' : '文字註解'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">T</span>
               </button>
               <button
                 type="button"
@@ -933,6 +1019,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 className={itemCls}
               >
                 <span>{isEn ? 'Dimension Line' : '尺寸標註線'}</span>
+                <span className="font-mono text-[10px] text-slate-400">D</span>
               </button>
               <button
                 type="button"
@@ -943,6 +1030,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 className={itemCls}
               >
                 <span>{isEn ? 'Leader Callout' : '引線標註'}</span>
+                <span className="font-mono text-[10px] text-slate-400">M</span>
               </button>
               <button
                 type="button"
@@ -981,6 +1069,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                       ? 'Enable Grid Snap'
                       : '開啟格線粘住'}
                 </span>
+                <span className="font-mono text-[10px] text-slate-400">G</span>
               </button>
             </div>
           )}

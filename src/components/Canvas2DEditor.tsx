@@ -361,7 +361,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [isDrawingDrag, setIsDrawingDrag] = useState(false);
   const [dragStartWorld, setDragStartWorld] = useState<Point2D | null>(null);
   const [previewPoints, setPreviewPoints] = useState<Point2D[]>([]);
-  const [freehandAutoClose, setFreehandAutoClose] = useState(true);
+  const [freehandAutoClose, setFreehandAutoClose] = useState(false);
   const [showGeoMenu, setShowGeoMenu] = useState(false);
   const [userToolbarLayout, setUserToolbarLayout] = useState<
     'horizontal' | 'vertical' | null
@@ -1521,7 +1521,15 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         for (let i = 1; i < screenPts.length; i++) {
           ctx.lineTo(screenPts[i].x, screenPts[i].y);
         }
-        if (activeTool !== 'arc' && (activeTool !== 'freehand' || freehandAutoClose)) {
+        const isFreehandClosed =
+          activeTool === 'freehand' &&
+          (freehandAutoClose ||
+            (previewPoints.length >= 3 &&
+              Math.hypot(
+                previewPoints[previewPoints.length - 1].x - previewPoints[0].x,
+                previewPoints[previewPoints.length - 1].y - previewPoints[0].y
+              ) <= 0.35));
+        if (activeTool !== 'arc' && (activeTool !== 'freehand' || isFreehandClosed)) {
           ctx.closePath();
           ctx.fillStyle = 'rgba(56, 189, 248, 0.18)';
           ctx.fill();
@@ -2611,12 +2619,20 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (simplified.length >= 2) {
           onCreateShape('freehand', simplified, { isWall: true, isOpenPath: true });
         }
-      } else if (
-        freehandAutoClose &&
-        simplified.length >= 3 &&
-        hasValidBounds(simplified)
-      ) {
-        onCreateShape('freehand', simplified);
+      } else if (simplified.length >= 2) {
+        const first = simplified[0];
+        const last = simplified[simplified.length - 1];
+        const endpointClosed =
+          simplified.length >= 3 &&
+          Math.hypot(last.x - first.x, last.y - first.y) <= 0.35;
+        const shouldClose =
+          (freehandAutoClose || endpointClosed) &&
+          simplified.length >= 3 &&
+          hasValidBounds(simplified);
+        onCreateShape('freehand', simplified, {
+          isWall: false,
+          isOpenPath: !shouldClose,
+        });
       }
       setPreviewPoints([]);
       return;

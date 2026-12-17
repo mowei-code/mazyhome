@@ -310,6 +310,47 @@ export function translateItemName(name: string, lang: AppLanguage): string {
 
 export const LanguageContext = createContext<AppLanguage>('zh-TW');
 
+const STATUS_MSG_EXACT_EN: Record<string, string> = {
+  '已復原上一個動作': 'Undid last action',
+  '已重做上一個動作': 'Redid last action',
+  '已切換至「建築格局模式」：工具列點選牆體工具即可繪製': 'Switched to Architecture Mode: select wall tool to draw',
+  '已切換至「一般造型模式」': 'Switched to Shape Mode',
+  '已切換至「僅顯示 3D」立體檢視模式': 'Switched to 3D Only View',
+  '已切換至「僅顯示 2D」平面繪圖模式': 'Switched to 2D Only View',
+  '已切換至「2D / 3D 雙分割」模式': 'Switched to 2D / 3D Split View',
+  '已建立全新專案': 'Created new project',
+  '已解散群組': 'Ungrouped objects',
+  '已清空畫布與 3D 模型': 'Cleared canvas & 3D scene',
+  '已刪除選取項目': 'Deleted selected item',
+  '已刪除家具': 'Deleted furniture',
+  '已刪除匯入的 3D 模型': 'Deleted imported 3D model',
+  '已刪除場景光點': 'Deleted scene light',
+  '已移除門窗並還原牆面': 'Removed opening and restored wall',
+  '已移除樓梯/電梯並自動補平上層樓板': 'Removed stair/elevator and restored upper slab',
+  '已複製選取圖元': 'Copied selected shape',
+  '已貼上圖元': 'Pasted shape',
+  '已執行圖元對齊 / 等距分佈': 'Aligned / distributed shapes',
+  '已顯示所有隱藏圖元': 'Showed all hidden shapes',
+  '已儲存專案檔案 (.json)': 'Saved project file (.json)',
+  '已恢復上次自動草稿': 'Restored last auto-saved draft',
+  '目前無可用的自動草稿': 'No auto-saved draft available',
+  '已儲存 AI 渲染 API Key 與模型設定': 'Saved AI Render API Key & model settings',
+};
+
+export function translateStatusMessage(msg: string, lang: AppLanguage): string {
+  if (lang !== 'en-US') return msg;
+  if (STATUS_MSG_EXACT_EN[msg]) return STATUS_MSG_EXACT_EN[msg];
+  const convertMatch = msg.match(/^已將「(.+)」轉換為中空環形 3D 牆體$/);
+  if (convertMatch) {
+    return `Converted "${translateItemName(convertMatch[1], 'en-US')}" to 3D hollow wall`;
+  }
+  const createMatch = msg.match(/^已建立「(.+)」/);
+  if (createMatch) {
+    return `Created "${translateItemName(createMatch[1], 'en-US')}"`;
+  }
+  return translateItemName(msg, 'en-US');
+}
+
 /**
  * 全域統一語系 Hook：所有元件透過 useLanguage() 即時取得當前語系與統一轉譯函數
  */

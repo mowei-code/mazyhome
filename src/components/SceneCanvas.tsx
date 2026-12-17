@@ -605,6 +605,12 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
           }
         }
       }
+    } else if (item.isOpenPath) {
+      const outline = computeOpenWallOutline(item.points, 0.02);
+      if (outline.length >= 3) {
+        shape.setFromPoints(toOrientedVec2(outline, false));
+        shape.closePath();
+      }
     } else if (item.points.length >= 3) {
       shape.setFromPoints(toOrientedVec2(item.points, false));
       shape.closePath();
@@ -624,8 +630,11 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       !item.isWall && !item.isSlab && !item.isFloorZone
         ? item.bevelSize ?? 0
         : 0;
+    const extrudeDepth = item.isWall || item.isSlab || item.isFloorZone
+      ? item.depth
+      : Math.max(0.004, item.depth);
     const baseGeo = new THREE.ExtrudeGeometry(shape, {
-      depth: item.depth,
+      depth: extrudeDepth,
       bevelEnabled: bevel > 0.001,
       bevelSize: bevel,
       bevelThickness: bevel,
@@ -1243,7 +1252,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         });
         const patch: Partial<Shape2DItem> = { points: nextPoints };
         if (Math.abs(sy - 1) > 0.005) {
-          patch.depth = Math.max(0.05, Number((member.depth * sy).toFixed(3)));
+          const baseDepth = member.depth < 0.02 ? 0.5 : member.depth;
+          patch.depth = Math.max(0, Number((baseDepth * sy).toFixed(3)));
         }
         return { id: member.id, patch };
       });

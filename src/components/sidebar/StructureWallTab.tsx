@@ -193,6 +193,43 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </button>
           </div>
 
+          {!selectedShape.isWall && (
+            <div className="grid grid-cols-2 gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-950/20 p-1.5">
+              <div>
+                <span className="mb-0.5 block text-[10px] text-indigo-200">
+                  {isEn ? 'Thickness / Height (m)' : '立體厚度 / 高度 (m)'}
+                </span>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  step={0.1}
+                  value={Number(selectedShape.depth.toFixed(2))}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    onUpdateShape(selectedShape.id, {
+                      depth: Number.isFinite(val) ? Math.max(0, val) : 0,
+                    });
+                  }}
+                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
+                />
+              </div>
+              <div>
+                <span className="mb-0.5 block text-[10px] text-slate-400">
+                  {isEn ? 'Color' : '顏色'}
+                </span>
+                <input
+                  type="color"
+                  value={selectedShape.color}
+                  onChange={(e) =>
+                    onUpdateShape(selectedShape.id, { color: e.target.value })
+                  }
+                  className="h-[26px] w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+                />
+              </div>
+            </div>
+          )}
+
           <div className="grid grid-cols-2 gap-1.5">
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
@@ -345,41 +382,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 </div>
               </div>
             </>
-          ) : (
-            <div className="grid grid-cols-2 gap-1.5">
-              <div>
-                <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isEn ? 'Height (m)' : '擠出高度 (m)'}
-                </span>
-                <input
-                  type="number"
-                  min={0.05}
-                  max={6}
-                  step={0.1}
-                  value={Number(selectedShape.depth.toFixed(2))}
-                  onChange={(e) =>
-                    onUpdateShape(selectedShape.id, {
-                      depth: Math.max(0.05, parseFloat(e.target.value) || 1),
-                    })
-                  }
-                  className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
-                />
-              </div>
-              <div>
-                <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isEn ? 'Color' : '顏色'}
-                </span>
-                <input
-                  type="color"
-                  value={selectedShape.color}
-                  onChange={(e) =>
-                    onUpdateShape(selectedShape.id, { color: e.target.value })
-                  }
-                  className="h-[26px] w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-                />
-              </div>
-            </div>
-          )}
+          ) : null}
         </SubMenuCard>
       )}
 

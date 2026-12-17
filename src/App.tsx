@@ -30,6 +30,7 @@ import {
   translateFloorName,
   translateItemName,
   translateLabel,
+  translateStatusMessage,
   type AppLanguage,
   type ThemeMode,
 } from './utils/i18n';
@@ -486,14 +487,14 @@ export function App() {
               name: `${SHAPE_LABELS[type]} ${count}`,
               type,
               points,
-              depth: 1.2,
+              depth: 0,
               color: SHAPE_PALETTE[shapes.length % SHAPE_PALETTE.length],
               materialKind: 'standard',
               roughness: 0.45,
               metalness: 0.1,
               floorId: activeFloorId,
               isWall: false,
-              isOpenPath: false,
+              isOpenPath,
             };
 
       commitShapes([...shapes, newItem]);
@@ -508,12 +509,12 @@ export function App() {
             ? `Created "${translateItemName(newItem.name, 'en-US')}"`
             : isWall
               ? `Created "${translateItemName(newItem.name, 'en-US')}" with 3D wall`
-              : `Created "${translateItemName(newItem.name, 'en-US')}" and extruded 3D model`
+              : `Created "${translateItemName(newItem.name, 'en-US')}" (flat 2D)`
           : isFloorZone
             ? `已建立「${newItem.name}」`
             : isWall
               ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
-              : `已建立「${newItem.name}」並即時擠出 3D 模型`
+              : `已建立「${newItem.name}」平面圖形（可於右側面板或 3D 軸桿拉出厚度）`
       );
     },
     [shapes, wallSettings, floors, activeFloorId, commitShapes]
@@ -2761,7 +2762,7 @@ export function App() {
       {/* 狀態通知浮條 */}
       {statusMessage && (
         <div className="pointer-events-none fixed bottom-3 right-4 z-30 rounded-lg border border-slate-700/80 bg-slate-900/90 px-3 py-1.5 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
-          {statusMessage}
+          {translateStatusMessage(statusMessage, language)}
         </div>
       )}
 

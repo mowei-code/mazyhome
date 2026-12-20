@@ -29,6 +29,7 @@ import {
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
 import { translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
+import { useDimensionUnit } from '../../utils/dimensionUnit';
 
 interface FurnitureTabProps {
   language?: AppLanguage;
@@ -83,6 +84,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   onDeleteModel,
 }) => {
   const isEn = language === 'en-US';
+  const { unit, step, fromCm, toCm } = useDimensionUnit();
   const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
     living: isEn ? 'Living Room' : '客廳家具',
     bedroom: isEn ? 'Bedroom' : '臥室家具',
@@ -233,55 +235,61 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
           <div className="grid grid-cols-3 gap-1.5">
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'W (cm)' : '寬(cm)'}
+                {isEn ? `W (${unit})` : `寬(${unit})`}
               </span>
               <input
                 type="number"
-                min={20}
-                max={400}
-                step={5}
-                value={selectedFurniture.widthCm}
-                onChange={(e) =>
+                min={fromCm(20)}
+                max={fromCm(400)}
+                step={step}
+                value={fromCm(selectedFurniture.widthCm)}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  const cm = Number.isFinite(val) ? toCm(val) : 20;
                   onUpdateFurniture(selectedFurniture.id, {
-                    widthCm: Math.max(20, parseInt(e.target.value, 10) || 20),
-                  })
-                }
+                    widthCm: Math.max(20, Math.round(cm)),
+                  });
+                }}
                 className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100"
               />
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'D (cm)' : '長(cm)'}
+                {isEn ? `D (${unit})` : `長(${unit})`}
               </span>
               <input
                 type="number"
-                min={20}
-                max={400}
-                step={5}
-                value={selectedFurniture.depthCm}
-                onChange={(e) =>
+                min={fromCm(20)}
+                max={fromCm(400)}
+                step={step}
+                value={fromCm(selectedFurniture.depthCm)}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  const cm = Number.isFinite(val) ? toCm(val) : 20;
                   onUpdateFurniture(selectedFurniture.id, {
-                    depthCm: Math.max(20, parseInt(e.target.value, 10) || 20),
-                  })
-                }
+                    depthCm: Math.max(20, Math.round(cm)),
+                  });
+                }}
                 className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100"
               />
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'H (cm)' : '高(cm)'}
+                {isEn ? `H (${unit})` : `高(${unit})`}
               </span>
               <input
                 type="number"
-                min={20}
-                max={300}
-                step={5}
-                value={selectedFurniture.heightCm}
-                onChange={(e) =>
+                min={fromCm(20)}
+                max={fromCm(300)}
+                step={step}
+                value={fromCm(selectedFurniture.heightCm)}
+                onChange={(e) => {
+                  const val = parseFloat(e.target.value);
+                  const cm = Number.isFinite(val) ? toCm(val) : 20;
                   onUpdateFurniture(selectedFurniture.id, {
-                    heightCm: Math.max(20, parseInt(e.target.value, 10) || 20),
-                  })
-                }
+                    heightCm: Math.max(20, Math.round(cm)),
+                  });
+                }}
                 className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100"
               />
             </div>

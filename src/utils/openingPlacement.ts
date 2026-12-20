@@ -14,9 +14,26 @@ export interface WallSnapResult {
   wallHeight: number;
 }
 
+/** 判斷圖形是否可作為門窗 / 開孔的依附牆體（含正式牆體，以及已拉出高度的單面薄牆或立體造型） */
+export function isOpeningHost(shape: Shape2DItem): boolean {
+  if (shape.hidden || shape.isAnnotation || shape.isSlab || shape.isFloorZone) {
+    return false;
+  }
+  const minPts = shape.isOpenPath ? 2 : 3;
+  if (shape.points.length < minPts) return false;
+  return Boolean(shape.isWall) || shape.depth > 0.01;
+}
+
+/** 取得門窗依附牆體的有效厚度（公尺） */
+export function getHostWallThickness(wall: Shape2DItem): number {
+  if (wall.isWall) return wall.wallThickness ?? 0.15;
+  return wall.isOpenPath ? 0.02 : 0.15;
+}
+
 /**
  * 取得牆體中心線的線段起點與終點：
- * - 開放牆體：points 本身即為中心線
+ * - 開放牆體 / 開放線段薄牆：points 本身即為中心線
+ * - 閉合非牆體立體造型：取外輪廓邊線
  * - 閉合環形牆體：取外環與內環的中點作為牆體正中央線段
  */
 export function getWallSegment(
@@ -32,6 +49,12 @@ export function getWallSegment(
   }
 
   if (pts.length < 3) return null;
+  if (!wall.isWall) {
+    if (segmentIndex < 0 || segmentIndex >= pts.length) return null;
+    const idxB = (segmentIndex + 1) % pts.length;
+    return { a: pts[segmentIndex], b: pts[idxB] };
+  }
+
   const thickness = wall.wallThickness ?? 0.15;
   const { outer, inner } = computeClosedWallRings(pts, thickness);
   if (outer.length < 3 || inner.length !== outer.length) {
@@ -78,7 +101,7 @@ export function findNearestWallSnap(
   let bestDist = maxDistanceMeters;
 
   for (const wall of shapes) {
-    if (!wall.isWall || wall.points.length < 2) continue;
+    if (!isOpeningHost(wall)) continue;
     const segCount = wall.isOpenPath ? wall.points.length - 1 : wall.points.length;
 
     for (let i = 0; i < segCount; i++) {
@@ -124,7 +147,7 @@ export function findNearestWallSnap(
           segmentLengthMeters: segLen,
           leftDistCm,
           rightDistCm,
-          wallThickness: wall.wallThickness ?? 0.15,
+          wallThickness: getHostWallThickness(wall),
           wallHeight: wall.depth,
         };
       }
@@ -163,7 +186,7 @@ export function getOpeningWorldPose(
     segmentLengthMeters: segLen,
     leftDistCm: Math.max(0, Math.round((t * segLen - halfW) * 100)),
     rightDistCm: Math.max(0, Math.round(((1 - t) * segLen - halfW) * 100)),
-    wallThickness: wall.wallThickness ?? 0.15,
+    wallThickness: getHostWallThickness(wall),
     wallHeight: wall.depth,
   };
 }

@@ -16,6 +16,7 @@ import type {
   SceneLightType,
 } from '../../types/scene';
 import { useLanguage } from '../../utils/i18n';
+import { useDimensionUnit } from '../../utils/dimensionUnit';
 
 interface LightingTabProps {
   lightConfig: LightConfig;
@@ -50,6 +51,7 @@ export const LightingTab: React.FC<LightingTabProps> = ({
   onDeleteLight,
 }) => {
   const { tr } = useLanguage();
+  const { unit, step, fromMeters, toMeters } = useDimensionUnit();
   const selectedLight = sceneLights.find((l) => l.id === selectedLightId) ?? null;
 
   return (
@@ -355,20 +357,20 @@ export const LightingTab: React.FC<LightingTabProps> = ({
 
             <div>
               <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
-                <span>{tr('照射範圍 (m)', 'Range (m)')}</span>
+                <span>{tr(`照射範圍 (${unit})`, `Range (${unit})`)}</span>
                 <span className="font-mono text-sky-300">
-                  {selectedLight.distance.toFixed(1)}m
+                  {fromMeters(selectedLight.distance)}{unit}
                 </span>
               </div>
               <input
                 type="range"
-                min={1}
-                max={25}
-                step={0.5}
-                value={selectedLight.distance}
+                min={fromMeters(1)}
+                max={fromMeters(25)}
+                step={step}
+                value={fromMeters(selectedLight.distance)}
                 onChange={(e) =>
                   onUpdateLight(selectedLight.id, {
-                    distance: parseFloat(e.target.value),
+                    distance: Math.max(1, toMeters(parseFloat(e.target.value))),
                   })
                 }
                 className="w-full accent-sky-400"
@@ -429,17 +431,17 @@ export const LightingTab: React.FC<LightingTabProps> = ({
             {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
               <div key={axis}>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {axis} (m)
+                  {axis} ({unit})
                 </span>
                 <input
                   type="number"
-                  step={0.2}
-                  value={Number(selectedLight.position[idx].toFixed(2))}
+                  step={step}
+                  value={fromMeters(selectedLight.position[idx])}
                   onChange={(e) => {
                     const val = parseFloat(e.target.value);
                     if (!Number.isFinite(val)) return;
                     const nextPos: [number, number, number] = [...selectedLight.position];
-                    nextPos[idx] = val;
+                    nextPos[idx] = toMeters(val);
                     onUpdateLight(selectedLight.id, { position: nextPos });
                   }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100"

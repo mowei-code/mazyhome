@@ -37,7 +37,7 @@ import {
   findMaterialPreset,
   getScaledTexturePair,
 } from '../utils/proceduralMaterials';
-import { getOpeningWorldPose } from '../utils/openingPlacement';
+import { getOpeningWorldPose, isOpeningHost } from '../utils/openingPlacement';
 import { AnimationControlBar } from './AnimationControlBar';
 import { CirculationMesh } from './CirculationMesh';
 import { FurnitureMesh } from './FurnitureMesh';
@@ -643,7 +643,7 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
     baseGeo.rotateX(-Math.PI / 2);
     baseGeo.computeVertexNormals();
 
-    if (item.isWall && wallOpenings.length > 0) {
+    if (isOpeningHost(item) && wallOpenings.length > 0) {
       try {
         const evaluator = new Evaluator();
         evaluator.useGroups = false;
@@ -1470,9 +1470,9 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
                 {allFloorShapes.map((item) => {
                   if (item.hidden || item.isAnnotation) return null;
-                  const validCount = item.isWall && item.isOpenPath ? 2 : 3;
+                  const validCount = item.isOpenPath ? 2 : 3;
                   if (item.points.length < validCount) return null;
-                  const wallOpenings = item.isWall
+                  const wallOpenings = isOpeningHost(item)
                     ? floorOpenings.filter((o) => o.wallId === item.id)
                     : [];
                   return (
@@ -1505,7 +1505,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
                 {floorOpenings.map((opening) => {
                   const wall = floorShapes.find((s) => s.id === opening.wallId);
-                  if (!wall || !wall.isWall) return null;
+                  if (!wall || !isOpeningHost(wall)) return null;
                   return (
                     <OpeningMesh
                       key={opening.id}

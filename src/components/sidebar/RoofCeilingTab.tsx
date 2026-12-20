@@ -10,6 +10,7 @@ import {
 import { ROOF_MATERIALS } from '../../utils/proceduralMaterials';
 import { SubMenuCard } from './SubMenuCard';
 import { translateLabel, type AppLanguage } from '../../utils/i18n';
+import { useDimensionUnit } from '../../utils/dimensionUnit';
 
 interface RoofCeilingTabProps {
   language?: AppLanguage;
@@ -36,6 +37,7 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
   onUpdateFloor,
 }) => {
   const isEn = language === 'en-US';
+  const { unit, step, fineStep, fromCm, toCm } = useDimensionUnit();
   const [openSection, setOpenSection] = useState<'ceiling' | 'roof' | null>('ceiling');
 
   const topFloor = [...floors].sort((a, b) => b.levelIndex - a.levelIndex)[0];
@@ -397,43 +399,47 @@ export const RoofCeilingTab: React.FC<RoofCeilingTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Overhang (cm)' : '屋簷出挑 (cm)'}
+              {isEn ? `Overhang (${unit})` : `屋簷出挑 (${unit})`}
             </span>
             <input
               type="number"
               min={0}
-              max={120}
-              step={5}
-              value={activeFloor.roof.overhangCm}
-              onChange={(e) =>
+              max={fromCm(120)}
+              step={step}
+              value={fromCm(activeFloor.roof.overhangCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 0;
                 onUpdateFloor(activeFloor.id, {
                   roof: {
                     ...activeFloor.roof,
-                    overhangCm: Math.max(0, parseInt(e.target.value, 10) || 0),
+                    overhangCm: Math.max(0, Math.round(cm)),
                   },
-                })
-              }
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Thickness (cm)' : '屋頂厚度 (cm)'}
+              {isEn ? `Thickness (${unit})` : `屋頂厚度 (${unit})`}
             </span>
             <input
               type="number"
-              min={8}
-              max={40}
-              step={1}
-              value={activeFloor.roof.thicknessCm}
-              onChange={(e) =>
+              min={fromCm(8)}
+              max={fromCm(40)}
+              step={fineStep}
+              value={fromCm(activeFloor.roof.thicknessCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 15;
                 onUpdateFloor(activeFloor.id, {
                   roof: {
                     ...activeFloor.roof,
-                    thicknessCm: Math.max(8, parseInt(e.target.value, 10) || 15),
+                    thicknessCm: Math.max(8, Math.round(cm)),
                   },
-                })
-              }
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>

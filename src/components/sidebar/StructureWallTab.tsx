@@ -30,6 +30,7 @@ import {
 } from '../../utils/geometry2d';
 import { SubMenuCard } from './SubMenuCard';
 import { translateFloorName, translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
+import { useDimensionUnit } from '../../utils/dimensionUnit';
 
 interface StructureWallTabProps {
   language?: AppLanguage;
@@ -90,6 +91,8 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
   onChangeLightConfig,
 }) => {
   const isEn = language === 'en-US';
+  const { unit, step, fineStep, fromMeters, toMeters, fromCm, toCm } =
+    useDimensionUnit();
   const [openSection, setOpenSection] = useState<
     'selected' | 'floors' | 'wall-defaults' | 'flooring' | null
   >('floors');
@@ -197,18 +200,22 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5 rounded-md border border-indigo-500/30 bg-indigo-950/20 p-1.5">
               <div>
                 <span className="mb-0.5 block text-[10px] text-indigo-200">
-                  {isEn ? 'Thickness / Height (m)' : '立體厚度 / 高度 (m)'}
+                  {isEn
+                    ? `Thickness / Height (${unit})`
+                    : `立體厚度 / 高度 (${unit})`}
                 </span>
                 <input
                   type="number"
                   min={0}
-                  max={20}
-                  step={0.1}
-                  value={Number(selectedShape.depth.toFixed(2))}
+                  max={fromMeters(20)}
+                  step={step}
+                  value={fromMeters(selectedShape.depth)}
                   onChange={(e) => {
                     const val = parseFloat(e.target.value);
                     onUpdateShape(selectedShape.id, {
-                      depth: Number.isFinite(val) ? Math.max(0, val) : 0,
+                      depth: Number.isFinite(val)
+                        ? Math.max(0, toMeters(val))
+                        : 0,
                     });
                   }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
@@ -233,12 +240,12 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           <div className="grid grid-cols-2 gap-1.5">
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'X Pos (m)' : 'X 座標 (m)'}
+                {isEn ? `X Pos (${unit})` : `X 座標 (${unit})`}
               </span>
               <input
                 type="number"
-                step={0.1}
-                value={Number(bounds.cx.toFixed(2))}
+                step={step}
+                value={fromMeters(bounds.cx)}
                 onChange={(e) => {
                   const nx = parseFloat(e.target.value);
                   if (!Number.isNaN(nx)) {
@@ -246,7 +253,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                       selectedShape.id,
                       translatePolygonToCenter(
                         selectedShape.points,
-                        nx,
+                        toMeters(nx),
                         bounds.cy
                       ),
                       true
@@ -258,12 +265,12 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'Y Pos (m)' : 'Y 座標 (m)'}
+                {isEn ? `Y Pos (${unit})` : `Y 座標 (${unit})`}
               </span>
               <input
                 type="number"
-                step={0.1}
-                value={Number(bounds.cy.toFixed(2))}
+                step={step}
+                value={fromMeters(bounds.cy)}
                 onChange={(e) => {
                   const ny = parseFloat(e.target.value);
                   if (!Number.isNaN(ny)) {
@@ -272,7 +279,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                       translatePolygonToCenter(
                         selectedShape.points,
                         bounds.cx,
-                        ny
+                        toMeters(ny)
                       ),
                       true
                     );
@@ -283,21 +290,22 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'Width (m)' : '寬度 (m)'}
+                {isEn ? `Width (${unit})` : `寬度 (${unit})`}
               </span>
               <input
                 type="number"
-                step={0.1}
-                min={0.05}
-                value={Number(bounds.width.toFixed(2))}
+                step={step}
+                min={fromMeters(0.05)}
+                value={fromMeters(bounds.width)}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (v > 0.05) {
+                  const meters = toMeters(v);
+                  if (meters > 0.05) {
                     onUpdateShapePoints(
                       selectedShape.id,
                       resizePolygonToSize(
                         selectedShape.points,
-                        v,
+                        meters,
                         bounds.height
                       ),
                       true
@@ -309,22 +317,23 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
             </div>
             <div>
               <span className="mb-0.5 block text-[10px] text-slate-400">
-                {isEn ? 'Length (m)' : '長度 (m)'}
+                {isEn ? `Length (${unit})` : `長度 (${unit})`}
               </span>
               <input
                 type="number"
-                step={0.1}
-                min={0.05}
-                value={Number(bounds.height.toFixed(2))}
+                step={step}
+                min={fromMeters(0.05)}
+                value={fromMeters(bounds.height)}
                 onChange={(e) => {
                   const v = parseFloat(e.target.value);
-                  if (v > 0.05) {
+                  const meters = toMeters(v);
+                  if (meters > 0.05) {
                     onUpdateShapePoints(
                       selectedShape.id,
                       resizePolygonToSize(
                         selectedShape.points,
                         bounds.width,
-                        v
+                        meters
                       ),
                       true
                     );
@@ -340,43 +349,41 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
               <div className="grid grid-cols-2 gap-1.5">
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    {isEn ? 'Thickness (cm)' : '牆厚 (cm)'}
+                    {isEn ? `Thickness (${unit})` : `牆厚 (${unit})`}
                   </span>
                   <input
                     type="number"
-                    min={5}
-                    max={50}
-                    step={1}
-                    value={Math.round((selectedShape.wallThickness ?? 0.15) * 100)}
-                    onChange={(e) =>
+                    min={fromCm(5)}
+                    max={fromCm(50)}
+                    step={fineStep}
+                    value={fromMeters(selectedShape.wallThickness ?? 0.15)}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      const m = Number.isFinite(val) ? toMeters(val) : 0.15;
                       onUpdateShape(selectedShape.id, {
-                        wallThickness: Math.max(
-                          5,
-                          parseInt(e.target.value, 10) || 15
-                        ) / 100,
-                      })
-                    }
+                        wallThickness: Math.max(0.05, m),
+                      });
+                    }}
                     className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                   />
                 </div>
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    {isEn ? 'Height (cm)' : '牆高 (cm)'}
+                    {isEn ? `Height (${unit})` : `牆高 (${unit})`}
                   </span>
                   <input
                     type="number"
-                    min={50}
-                    max={600}
-                    step={10}
-                    value={Math.round(selectedShape.depth * 100)}
-                    onChange={(e) =>
+                    min={fromCm(50)}
+                    max={fromCm(600)}
+                    step={step}
+                    value={fromMeters(selectedShape.depth)}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      const m = Number.isFinite(val) ? toMeters(val) : 2.8;
                       onUpdateShape(selectedShape.id, {
-                        depth: Math.max(
-                          50,
-                          parseInt(e.target.value, 10) || 280
-                        ) / 100,
-                      })
-                    }
+                        depth: Math.max(0.5, m),
+                      });
+                    }}
                     className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                   />
                 </div>
@@ -486,43 +493,41 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Floor Height (cm)' : '樓層淨高 (cm)'}
+              {isEn ? `Floor Height (${unit})` : `樓層淨高 (${unit})`}
             </span>
             <input
               type="number"
-              min={200}
-              max={600}
-              step={10}
-              value={activeFloor.floorHeightCm}
-              onChange={(e) =>
+              min={fromCm(200)}
+              max={fromCm(600)}
+              step={step}
+              value={fromCm(activeFloor.floorHeightCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 280;
                 onUpdateFloor(activeFloor.id, {
-                  floorHeightCm: Math.max(
-                    200,
-                    parseInt(e.target.value, 10) || 280
-                  ),
-                })
-              }
+                  floorHeightCm: Math.max(200, Math.round(cm)),
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Slab Thick (cm)' : '樓板厚度 (cm)'}
+              {isEn ? `Slab Thick (${unit})` : `樓板厚度 (${unit})`}
             </span>
             <input
               type="number"
-              min={5}
-              max={40}
-              step={1}
-              value={activeFloor.slabThicknessCm}
-              onChange={(e) =>
+              min={fromCm(5)}
+              max={fromCm(40)}
+              step={fineStep}
+              value={fromCm(activeFloor.slabThicknessCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 15;
                 onUpdateFloor(activeFloor.id, {
-                  slabThicknessCm: Math.max(
-                    5,
-                    parseInt(e.target.value, 10) || 15
-                  ),
-                })
-              }
+                  slabThicknessCm: Math.max(5, Math.round(cm)),
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>
@@ -551,7 +556,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
       <SubMenuCard
         title={isEn ? 'Wall Defaults & Drawing' : '牆體預設與繪圖'}
         icon={<Building2 className="h-3.5 w-3.5 text-amber-400" />}
-        badge={`${wallSettings.thicknessCm}cm`}
+        badge={`${fromCm(wallSettings.thicknessCm)}${unit}`}
         isOpen={openSection === 'wall-defaults'}
         onToggle={() =>
           setOpenSection((p) => (p === 'wall-defaults' ? null : 'wall-defaults'))
@@ -560,37 +565,41 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
         <div className="grid grid-cols-2 gap-1.5">
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Default Thickness (cm)' : '預設牆厚 (cm)'}
+              {isEn ? `Default Thickness (${unit})` : `預設牆厚 (${unit})`}
             </span>
             <input
               type="number"
-              min={5}
-              max={50}
-              step={1}
-              value={wallSettings.thicknessCm}
-              onChange={(e) =>
+              min={fromCm(5)}
+              max={fromCm(50)}
+              step={fineStep}
+              value={fromCm(wallSettings.thicknessCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 15;
                 onChangeWallSettings({
-                  thicknessCm: Math.max(5, parseInt(e.target.value, 10) || 15),
-                })
-              }
+                  thicknessCm: Math.max(5, Math.round(cm)),
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>
           <div>
             <span className="mb-0.5 block text-[10px] text-slate-400">
-              {isEn ? 'Default Height (cm)' : '預設牆高 (cm)'}
+              {isEn ? `Default Height (${unit})` : `預設牆高 (${unit})`}
             </span>
             <input
               type="number"
-              min={50}
-              max={600}
-              step={10}
-              value={wallSettings.heightCm}
-              onChange={(e) =>
+              min={fromCm(50)}
+              max={fromCm(600)}
+              step={step}
+              value={fromCm(wallSettings.heightCm)}
+              onChange={(e) => {
+                const val = parseFloat(e.target.value);
+                const cm = Number.isFinite(val) ? toCm(val) : 280;
                 onChangeWallSettings({
-                  heightCm: Math.max(50, parseInt(e.target.value, 10) || 280),
-                })
-              }
+                  heightCm: Math.max(50, Math.round(cm)),
+                });
+              }}
               className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
             />
           </div>

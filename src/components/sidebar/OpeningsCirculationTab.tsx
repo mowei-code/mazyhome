@@ -20,6 +20,7 @@ import {
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
 import { translateFloorName, translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
+import { useDimensionUnit } from '../../utils/dimensionUnit';
 
 interface OpeningsCirculationTabProps {
   language?: AppLanguage;
@@ -54,6 +55,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
   onDeleteCirculation,
 }) => {
   const isEn = language === 'en-US';
+  const { unit, step, fineStep, fromCm, toCm } = useDimensionUnit();
   const [openSection, setOpenSection] = useState<'openings' | 'circulations' | null>('openings');
 
   // 選取特定物件時自動展開對應次目錄
@@ -162,55 +164,61 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             <div className="grid grid-cols-2 gap-1.5">
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isEn ? 'Width (cm)' : '寬度 (cm)'}
+                  {isEn ? `Width (${unit})` : `寬度 (${unit})`}
                 </span>
                 <input
                   type="number"
-                  min={40}
-                  max={400}
-                  step={5}
-                  value={selectedOpening.widthCm}
-                  onChange={(e) =>
+                  min={fromCm(40)}
+                  max={fromCm(400)}
+                  step={step}
+                  value={fromCm(selectedOpening.widthCm)}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    const cm = Number.isFinite(val) ? toCm(val) : 40;
                     onUpdateOpening(selectedOpening.id, {
-                      widthCm: Math.max(40, parseInt(e.target.value, 10) || 40),
-                    })
-                  }
+                      widthCm: Math.max(40, Math.round(cm)),
+                    });
+                  }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                 />
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isEn ? 'Height (cm)' : '高度 (cm)'}
+                  {isEn ? `Height (${unit})` : `高度 (${unit})`}
                 </span>
                 <input
                   type="number"
-                  min={40}
-                  max={360}
-                  step={5}
-                  value={selectedOpening.heightCm}
-                  onChange={(e) =>
+                  min={fromCm(40)}
+                  max={fromCm(360)}
+                  step={step}
+                  value={fromCm(selectedOpening.heightCm)}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    const cm = Number.isFinite(val) ? toCm(val) : 40;
                     onUpdateOpening(selectedOpening.id, {
-                      heightCm: Math.max(40, parseInt(e.target.value, 10) || 40),
-                    })
-                  }
+                      heightCm: Math.max(40, Math.round(cm)),
+                    });
+                  }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                 />
               </div>
               <div>
                 <span className="mb-0.5 block text-[10px] text-slate-400">
-                  {isEn ? 'Sill Height (cm)' : '離地高 (cm)'}
+                  {isEn ? `Sill Height (${unit})` : `離地高 (${unit})`}
                 </span>
                 <input
                   type="number"
                   min={0}
-                  max={220}
-                  step={5}
-                  value={selectedOpening.sillHeightCm}
-                  onChange={(e) =>
+                  max={fromCm(220)}
+                  step={step}
+                  value={fromCm(selectedOpening.sillHeightCm)}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    const cm = Number.isFinite(val) ? toCm(val) : 0;
                     onUpdateOpening(selectedOpening.id, {
-                      sillHeightCm: Math.max(0, parseInt(e.target.value, 10) || 0),
-                    })
-                  }
+                      sillHeightCm: Math.max(0, Math.round(cm)),
+                    });
+                  }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                 />
               </div>
@@ -356,23 +364,25 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
                 <span className="mb-0.5 block text-[10px] text-slate-400">
                   {isElevator
                     ? isEn
-                      ? 'Shaft Width (cm)'
-                      : '井道寬 (cm)'
+                      ? `Shaft Width (${unit})`
+                      : `井道寬 (${unit})`
                     : isEn
-                      ? 'Stair Width (cm)'
-                      : '梯寬 (cm)'}
+                      ? `Stair Width (${unit})`
+                      : `梯寬 (${unit})`}
                 </span>
                 <input
                   type="number"
-                  min={75}
-                  max={240}
-                  step={5}
-                  value={selectedCirculation.widthCm}
-                  onChange={(e) =>
+                  min={fromCm(75)}
+                  max={fromCm(240)}
+                  step={step}
+                  value={fromCm(selectedCirculation.widthCm)}
+                  onChange={(e) => {
+                    const val = parseFloat(e.target.value);
+                    const cm = Number.isFinite(val) ? toCm(val) : 100;
                     onUpdateCirculation(selectedCirculation.id, {
-                      widthCm: Math.max(75, parseInt(e.target.value, 10) || 100),
-                    })
-                  }
+                      widthCm: Math.max(75, Math.round(cm)),
+                    });
+                  }}
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                 />
               </div>
@@ -380,19 +390,21 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
               {!isElevator ? (
                 <div>
                   <span className="mb-0.5 block text-[10px] text-slate-400">
-                    {isEn ? 'Tread Depth (cm)' : '踏深 (cm)'}
+                    {isEn ? `Tread Depth (${unit})` : `踏深 (${unit})`}
                   </span>
                   <input
                     type="number"
-                    min={20}
-                    max={36}
-                    step={1}
-                    value={selectedCirculation.treadDepthCm}
-                    onChange={(e) =>
+                    min={fromCm(20)}
+                    max={fromCm(36)}
+                    step={fineStep}
+                    value={fromCm(selectedCirculation.treadDepthCm)}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      const cm = Number.isFinite(val) ? toCm(val) : 26;
                       onUpdateCirculation(selectedCirculation.id, {
-                        treadDepthCm: Math.max(20, parseInt(e.target.value, 10) || 26),
-                      })
-                    }
+                        treadDepthCm: Math.max(20, Math.round(cm)),
+                      });
+                    }}
                     className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                   />
                 </div>

@@ -34,6 +34,7 @@ import {
   type AppLanguage,
   type ThemeMode,
 } from './utils/i18n';
+import { DimensionUnitContext } from './utils/dimensionUnit';
 import {
   DEFAULT_CEILING_CONFIG,
   DEFAULT_FLOORING_CONFIG,
@@ -1696,7 +1697,7 @@ export function App() {
             ...item,
             name: `${item.name} (牆體)`,
             isWall: true,
-            isOpenPath: false,
+            isOpenPath: Boolean(item.isOpenPath),
             wallThickness: wallSettings.thicknessCm / 100,
             depth: wallSettings.heightCm / 100,
             color: wallSettings.color,
@@ -1711,8 +1712,8 @@ export function App() {
     commitShapes(next);
     setStatusMessage(
       isEnRef.current
-        ? `Converted "${translateItemName(selectedShape.name, 'en-US')}" to 3D hollow wall`
-        : `已將「${selectedShape.name}」轉換為中空環形 3D 牆體`
+        ? `Converted "${translateItemName(selectedShape.name, 'en-US')}" to ${selectedShape.isOpenPath ? '3D wall' : '3D hollow wall'}`
+        : `已將「${selectedShape.name}」轉換為${selectedShape.isOpenPath ? ' 3D 牆體' : '中空環形 3D 牆體'}`
     );
   }, [selectedShape, shapes, wallSettings, commitShapes]);
 
@@ -2031,6 +2032,7 @@ export function App() {
 
   return (
     <LanguageContext.Provider value={language}>
+    <DimensionUnitContext.Provider value={dimensionUnit}>
     <div className="flex h-dvh w-screen flex-col overflow-hidden overscroll-none bg-slate-950 text-slate-100">
       {/* 頂部 CAD 下拉式主選單 */}
       <TopMenuBar
@@ -2394,7 +2396,7 @@ export function App() {
                         ...item,
                         name: `${item.name} (牆體)`,
                         isWall: true,
-                        isOpenPath: false,
+                        isOpenPath: Boolean(item.isOpenPath),
                         wallThickness: wallSettings.thicknessCm / 100,
                         depth: wallSettings.heightCm / 100,
                         color: wallSettings.color,
@@ -2407,8 +2409,8 @@ export function App() {
                 commitShapes(next);
                 setStatusMessage(
                   isEnRef.current
-                    ? `Converted "${translateItemName(target.name, 'en-US')}" to 3D hollow wall`
-                    : `已將「${target.name}」轉換為中空環形 3D 牆體`
+                    ? `Converted "${translateItemName(target.name, 'en-US')}" to ${target.isOpenPath ? '3D wall' : '3D hollow wall'}`
+                    : `已將「${target.name}」轉換為${target.isOpenPath ? ' 3D 牆體' : '中空環形 3D 牆體'}`
                 );
               }
             }}
@@ -2912,6 +2914,7 @@ export function App() {
         }}
       />
     </div>
+    </DimensionUnitContext.Provider>
     </LanguageContext.Provider>
   );
 }

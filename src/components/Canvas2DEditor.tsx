@@ -76,6 +76,7 @@ import {
 import {
   findNearestWallSnap,
   getOpeningWorldPose,
+  isOpeningHost,
   type WallSnapResult,
 } from '../utils/openingPlacement';
 import {
@@ -1312,10 +1313,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.restore();
     });
 
-    // 繪製已放置的門窗符號（僅限目前樓層牆體）
+    // 繪製已放置的門窗符號（含正式牆體與已增高的薄牆/立體圖形）
     openings.forEach((op) => {
       const wall = activeFloorShapes.find((s) => s.id === op.wallId);
-      if (!wall || !wall.isWall) return;
+      if (!wall || !isOpeningHost(wall)) return;
       const pose = getOpeningWorldPose(op, wall);
       if (!pose) return;
       const isOpSelected = op.id === selectedOpeningId;

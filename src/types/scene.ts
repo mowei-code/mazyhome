@@ -104,6 +104,9 @@ export interface Shape2DItem {
   bevelSize?: number;
   /** 群組 ID（Ctrl+G 編組） */
   groupId?: string;
+  /** 3D 空間 X/Z 軸傾斜角度（弧度，支援 3D 自由 360° 旋轉） */
+  tiltX?: number;
+  tiltZ?: number;
   /** 是否隱藏（Ctrl+H 隱藏 / Shift+Ctrl+H 顯示全部） */
   hidden?: boolean;
   /** 2D 標註與文字圖元 */

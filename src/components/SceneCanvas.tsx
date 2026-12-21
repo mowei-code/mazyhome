@@ -353,6 +353,9 @@ interface FloorSurfaceMeshProps {
   elevY: number;
   contour: Point2D[];
   circulations: VerticalItem[];
+  tiltX?: number;
+  tiltZ?: number;
+  onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
 }
 
 /** 樓層獨立地板層與天花板層 Mesh（套用程式化 PBR 材質，並支援俯視自動隱藏天花板） */
@@ -363,8 +366,18 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
   elevY,
   contour,
   circulations,
+  tiltX = 0,
+  tiltZ = 0,
+  onRegisterObject,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
+
+  useEffect(() => {
+    if (!onRegisterObject) return;
+    const key = `floorSurface:${floor.id}:${kind}`;
+    onRegisterObject(key, groupRef.current);
+    return () => onRegisterObject(key, null);
+  }, [floor.id, kind, onRegisterObject]);
   const isCeiling = kind === 'ceiling';
   const cfg = isCeiling ? floor.ceiling : floor.flooring;
   const ceilingStyle = isCeiling ? (floor.ceiling.style ?? 'flat') : 'flat';
@@ -460,23 +473,30 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
       : [];
 
   return (
-    <group ref={groupRef} name={`${floor.name}-${isCeiling ? '天花板群組' : '地板群組'}`}>
-      <mesh
-        name={`${floor.name}-${isCeiling ? '天花板' : '地板'}`}
-        geometry={geometry}
-        position={[0, localY, 0]}
-        castShadow={!isCeiling}
-        receiveShadow
-      >
-        <meshStandardMaterial
-          color={cfg.tintColor}
-          map={texPair.map}
-          bumpMap={texPair.bumpMap}
-          bumpScale={preset.bumpScale}
-          roughness={cfg.roughness}
-          metalness={preset.metalness}
-        />
-      </mesh>
+    <group
+      ref={groupRef}
+      name={`${floor.name}-${isCeiling ? '天花板群組' : '地板群組'}`}
+      position={[contourBounds.cx, 0, contourBounds.cz]}
+      rotation={[tiltX, 0, tiltZ]}
+      userData={{ origCenterX: contourBounds.cx, origCenterZ: contourBounds.cz }}
+    >
+      <group position={[-contourBounds.cx, 0, -contourBounds.cz]}>
+        <mesh
+          name={`${floor.name}-${isCeiling ? '天花板' : '地板'}`}
+          geometry={geometry}
+          position={[0, localY, 0]}
+          castShadow={!isCeiling}
+          receiveShadow
+        >
+          <meshStandardMaterial
+            color={cfg.tintColor}
+            map={texPair.map}
+            bumpMap={texPair.bumpMap}
+            bumpScale={preset.bumpScale}
+            roughness={cfg.roughness}
+            metalness={preset.metalness}
+          />
+        </mesh>
 
       {/* 四周間接照明層板天花（凹槽造型） */}
       {isCeiling && ceilingStyle === 'cove' && contourBounds.w > 1 && contourBounds.d > 1 && (
@@ -521,6 +541,7 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
           ))}
         </group>
       )}
+      </group>
     </group>
   );
 };
@@ -740,6 +761,7 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       ref={gizmoGroupRef}
       name={`shape-group-${item.id}`}
       position={[centerX, localY, centerZ]}
+      rotation={[item.tiltX ?? 0, 0, item.tiltZ ?? 0]}
       userData={{ origCenterX: centerX, origCenterZ: centerZ }}
     >
       <mesh
@@ -901,6 +923,12 @@ const SceneLightNode: React.FC<{
  * 1. 所有樓層 <group>、牆體、門窗、樓板與樓梯電梯統一放在獨立的 <group name="export-root"> 中。
  * 2. 網格地板、座標軸與燈光皆置於 export-root 之外，匯出時嚴禁包含。
  */
+/** 從四元數精確萃取水平面繞 Y 軸的旋轉角度（避免 Three.js Euler 超過 ±90° 時翻轉導致角度跳回） */
+function getYawFromQuaternion(q: THREE.Quaternion): number {
+  const xAxis = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
+  return Math.atan2(-xAxis.z, xAxis.x);
+}
+
 export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   floors,
   activeFloorId,
@@ -1063,12 +1091,55 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   }, [selectedId, activeShapeGroupId, activeGizmoTarget, shapes]);
 
   const handleGizmoObjectChange = useCallback(() => {
-    if (!activeGizmoTarget || dragGroupSnapshotsRef.current.length === 0) return;
+    if (!activeGizmoTarget) return;
+
+    // 若目前拖曳的是該樓層唯一的封閉牆體（或全部封閉牆體都在同一群組），同步即時旋轉/移動對應樓層地板與天花板
+    if (selectedId) {
+      const targetShape = shapes.find((s) => s.id === selectedId);
+      if (targetShape && targetShape.isWall && !targetShape.isOpenPath) {
+        const floorId = targetShape.floorId ?? floors[0]?.id;
+        if (floorId) {
+          const closedWallsOnFloor = shapes.filter(
+            (s) =>
+              (s.floorId ?? floors[0]?.id) === floorId &&
+              s.isWall &&
+              !s.isOpenPath &&
+              s.points.length >= 3 &&
+              !s.hidden
+          );
+          const allControlled =
+            closedWallsOnFloor.length > 0 &&
+            closedWallsOnFloor.every(
+              (w) =>
+                w.id === selectedId ||
+                Boolean(activeShapeGroupId && w.groupId === activeShapeGroupId)
+            );
+          if (allControlled) {
+            const origCx = (activeGizmoTarget.userData.origCenterX as number | undefined) ?? 0;
+            const origCz = (activeGizmoTarget.userData.origCenterZ as number | undefined) ?? 0;
+            const dx = activeGizmoTarget.position.x - origCx;
+            const dz = activeGizmoTarget.position.z - origCz;
+            for (const kind of ['flooring', 'ceiling'] as const) {
+              const surfObj = objectRegistryRef.current.get(`floorSurface:${floorId}:${kind}`);
+              if (surfObj) {
+                const sCx = (surfObj.userData.origCenterX as number | undefined) ?? origCx;
+                const sCz = (surfObj.userData.origCenterZ as number | undefined) ?? origCz;
+                surfObj.position.set(sCx + dx, 0, sCz + dz);
+                surfObj.quaternion.copy(activeGizmoTarget.quaternion);
+                surfObj.scale.copy(activeGizmoTarget.scale);
+              }
+            }
+          }
+        }
+      }
+    }
+
+    if (dragGroupSnapshotsRef.current.length === 0) return;
     const origCx = (activeGizmoTarget.userData.origCenterX as number | undefined) ?? 0;
     const origCz = (activeGizmoTarget.userData.origCenterZ as number | undefined) ?? 0;
     const dx = activeGizmoTarget.position.x - origCx;
     const dz = activeGizmoTarget.position.z - origCz;
-    const rotY = activeGizmoTarget.rotation.y;
+    const rotY = getYawFromQuaternion(activeGizmoTarget.quaternion);
     const sx = activeGizmoTarget.scale.x;
     const sy = activeGizmoTarget.scale.y;
     const sz = activeGizmoTarget.scale.z;
@@ -1088,7 +1159,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       snap.obj.rotation.set(0, rotY, 0);
       snap.obj.scale.set(sx, sy, sz);
     }
-  }, [activeGizmoTarget]);
+  }, [activeGizmoTarget, selectedId, activeShapeGroupId, shapes, floors]);
 
   const handleGizmoCommit = useCallback(() => {
     if (!activeGizmoTarget) return;
@@ -1176,12 +1247,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             activeGizmoTarget.scale.y +
             activeGizmoTarget.scale.z) /
           3;
+        const yaw = getYawFromQuaternion(activeGizmoTarget.quaternion);
         onUpdateModel(model.id, {
           position: {
             x: Number(activeGizmoTarget.position.x.toFixed(3)),
             y: Number(activeGizmoTarget.position.z.toFixed(3)),
           },
-          rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+          rotationDeg: Math.round((-yaw * 180) / Math.PI),
           scale: Math.max(0.01, Number(avgScale.toFixed(3))),
         });
       }
@@ -1191,12 +1263,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
     if (selectedFurnitureId && onUpdateFurniture) {
       const fur = furnitures.find((f) => f.id === selectedFurnitureId);
       if (!fur) return;
+      const yaw = getYawFromQuaternion(activeGizmoTarget.quaternion);
       onUpdateFurniture(fur.id, {
         position: {
           x: Number(activeGizmoTarget.position.x.toFixed(3)),
           y: Number(activeGizmoTarget.position.z.toFixed(3)),
         },
-        rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+        rotationDeg: Math.round((-yaw * 180) / Math.PI),
         widthCm: Math.max(20, Math.round(fur.widthCm * activeGizmoTarget.scale.x)),
         heightCm: Math.max(20, Math.round(fur.heightCm * activeGizmoTarget.scale.y)),
         depthCm: Math.max(20, Math.round(fur.depthCm * activeGizmoTarget.scale.z)),
@@ -1208,12 +1281,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
     if (selectedCirculationId && onUpdateCirculation) {
       const circ = circulations.find((c) => c.id === selectedCirculationId);
       if (!circ) return;
+      const yaw = getYawFromQuaternion(activeGizmoTarget.quaternion);
       onUpdateCirculation(circ.id, {
         position: {
           x: Number(activeGizmoTarget.position.x.toFixed(3)),
           y: Number(activeGizmoTarget.position.z.toFixed(3)),
         },
-        rotationDeg: Math.round((-activeGizmoTarget.rotation.y * 180) / Math.PI),
+        rotationDeg: Math.round((-yaw * 180) / Math.PI),
         widthCm: Math.max(40, Math.round(circ.widthCm * activeGizmoTarget.scale.x)),
         treadDepthCm: Math.max(18, Math.round(circ.treadDepthCm * activeGizmoTarget.scale.z)),
       });
@@ -1228,7 +1302,13 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
       const origCz = (activeGizmoTarget.userData.origCenterZ as number | undefined) ?? 0;
       const dx = activeGizmoTarget.position.x - origCx;
       const dz = activeGizmoTarget.position.z - origCz;
-      const rotY = activeGizmoTarget.rotation.y;
+      const euler = new THREE.Euler().setFromQuaternion(
+        activeGizmoTarget.quaternion,
+        'YXZ'
+      );
+      const rotY = euler.y;
+      const nextTiltX = Math.abs(euler.x) < 1e-4 ? 0 : Number(euler.x.toFixed(4));
+      const nextTiltZ = Math.abs(euler.z) < 1e-4 ? 0 : Number(euler.z.toFixed(4));
       const sx = activeGizmoTarget.scale.x;
       const sy = activeGizmoTarget.scale.y;
       const sz = activeGizmoTarget.scale.z;
@@ -1250,7 +1330,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
             y: Number((origCz + dz + rz).toFixed(4)),
           };
         });
-        const patch: Partial<Shape2DItem> = { points: nextPoints };
+        const patch: Partial<Shape2DItem> = {
+          points: nextPoints,
+          tiltX: nextTiltX,
+          tiltZ: nextTiltZ,
+        };
         if (Math.abs(sy - 1) > 0.005) {
           const baseDepth = member.depth < 0.02 ? 0.5 : member.depth;
           patch.depth = Math.max(0, Number((baseDepth * sy).toFixed(3)));
@@ -1264,10 +1348,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         onUpdateShape(updates[0].id, updates[0].patch);
       }
 
-      activeGizmoTarget.rotation.set(0, 0, 0);
+      activeGizmoTarget.rotation.set(nextTiltX, 0, nextTiltZ);
       activeGizmoTarget.scale.set(1, 1, 1);
       for (const snap of dragGroupSnapshotsRef.current) {
-        snap.obj.rotation.set(0, 0, 0);
+        snap.obj.rotation.set(nextTiltX, 0, nextTiltZ);
         snap.obj.scale.set(1, 1, 1);
       }
       dragGroupSnapshotsRef.current = [];
@@ -1435,6 +1519,19 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
               floors,
               floor
             );
+            const closedFloorWalls = floorShapes.filter(
+              (s) => s.isWall && !s.isOpenPath && s.points.length >= 3 && !s.hidden
+            );
+            const firstClosedWall = closedFloorWalls[0];
+            const shareFloorTilt =
+              closedFloorWalls.length > 0 &&
+              closedFloorWalls.every(
+                (w) =>
+                  Math.abs((w.tiltX ?? 0) - (firstClosedWall.tiltX ?? 0)) < 1e-4 &&
+                  Math.abs((w.tiltZ ?? 0) - (firstClosedWall.tiltZ ?? 0)) < 1e-4
+              );
+            const floorTiltX = shareFloorTilt ? (firstClosedWall.tiltX ?? 0) : 0;
+            const floorTiltZ = shareFloorTilt ? (firstClosedWall.tiltZ ?? 0) : 0;
 
             return (
               <group
@@ -1443,7 +1540,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                 position={[0, elevY, 0]}
                 visible={isFloorVisible}
               >
-                {/* 樓層獨立地板層與天花板層（自動避讓樓梯井/電梯井開孔） */}
+                {/* 樓層獨立地板層與天花板層（自動避讓樓梯井/電梯井開孔，並隨封閉牆體同步 3D 傾斜） */}
                 {surfaceContour && (
                   <>
                     <FloorSurfaceMesh
@@ -1453,6 +1550,9 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       elevY={elevY}
                       contour={surfaceContour}
                       circulations={circulations}
+                      tiltX={floorTiltX}
+                      tiltZ={floorTiltZ}
+                      onRegisterObject={registerObject}
                     />
                     <FloorSurfaceMesh
                       kind="ceiling"
@@ -1461,6 +1561,9 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       elevY={elevY}
                       contour={surfaceContour}
                       circulations={circulations}
+                      tiltX={floorTiltX}
+                      tiltZ={floorTiltZ}
+                      onRegisterObject={registerObject}
                     />
                   </>
                 )}

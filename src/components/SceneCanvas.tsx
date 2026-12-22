@@ -576,8 +576,10 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
 }) => {
   const gizmoGroupRef = useRef<THREE.Group>(null);
 
-  const { centerX, centerZ } = useMemo(() => {
-    if (!item.points.length) return { centerX: 0, centerZ: 0 };
+  const { centerX, centerZ, boundsW, boundsD } = useMemo(() => {
+    if (!item.points.length) {
+      return { centerX: 0, centerZ: 0, boundsW: 1, boundsD: 1 };
+    }
     let minX = Infinity;
     let maxX = -Infinity;
     let minY = Infinity;
@@ -588,7 +590,12 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
       if (p.y < minY) minY = p.y;
       if (p.y > maxY) maxY = p.y;
     }
-    return { centerX: (minX + maxX) / 2, centerZ: (minY + maxY) / 2 };
+    return {
+      centerX: (minX + maxX) / 2,
+      centerZ: (minY + maxY) / 2,
+      boundsW: Math.max(0.05, maxX - minX),
+      boundsD: Math.max(0.05, maxY - minY),
+    };
   }, [item.points]);
 
   useEffect(() => {
@@ -602,6 +609,75 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
   }, [item.isSlab, item.isFloorZone, floor, circulations, floors]);
 
   const geometry = useMemo(() => {
+    // 1. 3D 基本圖形（立方體 / 球體 / 圓柱體 / 圓錐體）
+    if (item.primitive3D) {
+      const h = Math.max(0.05, item.depth > 0.01 ? item.depth : Math.min(boundsW, boundsD));
+      let primGeo: THREE.BufferGeometry;
+      if (item.primitive3D === 'sphere') {
+        primGeo = new THREE.SphereGeometry(0.5, 36, 24);
+        primGeo.scale(boundsW, h, boundsD);
+      } else if (item.primitive3D === 'cylinder') {
+        primGeo = new THREE.CylinderGeometry(0.5, 0.5, 1, 36);
+        primGeo.scale(boundsW, h, boundsD);
+      } else if (item.primitive3D === 'cone') {
+        primGeo = new THREE.ConeGeometry(0.5, 1, 36);
+        primGeo.scale(boundsW, h, boundsD);
+      } else {
+        primGeo = new THREE.BoxGeometry(boundsW, h, boundsD);
+      }
+      primGeo.translate(centerX, h / 2, centerZ);
+      primGeo.computeVertexNormals();
+      return primGeo;
+    }
+
+    // 2. 路徑跟隨（Follow Me：沿邊線路徑掃掠截面建立 3D 表面）
+    if (item.followMeProfile && item.points.length >= 2) {
+      const profW = Math.max(0.02, item.followMeProfile.widthCm / 100);
+      const profH = Math.max(0.02, (item.depth > 0.02 ? item.depth : item.followMeProfile.heightCm / 100));
+      const profile = new THREE.Shape();
+      if (item.followMeProfile.shape === 'round') {
+        profile.absarc(0, 0, profW / 2, 0, Math.PI * 2, false);
+      } else if (item.followMeProfile.shape === 'molding') {
+        const hw = profW / 2;
+        const hh = profH / 2;
+        profile.moveTo(-hw, -hh);
+        profile.lineTo(hw, -hh);
+        profile.lineTo(hw, 0);
+        profile.lineTo(hw * 0.45, hh * 0.45);
+        profile.lineTo(hw * 0.45, hh);
+        profile.lineTo(-hw, hh);
+        profile.closePath();
+      } else {
+        const hw = profW / 2;
+        const hh = profH / 2;
+        profile.moveTo(-hw, -hh);
+        profile.lineTo(hw, -hh);
+        profile.lineTo(hw, hh);
+        profile.lineTo(-hw, hh);
+        profile.closePath();
+      }
+
+      const pathPts = item.points.map((p) => new THREE.Vector3(p.x, profH / 2, p.y));
+      if (!item.isOpenPath && pathPts.length >= 3) {
+        pathPts.push(pathPts[0].clone());
+      }
+      const curvePath = new THREE.CurvePath<THREE.Vector3>();
+      for (let i = 0; i < pathPts.length - 1; i++) {
+        if (pathPts[i].distanceTo(pathPts[i + 1]) > 1e-4) {
+          curvePath.add(new THREE.LineCurve3(pathPts[i], pathPts[i + 1]));
+        }
+      }
+      if (curvePath.curves.length > 0) {
+        const sweepGeo = new THREE.ExtrudeGeometry(profile, {
+          steps: Math.max(16, curvePath.curves.length * 6),
+          bevelEnabled: false,
+          extrudePath: curvePath,
+        });
+        sweepGeo.computeVertexNormals();
+        return sweepGeo;
+      }
+    }
+
     const thickness = item.wallThickness ?? 0.15;
     const shape = new THREE.Shape();
 

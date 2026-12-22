@@ -227,3 +227,103 @@ export function computeCornerAngleDeg(
   const cos = Math.max(-1, Math.min(1, (v1x * v2x + v1y * v2y) / (l1 * l2)));
   return Math.round((Math.acos(cos) * 180) / Math.PI);
 }
+
+/**
+ * 計算圖形輪廓偏移點位（用於 Offset 偏移工具：建立外擴輪廓或內凹輪廓）
+ * @param points 原始頂點
+ * @param offsetMeters 偏移距離（公尺；閉合圖形正值為外擴、負值為內縮）
+ * @param isOpenPath 是否為開放線段
+ */
+export function computeOffsetContour(
+  points: Point2D[],
+  offsetMeters: number,
+  isOpenPath: boolean
+): Point2D[] {
+  if (Math.abs(offsetMeters) < 1e-4) return points;
+  if (isOpenPath) {
+    if (points.length < 2) return points;
+    const out: Point2D[] = [];
+    for (let i = 0; i < points.length; i++) {
+      if (i === 0) {
+        const seg = getSegmentNormal(points[0], points[1]);
+        if (!seg) continue;
+        out.push({
+          x: round4(points[0].x + seg.nx * offsetMeters),
+          y: round4(points[0].y + seg.ny * offsetMeters),
+        });
+      } else if (i === points.length - 1) {
+        const seg = getSegmentNormal(points[i - 1], points[i]);
+        if (!seg) continue;
+        out.push({
+          x: round4(points[i].x + seg.nx * offsetMeters),
+          y: round4(points[i].y + seg.ny * offsetMeters),
+        });
+      } else {
+        const segPrev = getSegmentNormal(points[i - 1], points[i]);
+        const segNext = getSegmentNormal(points[i], points[i + 1]);
+        if (!segPrev || !segNext) continue;
+        const bx = segPrev.nx + segNext.nx;
+        const by = segPrev.ny + segNext.ny;
+        const bLen = vecLen(bx, by);
+        if (bLen < 1e-4) {
+          out.push({
+            x: round4(points[i].x + segPrev.nx * offsetMeters),
+            y: round4(points[i].y + segPrev.ny * offsetMeters),
+          });
+        } else {
+          const ux = bx / bLen;
+          const uy = by / bLen;
+          const dot = ux * segNext.nx + uy * segNext.ny;
+          const miterLen = offsetMeters / Math.max(0.4, Math.abs(dot));
+          out.push({
+            x: round4(points[i].x + ux * miterLen),
+            y: round4(points[i].y + uy * miterLen),
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  if (points.length < 3) return points;
+  const area = getSignedArea(points);
+  const ccw = area >= 0 ? [...points] : [...points].reverse();
+  const n = ccw.length;
+  // In CCW orientation, left normal points INWARD, so outward is -normal * offsetMeters
+  const xs = ccw.map((p) => p.x);
+  const ys = ccw.map((p) => p.y);
+  const minSpan = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  const clampedOffset = offsetMeters < 0 ? Math.max(offsetMeters, -(minSpan * 0.46)) : offsetMeters;
+
+  const result: Point2D[] = [];
+  for (let i = 0; i < n; i++) {
+    const prev = ccw[(i - 1 + n) % n];
+    const curr = ccw[i];
+    const next = ccw[(i + 1) % n];
+    const segPrev = getSegmentNormal(prev, curr);
+    const segNext = getSegmentNormal(curr, next);
+    if (!segPrev || !segNext) {
+      result.push(curr);
+      continue;
+    }
+    const bx = segPrev.nx + segNext.nx;
+    const by = segPrev.ny + segNext.ny;
+    const bLen = vecLen(bx, by);
+    if (bLen < 1e-4) {
+      result.push({
+        x: round4(curr.x - segPrev.nx * clampedOffset),
+        y: round4(curr.y - segPrev.ny * clampedOffset),
+      });
+    } else {
+      const ux = bx / bLen;
+      const uy = by / bLen;
+      const dot = ux * segNext.nx + uy * segNext.ny;
+      const miterLen = clampedOffset / Math.max(0.4, Math.abs(dot));
+      result.push({
+        x: round4(curr.x - ux * miterLen),
+        y: round4(curr.y - uy * miterLen),
+      });
+    }
+  }
+  return result;
+}

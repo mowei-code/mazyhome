@@ -55,6 +55,13 @@ export type DrawTool =
   | 'pentagon'
   | 'hexagon'
   | 'star'
+  | 'primitive-box'
+  | 'primitive-sphere'
+  | 'primitive-cylinder'
+  | 'primitive-cone'
+  | 'push-pull'
+  | 'follow-me'
+  | 'offset'
   | 'slab-cutout'
   | 'floor-zone'
   | 'text'
@@ -65,8 +72,25 @@ export type DrawTool =
 /** 標準化圖形/牆體類型 */
 export type ShapeType = Exclude<
   DrawTool,
-  'select' | 'slab-cutout' | 'floor-zone' | 'text' | 'dimension' | 'leader' | 'compass'
+  | 'select'
+  | 'push-pull'
+  | 'follow-me'
+  | 'offset'
+  | 'slab-cutout'
+  | 'floor-zone'
+  | 'text'
+  | 'dimension'
+  | 'leader'
+  | 'compass'
 >;
+
+export type Primitive3DKind = 'box' | 'sphere' | 'cylinder' | 'cone';
+
+export interface FollowMeProfile {
+  shape: 'round' | 'rect' | 'molding';
+  widthCm: number;
+  heightCm: number;
+}
 
 /**
  * 2D 轉 3D 核心標準化資料結構
@@ -107,6 +131,10 @@ export interface Shape2DItem {
   /** 3D 空間 X/Z 軸傾斜角度（弧度，支援 3D 自由 360° 旋轉） */
   tiltX?: number;
   tiltZ?: number;
+  /** 3D 基本圖形種類（立方體/球體/圓柱體/圓錐體） */
+  primitive3D?: Primitive3DKind;
+  /** 路徑跟隨截面設定（沿邊線路徑延伸表面） */
+  followMeProfile?: FollowMeProfile;
   /** 是否隱藏（Ctrl+H 隱藏 / Shift+Ctrl+H 顯示全部） */
   hidden?: boolean;
   /** 2D 標註與文字圖元 */
@@ -248,6 +276,10 @@ export const SHAPE_LABELS: Record<ShapeType, string> = {
   pentagon: '正五邊形',
   hexagon: '正六邊形',
   star: '五角星',
+  'primitive-box': '3D 立方體',
+  'primitive-sphere': '3D 球體',
+  'primitive-cylinder': '3D 圓柱體',
+  'primitive-cone': '3D 圓錐體',
 };
 
 export const SHAPE_PALETTE = [

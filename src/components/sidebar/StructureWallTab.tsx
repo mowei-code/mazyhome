@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Building2,
   Copy,
@@ -29,6 +29,7 @@ import {
   translatePolygonToCenter,
 } from '../../utils/geometry2d';
 import { SubMenuCard } from './SubMenuCard';
+import { ColorWheelPopover } from './ColorWheelPopover';
 import { translateFloorName, translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 import { useDimensionUnit } from '../../utils/dimensionUnit';
 
@@ -96,12 +97,15 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
   const [openSection, setOpenSection] = useState<
     'selected' | 'floors' | 'wall-defaults' | 'flooring' | null
   >('floors');
+  const [showColorPalette, setShowColorPalette] = useState(false);
+  const colorBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (selectedShape) {
       setOpenSection('selected');
+      setShowColorPalette(false);
     }
-  }, [selectedShape]);
+  }, [selectedShape?.id]);
 
   const sortedFloors = [...floors].sort((a, b) => b.levelIndex - a.levelIndex);
   const activeFloor = floors.find((f) => f.id === activeFloorId) ?? floors[0];
@@ -221,18 +225,40 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                   className="w-full rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
                 />
               </div>
-              <div>
+              <div className="relative">
                 <span className="mb-0.5 block text-[10px] text-slate-400">
                   {isEn ? 'Color' : '顏色'}
                 </span>
-                <input
-                  type="color"
-                  value={selectedShape.color}
-                  onChange={(e) =>
-                    onUpdateShape(selectedShape.id, { color: e.target.value })
-                  }
-                  className="h-[26px] w-full cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-                />
+                <button
+                  ref={colorBtnRef}
+                  type="button"
+                  onClick={() => setShowColorPalette((v) => !v)}
+                  className="flex h-[26px] w-full items-center justify-between gap-1.5 rounded border border-slate-700 bg-slate-800 px-1.5 transition hover:border-indigo-400"
+                  title={isEn ? 'Pick Color' : '點選變更顏色'}
+                >
+                  <span
+                    className="h-3.5 flex-1 rounded-sm border border-white/20"
+                    style={{ backgroundColor: selectedShape.color }}
+                  />
+                  <span className="font-mono text-[10px] uppercase text-slate-300">
+                    {selectedShape.color}
+                  </span>
+                </button>
+
+                {showColorPalette && (
+                  <ColorWheelPopover
+                    color={selectedShape.color}
+                    anchorEl={colorBtnRef.current}
+                    isEn={isEn}
+                    onChange={(hex) =>
+                      onUpdateShape(selectedShape.id, {
+                        color: hex,
+                        materialId: undefined,
+                      })
+                    }
+                    onClose={() => setShowColorPalette(false)}
+                  />
+                )}
               </div>
             </div>
           )}

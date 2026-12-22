@@ -43,7 +43,6 @@ import {
   Scissors,
   Settings,
   Shapes,
-  Smartphone,
   Sparkles,
   Sun,
   Trash2,
@@ -346,18 +345,14 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
       {/* 左側：品牌標誌 + 版號 + 模式切換 */}
       <div className="flex shrink-0 items-center gap-2">
         <div className="flex items-center gap-2">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-indigo-600 text-white shadow-sm">
-            <Box className="h-4 w-4" />
-          </div>
-          <div className="hidden xl:flex xl:items-baseline xl:gap-1.5">
-            <span className="text-sm font-semibold tracking-wide text-white">
+          <img
+            src="/mazylab-logo.png"
+            alt="MazyHome"
+            className="h-7 w-7 shrink-0 object-contain"
+          />
+          <div className="hidden xl:flex xl:items-center">
+            <span className="text-xs font-semibold leading-none tracking-wide text-white">
               MazyHome
-            </span>
-            <span className="text-[10px] text-slate-400">
-              {t.brandSubtitle}
-            </span>
-            <span className="font-mono text-[10px] text-indigo-300">
-              v{versionInfo.version}
             </span>
           </div>
         </div>
@@ -1620,9 +1615,11 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           {openMenu === 'about' && (
             <div className="absolute right-0 top-8 z-50 w-64 space-y-2.5 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md">
               <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400">
-                  <Box className="h-4 w-4" />
-                </div>
+                <img
+                  src="/mazylab-logo.png"
+                  alt="MazyHome"
+                  className="h-8 w-8 shrink-0 object-contain"
+                />
                 <div>
                   <h3 className="text-xs font-bold tracking-wide text-slate-100">
                     MazyHome
@@ -1761,15 +1758,25 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         <button
           type="button"
           onClick={onOpenWebAR}
-          className="flex items-center gap-1 rounded-lg border border-sky-500/40 bg-sky-600/20 px-2 py-1 text-[11px] font-medium text-sky-200 transition hover:bg-sky-600/35"
+          className="flex h-7 w-7 items-center justify-center rounded-lg border border-sky-500/40 bg-sky-600/20 text-sky-200 transition hover:bg-sky-600/35"
           title={
             isEn
-              ? 'WebAR Mobile Preview / Export AR'
-              : 'WebAR 手機預覽連線 / 匯出 AR'
+              ? 'AR View — WebAR Mobile Preview / Export AR'
+              : 'AR 預覽 — WebAR 手機預覽連線 / 匯出 AR'
           }
+          aria-label={t.arPreview}
         >
-          <Smartphone className="h-3.5 w-3.5" />
-          <span className="hidden lg:inline">{t.arPreview}</span>
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="1.9"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            className="h-4 w-4"
+          >
+            <path d="M2 10.5C2 9.1 3.1 8 4.5 8h15C20.9 8 22 9.1 22 10.5v4c0 1.4-1.1 2.5-2.5 2.5h-4.1c-.9 0-1.7-.5-2.1-1.3l-.6-1.2a.8.8 0 0 0-1.4 0l-.6 1.2c-.4.8-1.2 1.3-2.1 1.3H4.5C3.1 17 2 15.9 2 14.5v-4Z" />
+          </svg>
         </button>
 
         <button

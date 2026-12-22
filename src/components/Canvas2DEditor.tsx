@@ -2,23 +2,32 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Compass2DOverlay } from './Compass2DOverlay';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
+  ArrowUpDown,
+  ArrowUpFromLine,
   ArrowUpToLine,
+  Box,
   Check,
   Circle,
   Compass,
+  Cone,
   Copy,
+  Cylinder,
+  FlipHorizontal2,
+  FlipVertical2,
+  Globe,
   GripVertical,
   Group,
   Hexagon,
   MousePointer2,
-  PanelLeft,
-  PanelTop,
   PenTool,
   Pentagon,
   Redo2,
   RotateCcw,
+  Route,
   Scissors,
   Square,
+  SquareDashedBottomCode,
   Star,
   Trash2,
   Undo2,
@@ -34,6 +43,7 @@ import type {
   DimensionUnit,
   DrawTool,
   FloorLevel,
+  FollowMeProfile,
   FurnitureItem,
   FurniturePreset,
   ImportedModelItem,
@@ -70,6 +80,7 @@ import {
 import {
   computeClosedWallRings,
   computeCornerAngleDeg,
+  computeOffsetContour,
   computeOpenWallOutline,
   isPointNearPolyline,
 } from '../utils/wallGeometry';
@@ -159,6 +170,10 @@ interface Canvas2DEditorProps {
   onImportFileClick?: () => void;
   onMoveShape: (id: string, deltaX: number, deltaY: number, commit: boolean) => void;
   onUpdateShapePoints: (id: string, nextPoints: Point2D[], commit: boolean) => void;
+  onPushPullShape?: (id: string, depth: number, commit: boolean) => void;
+  onFollowMeShape?: (id: string, profile: FollowMeProfile) => void;
+  onOffsetShape?: (id: string, offsetMeters: number) => void;
+  onFlipShape?: (axis: 'horizontal' | 'vertical', mirrorCopy: boolean) => void;
   onDuplicateSelected: () => void;
   onDeleteSelected: () => void;
   onGroupSelected?: () => void;
@@ -326,6 +341,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onImportFileClick: _onImportFileClick,
   onMoveShape,
   onUpdateShapePoints,
+  onPushPullShape,
+  onFollowMeShape,
+  onOffsetShape,
+  onFlipShape,
   onDuplicateSelected,
   onDeleteSelected,
   onGroupSelected,
@@ -405,6 +424,38 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     | null
   >(null);
   const [liveRotateDeg, setLiveRotateDeg] = useState<number | null>(null);
+  const [show3DMenu, setShow3DMenu] = useState(false);
+  const [show3DFlipSub, setShow3DFlipSub] = useState(false);
+  const [menu3DPos, setMenu3DPos] = useState<{ left: number; top: number } | null>(null);
+  const btn3DRef = useRef<HTMLButtonElement>(null);
+  const [followMeProfile, setFollowMeProfile] = useState<FollowMeProfile>({
+    shape: 'round',
+    widthCm: 15,
+    heightCm: 15,
+  });
+  const pushPullDragRef = useRef<{
+    id: string;
+    startScreenY: number;
+    origDepth: number;
+    lastDepth: number;
+  } | null>(null);
+  const [livePushPullCm, setLivePushPullCm] = useState<{
+    pos: Point2D;
+    cm: number;
+  } | null>(null);
+  const offsetDragRef = useRef<{
+    id: string;
+    center: Point2D;
+    startDist: number;
+    shape: Shape2DItem;
+    lastOffsetM: number;
+  } | null>(null);
+  const [offsetPreview, setOffsetPreview] = useState<{
+    points: Point2D[];
+    isOpenPath: boolean;
+    offsetCm: number;
+    center: Point2D;
+  } | null>(null);
 
   // 2D 畫布縮放與平移狀態（預設 100%, 無位移）
   const [zoom, setZoom] = useState(1);
@@ -1556,6 +1607,45 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       ctx.restore();
     }
 
+    if (offsetPreview && offsetPreview.points.length >= 2) {
+      const sPts = offsetPreview.points.map(worldToScreen);
+      ctx.save();
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(sPts[0].x, sPts[0].y);
+      for (let i = 1; i < sPts.length; i++) ctx.lineTo(sPts[i].x, sPts[i].y);
+      if (!offsetPreview.isOpenPath) ctx.closePath();
+      ctx.strokeStyle = '#10b981';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      const sc = worldToScreen(offsetPreview.center);
+      const sign = offsetPreview.offsetCm >= 0 ? '+' : '';
+      const label = `${language === 'en-US' ? 'Offset' : '偏移'} ${sign}${offsetPreview.offsetCm} cm`;
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+      ctx.fillRect(sc.x - 48, sc.y - 14, 96, 20);
+      ctx.fillStyle = '#34d399';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, sc.x, sc.y);
+      ctx.restore();
+    }
+
+    if (livePushPullCm) {
+      const sc = worldToScreen(livePushPullCm.pos);
+      const label = `${language === 'en-US' ? 'Height' : '推拉高度'} ${livePushPullCm.cm} cm`;
+      ctx.save();
+      ctx.fillStyle = 'rgba(15, 23, 42, 0.92)';
+      ctx.fillRect(sc.x - 56, sc.y - 26, 112, 22);
+      ctx.strokeStyle = '#38bdf8';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(sc.x - 56, sc.y - 26, 112, 22);
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 11px JetBrains Mono, monospace';
+      ctx.textAlign = 'center';
+      ctx.fillText(label, sc.x, sc.y - 11);
+      ctx.restore();
+    }
+
     // 7. 繪製多選與群組的所有選取高亮外框
     if (
       activeTool === 'select' &&
@@ -1769,6 +1859,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     drawCirculationSymbol,
     liveRotateDeg,
     marqueeBox,
+    offsetPreview,
+    livePushPullCm,
   ]);
 
   const finishPolyline = (pts: Point2D[], forceClosed: boolean) => {
@@ -1868,6 +1960,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
     setContextMenu(null);
     setShowGeoMenu(false);
+    setShow3DMenu(false);
+    setShow3DFlipSub(false);
 
     const canvas = canvasRef.current;
     if (!canvas) return;
@@ -2228,6 +2322,57 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    // 推拉 / 路徑跟隨 / 偏移：命中圖形執行對應 3D 建模操作
+    if (
+      activeTool === 'push-pull' ||
+      activeTool === 'follow-me' ||
+      activeTool === 'offset'
+    ) {
+      const hitFilter = (s: Shape2DItem) => {
+        if (s.hidden || s.isAnnotation) return false;
+        if ((s.isWall && s.isOpenPath) || s.isOpenPath || s.points.length === 2) {
+          const tol = Math.max(0.22, (s.wallThickness ?? 0.15) / 2 + 0.12);
+          return isPointNearPolyline(rawWorld, s.points, tol);
+        }
+        return isPointInPolygon(rawWorld, s.points);
+      };
+      const hit = [...activeFloorShapes].reverse().find(hitFilter);
+      if (hit) {
+        onSelectShapes([hit.id]);
+        if (activeTool === 'follow-me') {
+          onFollowMeShape?.(hit.id, followMeProfile);
+          onChangeTool('select');
+          return;
+        }
+        const b = getPolygonBounds(hit.points);
+        const center = { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 };
+        if (activeTool === 'push-pull') {
+          pushPullDragRef.current = {
+            id: hit.id,
+            startScreenY: sy,
+            origDepth: hit.depth,
+            lastDepth: hit.depth,
+          };
+          setLivePushPullCm({ pos: center, cm: Math.round(hit.depth * 100) });
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          return;
+        }
+        if (activeTool === 'offset') {
+          const startDist = Math.hypot(rawWorld.x - center.x, rawWorld.y - center.y);
+          offsetDragRef.current = {
+            id: hit.id,
+            center,
+            startDist,
+            shape: hit,
+            lastOffsetM: 0,
+          };
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+          return;
+        }
+      }
+      return;
+    }
+
     if (activeTool === 'polygon') {
       if (polyPoints.length >= 3) {
         const firstScreen = worldToScreen(polyPoints[0]);
@@ -2470,6 +2615,41 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    if (pushPullDragRef.current) {
+      const drag = pushPullDragRef.current;
+      const deltaM = (drag.startScreenY - sy) / 60;
+      const nextDepth = Math.max(0, Number((drag.origDepth + deltaM).toFixed(2)));
+      drag.lastDepth = nextDepth;
+      onPushPullShape?.(drag.id, nextDepth, false);
+      const b = getPolygonBounds(
+        activeFloorShapes.find((s) => s.id === drag.id)?.points ?? [{ x: 0, y: 0 }]
+      );
+      setLivePushPullCm({
+        pos: { x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 },
+        cm: Math.round(nextDepth * 100),
+      });
+      return;
+    }
+
+    if (offsetDragRef.current) {
+      const drag = offsetDragRef.current;
+      const currDist = Math.hypot(rawWorld.x - drag.center.x, rawWorld.y - drag.center.y);
+      const offsetM = Number((currDist - drag.startDist).toFixed(2));
+      drag.lastOffsetM = offsetM;
+      const previewPts = computeOffsetContour(
+        drag.shape.points,
+        offsetM,
+        Boolean(drag.shape.isOpenPath)
+      );
+      setOffsetPreview({
+        points: previewPts,
+        isOpenPath: Boolean(drag.shape.isOpenPath),
+        offsetCm: Math.round(offsetM * 100),
+        center: drag.center,
+      });
+      return;
+    }
+
     if (!isDrawingDrag || !dragStartWorld) return;
 
     if (activeTool === 'freehand') {
@@ -2493,6 +2673,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         setPreviewPoints([dragStartWorld, snappedWorld]);
         break;
       case 'rectangle':
+      case 'primitive-box':
       case 'slab-cutout':
       case 'floor-zone':
         setPreviewPoints(
@@ -2500,6 +2681,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         );
         break;
       case 'circle':
+      case 'primitive-sphere':
+      case 'primitive-cylinder':
+      case 'primitive-cone':
         setPreviewPoints(generateCirclePoints(dragStartWorld, radius));
         break;
       case 'semicircle':
@@ -2527,6 +2711,29 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     if (isPanning) {
       setIsPanning(false);
       panStartRef.current = null;
+      return;
+    }
+
+    if (pushPullDragRef.current) {
+      const drag = pushPullDragRef.current;
+      const draggedDist = Math.abs(drag.lastDepth - drag.origDepth);
+      const finalDepth =
+        draggedDist < 0.03 && drag.origDepth < 0.02 ? 1.0 : drag.lastDepth;
+      onPushPullShape?.(drag.id, finalDepth, true);
+      pushPullDragRef.current = null;
+      setLivePushPullCm(null);
+      onChangeTool('select');
+      return;
+    }
+
+    if (offsetDragRef.current) {
+      const drag = offsetDragRef.current;
+      const finalOffset =
+        Math.abs(drag.lastOffsetM) < 0.03 ? 0.15 : drag.lastOffsetM;
+      onOffsetShape?.(drag.id, finalOffset);
+      offsetDragRef.current = null;
+      setOffsetPreview(null);
+      onChangeTool('select');
       return;
     }
 
@@ -2689,7 +2896,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       activeTool !== 'select' &&
       activeTool !== 'polygon' &&
       activeTool !== 'text' &&
-      activeTool !== 'compass'
+      activeTool !== 'compass' &&
+      activeTool !== 'push-pull' &&
+      activeTool !== 'follow-me' &&
+      activeTool !== 'offset'
     ) {
       if (hasValidBounds(previewPoints)) {
         onCreateShape(activeTool, previewPoints, {
@@ -3032,6 +3242,52 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           )}
         </div>
 
+        {/* 3D 工具組入口（僅單一 3D 圖示按鈕；點擊由左向右滑出「上4繪製 / 下4編輯」雙排選單） */}
+        <button
+          ref={btn3DRef}
+          type="button"
+          onClick={() => {
+            setShowGeoMenu(false);
+            setShow3DFlipSub(false);
+            if (!show3DMenu && btn3DRef.current && containerRef.current) {
+              const bRect = btn3DRef.current.getBoundingClientRect();
+              const cRect = containerRef.current.getBoundingClientRect();
+              if (toolbarLayout === 'horizontal') {
+                setMenu3DPos({
+                  left: Math.max(8, Math.min(cRect.width - 260, bRect.left - cRect.left)),
+                  top: bRect.bottom - cRect.top + 8,
+                });
+              } else {
+                setMenu3DPos({
+                  left: bRect.right - cRect.left + 10,
+                  top: Math.max(8, Math.min(cRect.height - 180, bRect.top - cRect.top - 8)),
+                });
+              }
+            }
+            setShow3DMenu((v) => !v);
+          }}
+          className={toolButtonClass(
+            show3DMenu ||
+              ((activeTool === 'primitive-box' ||
+                activeTool === 'primitive-sphere' ||
+                activeTool === 'primitive-cylinder' ||
+                activeTool === 'primitive-cone' ||
+                activeTool === 'push-pull' ||
+                activeTool === 'follow-me' ||
+                activeTool === 'offset') &&
+                !pendingOpeningPreset)
+          )}
+          title={
+            language === 'en-US'
+              ? '3D Modeling Tools (Click to slide out Draw & Edit)'
+              : '3D 繪製與編輯工具（點擊向右展開雙排選單）'
+          }
+        >
+          <span className="font-mono text-[11px] font-bold tracking-tight text-sky-400">
+            3D
+          </span>
+        </button>
+
         <button
           type="button"
           onClick={onToggleCompass}
@@ -3047,42 +3303,6 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
         >
           <Compass className="h-4 w-4" />
-        </button>
-
-        <div
-          className={
-            toolbarLayout === 'horizontal'
-              ? 'mx-0.5 h-5 w-px bg-slate-700/70'
-              : 'my-0.5 h-px w-5 bg-slate-700/70'
-          }
-        />
-
-        <button
-          type="button"
-          disabled={!canUndo}
-          onClick={onUndo}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
-          title={
-            language === 'en-US'
-              ? 'Undo (Ctrl+Z / Cmd+Z)'
-              : '復原上一步（Ctrl+Z / Cmd+Z）'
-          }
-        >
-          <Undo2 className="h-4 w-4" />
-        </button>
-
-        <button
-          type="button"
-          disabled={!canRedo}
-          onClick={onRedo}
-          className="flex h-8 w-8 items-center justify-center rounded-lg text-slate-300 transition hover:bg-slate-800 hover:text-white disabled:cursor-not-allowed disabled:opacity-35"
-          title={
-            language === 'en-US'
-              ? 'Redo (Ctrl+Shift+Z / Ctrl+Y)'
-              : '重做（Ctrl+Shift+Z / Ctrl+Y）'
-          }
-        >
-          <Redo2 className="h-4 w-4" />
         </button>
 
         <div
@@ -3112,12 +3332,190 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }
         >
           {toolbarLayout === 'horizontal' ? (
-            <PanelLeft className="h-4 w-4" />
+            <ArrowLeftRight className="h-4 w-4" />
           ) : (
-            <PanelTop className="h-4 w-4" />
+            <ArrowUpDown className="h-4 w-4" />
           )}
         </button>
       </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
+        </div>
       )}
 
       {/* 門窗或樓梯/電梯放置模式提示條 */}
@@ -3142,6 +3540,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {pendingCirculationPreset && (
         <div className="absolute left-1/2 top-16 z-20 flex -translate-x-1/2 items-center gap-2 rounded-lg border border-sky-500/50 bg-slate-900/90 px-3 py-1.5 text-xs text-sky-200 shadow-lg backdrop-blur-md">
           <span>
@@ -3160,6 +3736,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -3184,6 +3938,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
       {isDirectWall && !pendingOpeningPreset && activeTool === 'polygon' && polyPoints.length >= 2 && (
         <div className="absolute left-3 top-16 z-10 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/85 px-3 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
           <span>
@@ -3199,6 +4131,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             <Check className="h-3.5 w-3.5" />
             {language === 'en-US' ? 'Finish Wall' : '完成牆段'}
           </button>
+        </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -3219,6 +4329,424 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           </label>
         </div>
       )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!pendingOpeningPreset && activeTool === 'follow-me' && (
+        <div className="absolute left-3 top-16 z-10 flex flex-wrap items-center gap-2 rounded-lg border border-sky-500/40 bg-slate-900/90 px-3 py-1.5 text-xs text-slate-200 shadow-lg backdrop-blur-md">
+          <span className="font-medium text-sky-300">
+            {language === 'en-US' ? 'Follow Me Profile:' : '路徑跟隨截面：'}
+          </span>
+          {(
+            [
+              ['round', language === 'en-US' ? 'Round' : '圓管'],
+              ['rect', language === 'en-US' ? 'Rect' : '方管'],
+              ['molding', language === 'en-US' ? 'Molding' : '線板'],
+            ] as const
+          ).map(([shapeId, lbl]) => (
+            <button
+              key={shapeId}
+              type="button"
+              onClick={() =>
+                setFollowMeProfile((p) => ({ ...p, shape: shapeId }))
+              }
+              className={`rounded px-2 py-0.5 text-[11px] transition ${
+                followMeProfile.shape === shapeId
+                  ? 'bg-sky-600 text-white'
+                  : 'bg-slate-800 text-slate-300 hover:bg-slate-700'
+              }`}
+            >
+              {lbl}
+            </button>
+          ))}
+          <label className="flex items-center gap-1 text-[11px] text-slate-400">
+            <span>{language === 'en-US' ? 'Size(cm)' : '尺寸(cm)'}</span>
+            <input
+              type="number"
+              min={2}
+              max={100}
+              value={followMeProfile.widthCm}
+              onChange={(e) => {
+                const v = Math.max(2, Number(e.target.value) || 15);
+                setFollowMeProfile((p) => ({ ...p, widthCm: v, heightCm: v }));
+              }}
+              className="w-12 rounded border border-slate-700 bg-slate-950 px-1.5 py-0.5 font-mono text-[11px] text-slate-100"
+            />
+          </label>
+          <span className="text-[11px] text-slate-400">
+            {language === 'en-US'
+              ? 'Click any line/shape to sweep'
+              : '點擊任意線段或圖形即可掃掠生成'}
+          </span>
+        </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {!pendingOpeningPreset &&
+        (activeTool === 'push-pull' || activeTool === 'offset') && (
+          <div className="pointer-events-none absolute left-3 top-16 z-10 rounded-lg border border-indigo-500/40 bg-slate-900/85 px-3 py-1.5 text-xs text-indigo-200 shadow-lg backdrop-blur-md">
+            {activeTool === 'push-pull'
+              ? language === 'en-US'
+                ? 'Push/Pull: Click & drag up/down on any shape to extrude 3D height'
+                : '推拉工具：在圖形上按住並上下拖曳，即可即時延伸 3D 高度'
+              : language === 'en-US'
+                ? 'Offset: Click & drag inward/outward on any shape to copy edge contour'
+                : '偏移工具：在圖形上按住向內/外拖曳（或點擊），即可複製輪廓或建立內凹'}
+          </div>
+        )}
 
       {activeTool === 'select' &&
         (selectedId || selectedIds.length > 0 || selectedOpeningId || selectedCirculationId) &&
@@ -3298,6 +4826,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             <Trash2 className="h-3.5 w-3.5" />
             {language === 'en-US' ? 'Delete' : '刪除'}
           </button>
+        </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -3456,6 +5162,184 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
             {language === 'en-US' ? 'Reset View' : '重設畫布視角'}
           </button>
+        </div>
+      )}
+
+      {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
+      {!hideToolbar && show3DMenu && menu3DPos && (
+        <div
+          style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
+          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+        >
+          {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
+          <div className="flex items-center gap-0.5">
+            {(
+              [
+                ['primitive-box', Box, language === 'en-US' ? '3D Box' : '3D 立方體'],
+                ['primitive-sphere', Globe, language === 'en-US' ? '3D Sphere' : '3D 球體'],
+                ['primitive-cylinder', Cylinder, language === 'en-US' ? '3D Cylinder' : '3D 圓柱體'],
+                ['primitive-cone', Cone, language === 'en-US' ? '3D Cone' : '3D 圓錐體'],
+              ] as const
+            ).map(([toolId, IconComp, label]) => (
+              <button
+                key={toolId}
+                type="button"
+                onClick={() => {
+                  onChangeTool(toolId);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                  activeTool === toolId
+                    ? 'bg-indigo-600 text-white shadow-sm'
+                    : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+                }`}
+                title={label}
+              >
+                <IconComp className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
+
+          <div className="h-px bg-slate-700/40" />
+
+          {/* 下排：3D 圖形編輯（4 個純圖示：推拉 / 路徑跟隨 / 偏移 / 翻轉） */}
+          <div className="grid grid-cols-4 gap-0.5">
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('push-pull');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'push-pull'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Push/Pull — Extrude surface to create 3D height'
+                  : '推拉（延伸表面，建立 3D 格式）'
+              }
+            >
+              <ArrowUpFromLine className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('follow-me');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'follow-me'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Follow Me — Extrude profile along edge path'
+                  : '路徑跟隨（沿邊線路徑延伸表面）'
+              }
+            >
+              <Route className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                onChangeTool('offset');
+                setShow3DMenu(false);
+                setShow3DFlipSub(false);
+              }}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+                activeTool === 'offset'
+                  ? 'bg-indigo-600 text-white shadow-sm'
+                  : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Offset — Copy edges to create outline or recess'
+                  : '偏移（複製邊線，以建立輪廓或內凹）'
+              }
+            >
+              <SquareDashedBottomCode className="h-4 w-4" />
+            </button>
+
+            <button
+              type="button"
+              disabled={!selectedId && selectedIds.length === 0}
+              onClick={() => setShow3DFlipSub((v) => !v)}
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition disabled:cursor-not-allowed disabled:opacity-35 ${
+                show3DFlipSub
+                  ? 'bg-amber-600/90 text-white'
+                  : 'text-amber-500 hover:bg-black/5 dark:text-amber-400 dark:hover:bg-white/10'
+              }`}
+              title={
+                language === 'en-US'
+                  ? 'Flip / Mirror Copy selected object'
+                  : '翻轉（將選取的物體翻轉或鏡像複製）'
+              }
+            >
+              <FlipHorizontal2 className="h-4 w-4" />
+            </button>
+          </div>
+
+          {/* 翻轉子選項（選取物體後點擊「翻轉」展開） */}
+          {show3DFlipSub && (selectedId || selectedIds.length > 0) && (
+            <div className="grid grid-cols-2 gap-1 border-t border-slate-700/70 pt-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip H' : '水平翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', false);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-800"
+              >
+                <FlipVertical2 className="h-3.5 w-3.5 text-amber-400" />
+                {language === 'en-US' ? 'Flip V' : '垂直翻轉'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('horizontal', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror H' : '水平鏡像複製'}
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onFlipShape?.('vertical', true);
+                  setShow3DMenu(false);
+                  setShow3DFlipSub(false);
+                }}
+                className="flex items-center gap-1.5 rounded px-2 py-1 text-[11px] text-sky-300 hover:bg-slate-800"
+              >
+                <Copy className="h-3.5 w-3.5" />
+                {language === 'en-US' ? 'Mirror V' : '垂直鏡像複製'}
+              </button>
+            </div>
+          )}
         </div>
       )}
 

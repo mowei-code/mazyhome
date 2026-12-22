@@ -35,6 +35,7 @@ import {
   type ThemeMode,
 } from './utils/i18n';
 import { DimensionUnitContext } from './utils/dimensionUnit';
+import { computeOffsetContour } from './utils/wallGeometry';
 import {
   DEFAULT_CEILING_CONFIG,
   DEFAULT_FLOORING_CONFIG,
@@ -48,6 +49,7 @@ import {
   type DimensionUnit,
   type DrawTool,
   type FloorLevel,
+  type FollowMeProfile,
   type FurnitureItem,
   type FurniturePreset,
   type ImportedModelItem,
@@ -56,6 +58,7 @@ import {
   type OpeningItem,
   type OpeningPreset,
   type Point2D,
+  type Primitive3DKind,
   type ProjectSnapshot,
   type SceneLightItem,
   type SceneLightType,
@@ -447,6 +450,23 @@ export function App() {
         shapes.filter((s) => s.type === type && Boolean(s.isWall) === isWall)
           .length + 1;
 
+      const primitiveMap: Record<string, Primitive3DKind> = {
+        'primitive-box': 'box',
+        'primitive-sphere': 'sphere',
+        'primitive-cylinder': 'cylinder',
+        'primitive-cone': 'cone',
+      };
+      const primitive3D = primitiveMap[type];
+
+      let defaultDepth = 0;
+      if (primitive3D && points.length >= 2) {
+        const xs = points.map((p) => p.x);
+        const ys = points.map((p) => p.y);
+        const w = Math.max(...xs) - Math.min(...xs);
+        const h = Math.max(...ys) - Math.min(...ys);
+        defaultDepth = Number(Math.max(0.5, Math.min(3.0, (w + h) / 2)).toFixed(2));
+      }
+
       const newItem: Shape2DItem = isFloorZone
         ? {
             id: `floor-zone-${Date.now()}`,
@@ -465,7 +485,7 @@ export function App() {
             materialId: activeFloor.flooring.materialId,
             uvScale: activeFloor.flooring.uvScale,
           }
-        : isWall
+        : isWall && !primitive3D
           ? {
               id: `wall-${Date.now()}`,
               name: `${SHAPE_LABELS[type]}牆體 ${count}`,
@@ -488,14 +508,15 @@ export function App() {
               name: `${SHAPE_LABELS[type]} ${count}`,
               type,
               points,
-              depth: 0,
+              depth: defaultDepth,
               color: SHAPE_PALETTE[shapes.length % SHAPE_PALETTE.length],
               materialKind: 'standard',
               roughness: 0.45,
               metalness: 0.1,
               floorId: activeFloorId,
               isWall: false,
-              isOpenPath,
+              isOpenPath: primitive3D ? false : isOpenPath,
+              ...(primitive3D ? { primitive3D } : {}),
             };
 
       commitShapes([...shapes, newItem]);
@@ -508,14 +529,18 @@ export function App() {
         isEnRef.current
           ? isFloorZone
             ? `Created "${translateItemName(newItem.name, 'en-US')}"`
-            : isWall
-              ? `Created "${translateItemName(newItem.name, 'en-US')}" with 3D wall`
-              : `Created "${translateItemName(newItem.name, 'en-US')}" (flat 2D)`
+            : primitive3D
+              ? `Created 3D primitive "${translateItemName(newItem.name, 'en-US')}"`
+              : isWall
+                ? `Created "${translateItemName(newItem.name, 'en-US')}" with 3D wall`
+                : `Created "${translateItemName(newItem.name, 'en-US')}" (flat 2D)`
           : isFloorZone
             ? `已建立「${newItem.name}」`
-            : isWall
-              ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
-              : `已建立「${newItem.name}」平面圖形（可於右側面板或 3D 軸桿拉出厚度）`
+            : primitive3D
+              ? `已建立 3D 基本幾何「${newItem.name}」`
+              : isWall
+                ? `已建立「${newItem.name}」並即時生成 3D 實體牆壁`
+                : `已建立「${newItem.name}」平面圖形（可於右側面板或 3D 軸桿拉出厚度）`
       );
     },
     [shapes, wallSettings, floors, activeFloorId, commitShapes]
@@ -632,6 +657,156 @@ export function App() {
       );
     },
     [shapes, commitShapes]
+  );
+
+  /** 推拉工具：即時或提交更新圖形 3D 擠出高度 */
+  const handlePushPullShape = useCallback(
+    (id: string, depth: number, commit: boolean) => {
+      const safeDepth = Math.max(0, Number(depth.toFixed(3)));
+      const updater = (curr: Shape2DItem[]) =>
+        curr.map((item) =>
+          item.id === id ? { ...item, depth: safeDepth } : item
+        );
+      if (commit) {
+        commitShapes(updater(shapes));
+        setStatusMessage(
+          isEnRef.current
+            ? `Extruded height to ${Math.round(safeDepth * 100)} cm`
+            : `已推拉延伸高度至 ${Math.round(safeDepth * 100)} cm`
+        );
+      } else {
+        replaceCurrentShapes(updater);
+      }
+    },
+    [shapes, commitShapes, replaceCurrentShapes]
+  );
+
+  /** 路徑跟隨工具：沿選取圖形邊線路徑掃掠截面建立 3D 表面 */
+  const handleFollowMeShape = useCallback(
+    (id: string, profile: FollowMeProfile) => {
+      const target = shapes.find((s) => s.id === id);
+      if (!target) return;
+      commitShapes(
+        shapes.map((item) =>
+          item.id === id
+            ? {
+                ...item,
+                isWall: false,
+                primitive3D: undefined,
+                followMeProfile: profile,
+                depth: Number((profile.heightCm / 100).toFixed(3)),
+              }
+            : item
+        )
+      );
+      setSelectedId(id);
+      setSelectedIds([id]);
+      setStatusMessage(
+        isEnRef.current
+          ? `Applied Follow Me sweep (${profile.widthCm}×${profile.heightCm} cm) to "${translateItemName(target.name, 'en-US')}"`
+          : `已對「${target.name}」套用路徑跟隨掃掠（${profile.widthCm}×${profile.heightCm} cm）`
+      );
+    },
+    [shapes, commitShapes]
+  );
+
+  /** 偏移工具：依指定距離複製外擴或內凹輪廓邊線 */
+  const handleOffsetShape = useCallback(
+    (id: string, offsetMeters: number) => {
+      const target = shapes.find((s) => s.id === id);
+      if (!target || Math.abs(offsetMeters) < 0.01) return;
+      const offsetPts = computeOffsetContour(
+        target.points,
+        offsetMeters,
+        Boolean(target.isOpenPath)
+      );
+      if (offsetPts.length < (target.isOpenPath ? 2 : 3)) return;
+      const newItem: Shape2DItem = {
+        ...target,
+        id: `${target.type}-offset-${Date.now()}`,
+        name: `${target.name} (偏移)`,
+        points: offsetPts,
+        groupId: undefined,
+        isWall: false,
+        primitive3D: undefined,
+        followMeProfile: undefined,
+      };
+      commitShapes([...shapes, newItem]);
+      setSelectedId(newItem.id);
+      setSelectedIds([newItem.id]);
+      setStatusMessage(
+        isEnRef.current
+          ? `Created offset contour (${offsetMeters > 0 ? '+' : ''}${Math.round(offsetMeters * 100)} cm)`
+          : `已建立偏移輪廓（${offsetMeters > 0 ? '+' : ''}${Math.round(offsetMeters * 100)} cm）`
+      );
+    },
+    [shapes, commitShapes]
+  );
+
+  /** 翻轉 / 鏡像複製工具 */
+  const handleFlipShape = useCallback(
+    (axis: 'horizontal' | 'vertical', mirrorCopy: boolean) => {
+      const targetIds =
+        selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : [];
+      if (targetIds.length === 0) return;
+      const targets = shapes.filter((s) => targetIds.includes(s.id));
+      if (targets.length === 0) return;
+
+      let minX = Infinity;
+      let maxX = -Infinity;
+      let minY = Infinity;
+      let maxY = -Infinity;
+      for (const s of targets) {
+        for (const p of s.points) {
+          if (p.x < minX) minX = p.x;
+          if (p.x > maxX) maxX = p.x;
+          if (p.y < minY) minY = p.y;
+          if (p.y > maxY) maxY = p.y;
+        }
+      }
+      const cx = (minX + maxX) / 2;
+      const cy = (minY + maxY) / 2;
+      // If mirrorCopy, mirror across the far edge with a small 20cm gap so it doesn't overlap completely
+      const gap = 0.2;
+      const pivotX = mirrorCopy ? maxX + gap / 2 : cx;
+      const pivotY = mirrorCopy ? maxY + gap / 2 : cy;
+
+      const flipPoints = (pts: Point2D[]) =>
+        pts.map((p) => ({
+          x: axis === 'horizontal' ? Number((2 * pivotX - p.x).toFixed(4)) : p.x,
+          y: axis === 'vertical' ? Number((2 * pivotY - p.y).toFixed(4)) : p.y,
+        }));
+
+      if (mirrorCopy) {
+        const copies: Shape2DItem[] = targets.map((s, idx) => ({
+          ...s,
+          id: `${s.type}-mirror-${Date.now()}-${idx}`,
+          name: `${s.name} (鏡像)`,
+          points: flipPoints(s.points),
+          groupId: undefined,
+        }));
+        commitShapes([...shapes, ...copies]);
+        setSelectedId(copies[0].id);
+        setSelectedIds(copies.map((c) => c.id));
+        setStatusMessage(
+          isEnRef.current
+            ? `Created ${axis} mirror copy`
+            : `已建立${axis === 'horizontal' ? '水平' : '垂直'}鏡像複製物件`
+        );
+      } else {
+        commitShapes(
+          shapes.map((s) =>
+            targetIds.includes(s.id) ? { ...s, points: flipPoints(s.points) } : s
+          )
+        );
+        setStatusMessage(
+          isEnRef.current
+            ? `Flipped selected ${axis === 'horizontal' ? 'horizontally' : 'vertically'}`
+            : `已將選取物件${axis === 'horizontal' ? '水平' : '垂直'}翻轉`
+        );
+      }
+    },
+    [selectedId, selectedIds, shapes, commitShapes]
   );
 
   /** 放置門窗並觸發 3D CSG 挖洞 */
@@ -2380,6 +2555,10 @@ export function App() {
             onImportFileClick={() => import2DInputRef.current?.click()}
             onMoveShape={handleMoveShape}
             onUpdateShapePoints={handleUpdateShapePoints}
+            onPushPullShape={handlePushPullShape}
+            onFollowMeShape={handleFollowMeShape}
+            onOffsetShape={handleOffsetShape}
+            onFlipShape={handleFlipShape}
             onDuplicateSelected={handleDuplicateSelected}
             onDeleteSelected={handleDeleteSelected}
             onGroupSelected={handleGroupSelected}

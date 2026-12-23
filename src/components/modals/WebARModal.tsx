@@ -1,125 +1,317 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { Copy, Download, Smartphone, X } from 'lucide-react';
+import { Copy, Download, Eye, Globe, Smartphone, X } from 'lucide-react';
 import { useLanguage } from '../../utils/i18n';
+import {
+  buildArViewerUrl,
+  encodeArScenePayload,
+  type ArScenePayload,
+} from '../../utils/arShare';
 
 interface WebARModalProps {
   isOpen: boolean;
+  scenePayload: ArScenePayload;
+  hasSceneContent: boolean;
   onClose: () => void;
+  onOpenDirectPreview: () => void;
   onExportGLB: () => void;
   onExportUSDZ: () => void;
 }
 
+declare const __LOCAL_LAN_IP__: string;
+
+const WEBAR_REMOTE_URL_KEY = 'mazyhome_webar_remote_url';
+
+function getLanOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const lanIp = typeof __LOCAL_LAN_IP__ === 'string' ? __LOCAL_LAN_IP__ : '';
+  if (!lanIp) return '';
+  const port = window.location.port ? `:${window.location.port}` : '';
+  return `${window.location.protocol}//${lanIp}${port}`;
+}
+
+function getInitialBaseOrigin(): string {
+  if (typeof window === 'undefined') return '';
+  const current = window.location.origin;
+  const isLocal =
+    window.location.hostname === 'localhost' ||
+    window.location.hostname === '127.0.0.1';
+  if (!isLocal) return current;
+  const savedRemote = localStorage.getItem(WEBAR_REMOTE_URL_KEY);
+  if (savedRemote && savedRemote.trim()) return savedRemote.trim();
+  const lanOrigin = getLanOrigin();
+  return lanOrigin || current;
+}
+
 /**
- * WebAR 手機預覽連線彈窗（生成區網 QR Code 並提供 Android GLB / iOS USDZ 一鍵匯出）
+ * WebAR 手機預覽連線浮動視窗（可拖曳移動，直接將目前 3D 模型壓縮寫入 AR 預覽 QR Code）
  */
 export const WebARModal: React.FC<WebARModalProps> = ({
   isOpen,
+  scenePayload,
+  hasSceneContent,
   onClose,
+  onOpenDirectPreview,
   onExportGLB,
   onExportUSDZ,
 }) => {
   const { tr } = useLanguage();
+  const panelRef = useRef<HTMLDivElement>(null);
   const [qrDataUrl, setQrDataUrl] = useState<string>('');
-  const [targetUrl, setTargetUrl] = useState<string>(() => window.location.href);
+  const [baseOrigin, setBaseOrigin] = useState<string>(getInitialBaseOrigin);
+  const [arFullUrl, setArFullUrl] = useState<string>('');
+  const [qrTooLarge, setQrTooLarge] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  const dragRef = useRef<{
+    startX: number;
+    startY: number;
+    origLeft: number;
+    origTop: number;
+  } | null>(null);
+
+  const payloadKey = useMemo(() => JSON.stringify(scenePayload), [scenePayload]);
 
   useEffect(() => {
     if (!isOpen) return;
-    QRCode.toDataURL(targetUrl, {
-      width: 200,
-      margin: 2,
-      color: { dark: '#0f172a', light: '#ffffff' },
-    })
-      .then(setQrDataUrl)
-      .catch(() => setQrDataUrl(''));
-  }, [isOpen, targetUrl]);
+    if (!hasSceneContent) {
+      setQrDataUrl('');
+      setArFullUrl('');
+      setQrTooLarge(false);
+      return;
+    }
+
+    let cancelled = false;
+    encodeArScenePayload(scenePayload).then((token) => {
+      if (cancelled) return;
+      const fullUrl = buildArViewerUrl(baseOrigin, token);
+      setArFullUrl(fullUrl);
+      if (fullUrl.length > 2600) {
+        setQrTooLarge(true);
+        setQrDataUrl('');
+        return;
+      }
+      setQrTooLarge(false);
+      QRCode.toDataURL(fullUrl, {
+        width: 220,
+        margin: 3,
+        errorCorrectionLevel: 'L',
+        color: { dark: '#0f172a', light: '#ffffff' },
+      })
+        .then((url) => {
+          if (!cancelled) setQrDataUrl(url);
+        })
+        .catch(() => {
+          if (!cancelled) setQrDataUrl('');
+        });
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, baseOrigin, payloadKey, hasSceneContent]);
+
+  // 點擊視窗外部自動關閉
+  useEffect(() => {
+    if (!isOpen) return;
+    const onPointerDown = (e: PointerEvent) => {
+      if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
+        onClose();
+      }
+    };
+    window.addEventListener('pointerdown', onPointerDown);
+    return () => window.removeEventListener('pointerdown', onPointerDown);
+  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
+  const isLocalUrl =
+    /^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(baseOrigin.trim());
+
+  const handleChangeBase = (val: string) => {
+    setBaseOrigin(val);
+    const trimmed = val.trim();
+    if (trimmed && !/^https?:\/\/(localhost|127\.0\.0\.1)(:|\/|$)/i.test(trimmed)) {
+      localStorage.setItem(WEBAR_REMOTE_URL_KEY, trimmed);
+    }
+  };
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-sm">
-      <div className="w-full max-w-md overflow-hidden rounded-2xl border border-slate-700 bg-slate-900 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-slate-800 px-5 py-3.5">
-          <div className="flex items-center gap-2">
-            <Smartphone className="h-4 w-4 text-sky-400" />
-            <h2 className="text-sm font-semibold text-white">
-              {tr('WebAR 手機與平板預覽連線', 'WebAR Mobile & Tablet Preview')}
-            </h2>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
-          >
-            <X className="h-4 w-4" />
-          </button>
+    <div
+      ref={panelRef}
+      style={
+        pos
+          ? { left: `${pos.left}px`, top: `${pos.top}px` }
+          : { right: '12px', top: '56px' }
+      }
+      className="fixed z-50 w-80 overflow-hidden rounded-2xl border border-slate-700/80 bg-slate-900/95 shadow-2xl backdrop-blur-md"
+    >
+      <div
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest('button')) return;
+          const el = panelRef.current;
+          if (!el) return;
+          const rect = el.getBoundingClientRect();
+          dragRef.current = {
+            startX: e.clientX,
+            startY: e.clientY,
+            origLeft: rect.left,
+            origTop: rect.top,
+          };
+          (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          if (!dragRef.current || !panelRef.current) return;
+          const rect = panelRef.current.getBoundingClientRect();
+          const nextLeft = Math.max(
+            8,
+            Math.min(
+              window.innerWidth - rect.width - 8,
+              dragRef.current.origLeft + (e.clientX - dragRef.current.startX)
+            )
+          );
+          const nextTop = Math.max(
+            8,
+            Math.min(
+              window.innerHeight - rect.height - 8,
+              dragRef.current.origTop + (e.clientY - dragRef.current.startY)
+            )
+          );
+          setPos({ left: nextLeft, top: nextTop });
+        }}
+        onPointerUp={() => {
+          dragRef.current = null;
+        }}
+        onPointerCancel={() => {
+          dragRef.current = null;
+        }}
+        className="flex cursor-grab select-none items-center justify-between border-b border-slate-800 px-4 py-2.5 touch-none active:cursor-grabbing"
+        title={tr('按住拖曳移動視窗', 'Drag to move window')}
+      >
+        <div className="flex items-center gap-2">
+          <Smartphone className="h-4 w-4 text-sky-400" />
+          <h2 className="text-xs font-semibold text-slate-100">
+            {tr('AR 模型掃描預覽', 'AR Model QR Preview')}
+          </h2>
+        </div>
+        <button
+          type="button"
+          onClick={onClose}
+          className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+      </div>
+
+      <div className="space-y-3 p-3.5 text-xs">
+        <div className="flex flex-col items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-3">
+          {!hasSceneContent ? (
+            <div className="flex h-36 w-full items-center justify-center rounded-lg px-3 text-center text-[11px] text-slate-400">
+              {tr(
+                '請先建立至少一個 3D 物件或牆體，即可生成 AR 模型掃描碼',
+                'Create at least one 3D object or wall to generate an AR QR code'
+              )}
+            </div>
+          ) : qrTooLarge ? (
+            <div className="flex h-36 w-full items-center justify-center rounded-lg px-3 text-center text-[11px] text-amber-400">
+              {tr(
+                '模型資料量較大，超過 QR Code 容量上限；請改用下方直接匯出 GLB / USDZ 檔案。',
+                'Scene exceeds QR code capacity; please export GLB / USDZ directly below.'
+              )}
+            </div>
+          ) : qrDataUrl ? (
+            <img
+              src={qrDataUrl}
+              alt="WebAR Model QR Code"
+              className="h-40 w-40 rounded-lg border border-white/10 bg-white p-1"
+            />
+          ) : (
+            <div className="flex h-40 w-40 items-center justify-center rounded-lg bg-slate-800 text-[11px] text-slate-400">
+              {tr('生成 AR 模型碼中...', 'Encoding AR model...')}
+            </div>
+          )}
+          <p className="text-center text-[10px] leading-snug text-slate-400">
+            {tr(
+              '掃描後直接開啟目前 3D 空間模型的 AR 實景檢視器',
+              'Scan to open the current 3D model directly in mobile AR viewer'
+            )}
+          </p>
         </div>
 
-        <div className="space-y-4 p-5 text-xs">
-          <div className="flex flex-col items-center gap-2 rounded-xl border border-slate-800 bg-slate-950/70 p-4">
-            {qrDataUrl ? (
-              <img
-                src={qrDataUrl}
-                alt="WebAR QR Code"
-                className="h-44 w-44 rounded-lg border border-white/10 bg-white p-1"
-              />
-            ) : (
-              <div className="flex h-44 w-44 items-center justify-center rounded-lg bg-slate-800 text-slate-400">
-                {tr('生成 QR Code 中...', 'Generating QR Code...')}
-              </div>
-            )}
-            <p className="text-center text-[11px] text-slate-400">
-              {tr(
-                '使用手機或 iPad 相機掃描，即可同步開啟即時 3D 空間預覽',
-                'Scan with your phone or iPad camera to open live 3D preview'
-              )}
-            </p>
+        <div className="space-y-1">
+          <div className="flex items-center justify-between text-[10px] text-slate-400">
+            <span className="flex items-center gap-1">
+              <Globe className="h-3 w-3 text-sky-400" />
+              {tr('遠端網域 / 區網伺服器', 'Remote / LAN Host')}
+            </span>
+            {isLocalUrl ? (
+              <span className="text-amber-500">
+                {tr('手機掃描請填遠端/區網網址', 'Use remote/LAN URL for phone')}
+              </span>
+            ) : getLanOrigin() && baseOrigin !== getLanOrigin() ? (
+              <button
+                type="button"
+                onClick={() => setBaseOrigin(getLanOrigin())}
+                className="text-sky-400 underline hover:text-sky-300"
+              >
+                {tr('切回區網 IP', 'Use LAN IP')}
+              </button>
+            ) : null}
           </div>
-
           <div className="flex items-center gap-1.5">
             <input
               type="text"
-              value={targetUrl}
-              onChange={(e) => setTargetUrl(e.target.value)}
-              className="flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 font-mono text-[11px] text-slate-200"
-              placeholder={tr(
-                '輸入區網連線網址（例如 http://192.168.1.120:5173/）',
-                'Enter LAN URL (e.g. http://192.168.1.120:5173/)'
-              )}
+              value={baseOrigin}
+              onChange={(e) => handleChangeBase(e.target.value)}
+              className="min-w-0 flex-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 font-mono text-[10px] text-slate-200"
+              placeholder="https://mazyhome.vercel.app"
             />
             <button
               type="button"
+              disabled={!arFullUrl}
               onClick={() => {
-                navigator.clipboard?.writeText(targetUrl);
+                if (!arFullUrl) return;
+                navigator.clipboard?.writeText(arFullUrl);
                 setCopied(true);
                 setTimeout(() => setCopied(false), 1500);
               }}
-              className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1.5 text-slate-200 hover:bg-slate-700"
+              className="flex shrink-0 items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-200 hover:bg-slate-700 disabled:opacity-40"
+              title={tr('複製完整 AR 模型連結', 'Copy full AR model link')}
             >
-              <Copy className="h-3.5 w-3.5" />
+              <Copy className="h-3 w-3" />
               {copied ? tr('已複製', 'Copied') : tr('複製', 'Copy')}
             </button>
           </div>
+        </div>
 
-          <div className="grid grid-cols-2 gap-2">
-            <button
-              type="button"
-              onClick={onExportGLB}
-              className="flex items-center justify-center gap-1.5 rounded-lg bg-indigo-600 py-2 font-medium text-white hover:bg-indigo-500"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {tr('匯出 Android (.glb)', 'Export Android (.glb)')}
-            </button>
-            <button
-              type="button"
-              onClick={onExportUSDZ}
-              className="flex items-center justify-center gap-1.5 rounded-lg bg-sky-600 py-2 font-medium text-white hover:bg-sky-500"
-            >
-              <Download className="h-3.5 w-3.5" />
-              {tr('匯出 iOS AR (.usdz)', 'Export iOS AR (.usdz)')}
-            </button>
-          </div>
+        {hasSceneContent && (
+          <button
+            type="button"
+            onClick={onOpenDirectPreview}
+            className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 py-1.5 text-[11px] font-medium text-sky-300 transition hover:bg-sky-500/25"
+          >
+            <Eye className="h-3.5 w-3.5" />
+            <span>{tr('本機直接預覽 AR 模型視窗', 'Preview AR Model Here')}</span>
+          </button>
+        )}
+
+        <div className="grid grid-cols-2 gap-1.5">
+          <button
+            type="button"
+            onClick={onExportGLB}
+            className="flex items-center justify-center gap-1 rounded-lg bg-indigo-600 py-1.5 text-[11px] font-medium text-white hover:bg-indigo-500"
+          >
+            <Download className="h-3 w-3" />
+            {tr('Android (.glb)', 'Android (.glb)')}
+          </button>
+          <button
+            type="button"
+            onClick={onExportUSDZ}
+            className="flex items-center justify-center gap-1 rounded-lg bg-sky-600 py-1.5 text-[11px] font-medium text-white hover:bg-sky-500"
+          >
+            <Download className="h-3 w-3" />
+            {tr('iOS AR (.usdz)', 'iOS AR (.usdz)')}
+          </button>
         </div>
       </div>
     </div>

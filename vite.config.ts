@@ -1,7 +1,34 @@
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import react from '@vitejs/plugin-react';
 import { defineConfig, type Plugin } from 'vite';
+
+function getLocalLanIp(): string {
+  const nets = os.networkInterfaces();
+  let fallback = '';
+  for (const [name, addrs] of Object.entries(nets)) {
+    if (!addrs) continue;
+    const lower = name.toLowerCase();
+    const isVirtual =
+      lower.includes('wsl') ||
+      lower.includes('vethernet') ||
+      lower.includes('tailscale') ||
+      lower.includes('docker') ||
+      lower.includes('vmware');
+    for (const addr of addrs) {
+      if (addr.family === 'IPv4' && !addr.internal) {
+        if (!isVirtual && addr.address.startsWith('192.168.')) {
+          return addr.address;
+        }
+        if (!isVirtual && !fallback) {
+          fallback = addr.address;
+        }
+      }
+    }
+  }
+  return fallback;
+}
 
 function formatNow(): string {
   const d = new Date();
@@ -65,4 +92,7 @@ function imazylabAutoVersionPlugin(): Plugin {
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react(), imazylabAutoVersionPlugin()],
+  define: {
+    __LOCAL_LAN_IP__: JSON.stringify(getLocalLanIp()),
+  },
 });

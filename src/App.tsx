@@ -5,6 +5,7 @@ import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
 import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
+import { ARViewerPage } from './components/modals/ARViewerPage';
 import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
 import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
@@ -80,6 +81,7 @@ import { getPolygonBounds, translatePolygonToCenter } from './utils/geometry2d';
 import versionInfo from './version.json';
 import type { WallSnapResult } from './utils/openingPlacement';
 import { exportSceneToGLB, exportSceneToUSDZ } from './utils/exporters';
+import { isArViewerMode } from './utils/arShare';
 
 export function App() {
   const [appMode, setAppMode] = useState<AppMode>('shape');
@@ -306,6 +308,10 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
+  const [arViewerActive, setArViewerActive] = useState<{
+    open: boolean;
+    direct: boolean;
+  }>(() => ({ open: isArViewerMode(), direct: false }));
   const [isApiSettingsOpen, setIsApiSettingsOpen] = useState(false);
   const [isRenderModalOpen, setIsRenderModalOpen] = useState(false);
   const [isAiLoading, setIsAiLoading] = useState(false);
@@ -2205,6 +2211,26 @@ export function App() {
     }
   };
 
+  if (arViewerActive.open && !arViewerActive.direct) {
+    return (
+      <LanguageContext.Provider value={language}>
+        <DimensionUnitContext.Provider value={dimensionUnit}>
+          <ARViewerPage
+            onExit={() => {
+              setArViewerActive({ open: false, direct: false });
+              if (
+                window.location.search.includes('mode=ar') ||
+                window.location.hash.includes('ar=')
+              ) {
+                window.history.replaceState(null, '', window.location.pathname);
+              }
+            }}
+          />
+        </DimensionUnitContext.Provider>
+      </LanguageContext.Provider>
+    );
+  }
+
   return (
     <LanguageContext.Provider value={language}>
     <DimensionUnitContext.Provider value={dimensionUnit}>
@@ -3053,10 +3079,42 @@ export function App() {
       <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
       <WebARModal
         isOpen={isWebAROpen}
+        scenePayload={{
+          v: 1,
+          shapes,
+          openings,
+          circulations,
+          furnitures,
+          floors,
+          lightConfig,
+        }}
+        hasSceneContent={
+          shapes.some((s) => !s.hidden && !s.isAnnotation) ||
+          circulations.length > 0 ||
+          furnitures.length > 0 ||
+          importedModels.length > 0
+        }
         onClose={() => setIsWebAROpen(false)}
+        onOpenDirectPreview={() => {
+          setIsWebAROpen(false);
+          setArViewerActive({ open: true, direct: true });
+        }}
         onExportGLB={() => handleExport('glb')}
         onExportUSDZ={() => handleExport('usdz')}
       />
+      {arViewerActive.open && (
+        <ARViewerPage
+          directExportRoot={
+            arViewerActive.direct ? exportRootRef.current : undefined
+          }
+          onExit={() => {
+            setArViewerActive({ open: false, direct: false });
+            if (window.location.search.includes('mode=ar') || window.location.hash.includes('ar=')) {
+              window.history.replaceState(null, '', window.location.pathname);
+            }
+          }}
+        />
+      )}
       <RenderModal
         isOpen={isRenderModalOpen}
         onClose={() => setIsRenderModalOpen(false)}

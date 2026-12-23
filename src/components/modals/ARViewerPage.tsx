@@ -1,6 +1,6 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ArrowLeft, Box, Download, Loader2, Scan } from 'lucide-react';
+import { ArrowLeft, Box, Download, Loader2, Scan, Smartphone } from 'lucide-react';
 import { SceneCanvas } from '../SceneCanvas';
 import {
   DEFAULT_FLOORS,
@@ -28,6 +28,19 @@ interface ARViewerPageProps {
   onExit: () => void;
 }
 
+type MobilePlatform = 'ios' | 'android' | 'desktop';
+
+function detectPlatform(): MobilePlatform {
+  if (typeof navigator === 'undefined') return 'desktop';
+  const ua = navigator.userAgent || '';
+  const isIOS =
+    /iPad|iPhone|iPod/i.test(ua) ||
+    (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (isIOS) return 'ios';
+  if (/Android/i.test(ua)) return 'android';
+  return 'desktop';
+}
+
 const DEFAULT_LIGHT: LightConfig = {
   azimuthDeg: 45,
   elevationDeg: 55,
@@ -35,13 +48,24 @@ const DEFAULT_LIGHT: LightConfig = {
   sunIntensity: 1.25,
 };
 
+/** 1x1 透明圖（iOS Safari Quick Look 規範：<a rel="ar"> 內部必須包含 <img>） */
+const TRANSPARENT_IMG =
+  'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+
 export const ARViewerPage: React.FC<ARViewerPageProps> = ({
   directExportRoot,
   onExit,
 }) => {
-  const { tr, language } = useLanguage();
+  const { isEn, language } = useLanguage();
+  const isEnRef = useRef(isEn);
+  isEnRef.current = isEn;
+
+  const platform = useMemo<MobilePlatform>(() => detectPlatform(), []);
   const exportRootRef = useRef<THREE.Group>(null);
+  const directRootRef = useRef<THREE.Group | null>(directExportRoot ?? null);
+  directRootRef.current = directExportRoot ?? null;
   const modelViewerRef = useRef<HTMLElement & { activateAR?: () => void }>(null);
+  const startedBuildRef = useRef(false);
 
   const [payload, setPayload] = useState<ArScenePayload | null>(null);
   const [glbUrl, setGlbUrl] = useState<string>('');
@@ -50,82 +74,129 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
     directExportRoot ? 'building' : 'decoding'
   );
   const [errorMsg, setErrorMsg] = useState<string>('');
-  const [viewerReady, setViewerReady] = useState(false);
+  const [viewerReady, setViewerReady] = useState(
+    () => typeof customElements !== 'undefined' && Boolean(customElements.get('model-viewer'))
+  );
 
-  // 1. 動態載入 @google/model-viewer
+  // 1. 動態載入 @google/model-viewer（僅執行一次，不依賴 tr 參考避免無限重跑）
   useEffect(() => {
     if (customElements.get('model-viewer')) {
       setViewerReady(true);
       return;
     }
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[data-mazyhome-model-viewer]'
+    );
+    if (existing) {
+      const onLoad = () => setViewerReady(true);
+      existing.addEventListener('load', onLoad);
+      return () => existing.removeEventListener('load', onLoad);
+    }
     const script = document.createElement('script');
     script.type = 'module';
+    script.dataset.mazyhomeModelViewer = '1';
     script.src =
       'https://ajax.googleapis.com/ajax/libs/model-viewer/4.0.0/model-viewer.min.js';
     script.onload = () => setViewerReady(true);
-    script.onerror = () =>
-      setErrorMsg(
-        tr(
-          '無法載入 model-viewer 元件，請檢查網路連線。',
-          'Failed to load model-viewer component.'
-        )
-      );
+    script.onerror = () => {
+      console.warn('[ARViewerPage] model-viewer failed to load from CDN');
+    };
     document.body.appendChild(script);
-  }, [tr]);
+  }, []);
 
-  // 2. 若沒有 directExportRoot，從網址 Hash 解碼 AR 3D 場景
+  // 2. 若沒有 directExportRoot，從網址 Hash 解碼 AR 3D 場景（僅執行一次）
   useEffect(() => {
-    if (directExportRoot) return;
+    if (directRootRef.current) return;
+    let cancelled = false;
     const token = extractArHashToken();
     if (!token) {
       setStatus('error');
       setErrorMsg(
-        tr(
-          '未偵測到 AR 模型資料，請從編輯器重新掃描 QR Code。',
-          'No AR model data found in URL. Please re-scan from the editor.'
-        )
+        isEnRef.current
+          ? 'No AR model data found in URL. Please re-scan the QR code from the editor.'
+          : '未偵測到 AR 模型資料，請從編輯器重新掃描 QR Code。'
       );
       return;
     }
+
     decodeArScenePayload(token).then((decoded) => {
-      if (!decoded || (!decoded.shapes.length && !decoded.furnitures.length && !decoded.circulations.length)) {
+      if (cancelled) return;
+      if (
+        !decoded ||
+        (!decoded.shapes.length &&
+          !decoded.furnitures.length &&
+          !decoded.circulations.length)
+      ) {
         setStatus('error');
         setErrorMsg(
-          tr(
-            'AR 模型資料解析失敗或場景為空。',
-            'Failed to decode AR model or scene is empty.'
-          )
+          isEnRef.current
+            ? 'Failed to decode AR model or scene is empty.'
+            : 'AR 模型資料解析失敗或場景為空。'
         );
         return;
       }
       setPayload(decoded);
       setStatus('building');
     });
-  }, [directExportRoot, tr]);
 
-  // 3. 取得 Three.js export-root 後產出真實 .glb 與 .usdz Blob URL
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // 3. 等待 export-root 建構完成（輪詢最多 8 秒），產出 .glb 與 .usdz Blob URL
   useEffect(() => {
-    if (status !== 'building') return;
+    if (status !== 'building' || startedBuildRef.current) return;
+    startedBuildRef.current = true;
+
     let cancelled = false;
     let createdGlb = '';
     let createdUsdz = '';
 
-    const buildBlobs = async () => {
-      // 等待離屏 SceneCanvas 完成首次幾何建構
-      await new Promise((r) => setTimeout(r, directExportRoot ? 50 : 350));
-      const root = directExportRoot ?? exportRootRef.current;
-      if (!root || root.children.length === 0) {
-        if (!cancelled) {
-          setStatus('error');
-          setErrorMsg(tr('場景沒有可產出的 3D 模型。', 'No 3D objects to build AR model.'));
+    const waitForRoot = async (): Promise<THREE.Group | null> => {
+      const maxTries = directRootRef.current ? 5 : 80; // 最多 8 秒（手機離屏建構較慢）
+      for (let i = 0; i < maxTries; i++) {
+        if (cancelled) return null;
+        const root = directRootRef.current ?? exportRootRef.current;
+        if (root && root.children.length > 0) {
+          // 確認底下至少有一個 Mesh 可匯出
+          let meshCount = 0;
+          root.traverse((obj) => {
+            if ((obj as THREE.Mesh).isMesh) meshCount += 1;
+          });
+          if (meshCount > 0) return root;
         }
+        await new Promise((r) => setTimeout(r, 100));
+      }
+      return null;
+    };
+
+    const buildBlobs = async () => {
+      const root = await waitForRoot();
+      if (cancelled) return;
+      if (!root) {
+        setStatus('error');
+        setErrorMsg(
+          isEnRef.current
+            ? 'No 3D geometry ready to build AR model. Please try downloading GLB/USDZ directly.'
+            : '場景沒有可產出的 3D 模型幾何，請返回編輯器直接下載 GLB/USDZ。'
+        );
         return;
       }
 
       try {
-        const glbBlob = await exportSceneToGLBBlob(root);
-        createdGlb = URL.createObjectURL(glbBlob);
+        // 優先產出目前裝置最需要的格式（iOS: USDZ / Android: GLB）
+        let glbBlobUrl = '';
         let usdzBlobUrl = '';
+
+        try {
+          const glbBlob = await exportSceneToGLBBlob(root);
+          createdGlb = URL.createObjectURL(glbBlob);
+          glbBlobUrl = createdGlb;
+        } catch (gErr) {
+          console.warn('[ARViewerPage] GLB generation error:', gErr);
+        }
+
         try {
           const usdzBlob = await exportSceneToUSDZBlob(root);
           createdUsdz = URL.createObjectURL(usdzBlob);
@@ -133,8 +204,17 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
         } catch (uErr) {
           console.warn('[ARViewerPage] USDZ generation skipped:', uErr);
         }
+
+        if (!glbBlobUrl && !usdzBlobUrl) {
+          throw new Error(
+            isEnRef.current
+              ? 'Failed to generate both GLB and USDZ files.'
+              : '無法產生 GLB 與 USDZ 模型檔案。'
+          );
+        }
+
         if (!cancelled) {
-          setGlbUrl(createdGlb);
+          setGlbUrl(glbBlobUrl);
           setUsdzUrl(usdzBlobUrl);
           setStatus('ready');
         }
@@ -144,25 +224,48 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
           setErrorMsg(
             err instanceof Error
               ? err.message
-              : tr('AR 模型產出失敗', 'Failed to generate AR model')
+              : isEnRef.current
+                ? 'Failed to generate AR model'
+                : 'AR 模型產出失敗'
           );
         }
       }
     };
 
     buildBlobs();
+
     return () => {
       cancelled = true;
-      if (createdGlb) URL.revokeObjectURL(createdGlb);
-      if (createdUsdz) URL.revokeObjectURL(createdUsdz);
+      startedBuildRef.current = false;
     };
-  }, [status, directExportRoot, tr]);
+  }, [status]);
+
+  // 卸載時釋放 Blob URLs
+  useEffect(() => {
+    return () => {
+      if (glbUrl) URL.revokeObjectURL(glbUrl);
+      if (usdzUrl) URL.revokeObjectURL(usdzUrl);
+    };
+  }, [glbUrl, usdzUrl]);
 
   const floors: FloorLevel[] = payload?.floors?.length ? payload.floors : DEFAULT_FLOORS;
   const shapes: Shape2DItem[] = payload?.shapes ?? [];
   const openings: OpeningItem[] = payload?.openings ?? [];
   const circulations: VerticalItem[] = payload?.circulations ?? [];
   const furnitures: FurnitureItem[] = payload?.furnitures ?? [];
+
+  const platformBadge =
+    platform === 'ios'
+      ? isEn
+        ? 'iOS Detected · AR Quick Look (.usdz)'
+        : '已辨識 iOS 裝置 · Quick Look (.usdz)'
+      : platform === 'android'
+        ? isEn
+          ? 'Android Detected · WebXR / Scene Viewer (.glb)'
+          : '已辨識 Android 裝置 · 3D/AR (.glb)'
+        : isEn
+          ? 'Desktop 3D AR Preview'
+          : '桌面端 AR 模型預覽';
 
   return (
     <div className="fixed inset-0 z-[100] flex flex-col bg-slate-950 text-slate-100">
@@ -175,11 +278,13 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
             className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{tr('返回設計器', 'Back')}</span>
+            <span>{isEn ? 'Back' : '返回設計器'}</span>
           </button>
           <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-400">
             <Box className="h-4 w-4" />
-            {tr('MazyHome AR 空間模型預覽', 'MazyHome AR Model Viewer')}
+            <span className="hidden sm:inline">
+              {isEn ? 'MazyHome AR Model Viewer' : 'MazyHome AR 空間模型預覽'}
+            </span>
           </span>
         </div>
 
@@ -209,6 +314,12 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
         )}
       </header>
 
+      {/* 裝置自動辨識提示列 */}
+      <div className="flex shrink-0 items-center justify-center gap-1.5 border-b border-slate-800/80 bg-slate-900/70 px-3 py-1.5 text-[11px] text-slate-300">
+        <Smartphone className="h-3.5 w-3.5 text-emerald-400" />
+        <span>{platformBadge}</span>
+      </div>
+
       {/* 主預覽區 */}
       <main className="relative flex-1 overflow-hidden bg-slate-900">
         {status !== 'ready' && status !== 'error' && (
@@ -216,8 +327,12 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
             <Loader2 className="h-8 w-8 animate-spin text-sky-400" />
             <p className="text-xs">
               {status === 'decoding'
-                ? tr('正在解析 AR 空間資料...', 'Decoding AR scene...')
-                : tr('正在生成 3D GLB / USDZ AR 模型...', 'Building GLB / USDZ AR model...')}
+                ? isEn
+                  ? 'Decoding AR scene...'
+                  : '正在解析 AR 空間資料...'
+                : isEn
+                  ? 'Building GLB / USDZ AR model...'
+                  : '正在生成 3D GLB / USDZ AR 模型...'}
             </p>
           </div>
         )}
@@ -232,37 +347,75 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
               onClick={onExit}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500"
             >
-              {tr('開啟 MazyHome 編輯器', 'Open MazyHome Editor')}
+              {isEn ? 'Open MazyHome Editor' : '開啟 MazyHome 編輯器'}
             </button>
           </div>
         )}
 
-        {status === 'ready' && viewerReady && glbUrl && (
+        {status === 'ready' && (
           <>
-            {React.createElement('model-viewer', {
-              ref: modelViewerRef,
-              src: glbUrl,
-              'ios-src': usdzUrl || undefined,
-              alt: 'MazyHome 3D AR Model',
-              ar: true,
-              'ar-modes': 'webxr scene-viewer quick-look',
-              'camera-controls': true,
-              'auto-rotate': true,
-              'shadow-intensity': '1',
-              loading: 'eager',
-              reveal: 'auto',
-              style: { width: '100%', height: '100%', background: '#0f172a' },
-            })}
+            {viewerReady && glbUrl ? (
+              React.createElement('model-viewer', {
+                ref: modelViewerRef,
+                src: glbUrl,
+                'ios-src': usdzUrl || undefined,
+                alt: 'MazyHome 3D AR Model',
+                ar: true,
+                'ar-modes':
+                  platform === 'ios'
+                    ? 'quick-look webxr scene-viewer'
+                    : 'webxr scene-viewer quick-look',
+                'camera-controls': true,
+                'auto-rotate': true,
+                'shadow-intensity': '1',
+                loading: 'eager',
+                reveal: 'auto',
+                style: { width: '100%', height: '100%', background: '#0f172a' },
+              })
+            ) : (
+              <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-300">
+                <Box className="h-10 w-10 text-sky-400" />
+                <p>
+                  {isEn
+                    ? '3D model generated! Tap the button below to launch AR or download.'
+                    : '3D 模型已生成！請點擊下方按鈕開啟手機 AR 或下載模型檔。'}
+                </p>
+              </div>
+            )}
 
-            <div className="pointer-events-none absolute bottom-5 inset-x-0 flex justify-center px-4">
-              <button
-                type="button"
-                onClick={() => modelViewerRef.current?.activateAR?.()}
-                className="pointer-events-auto flex items-center gap-2 rounded-full bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-xl transition hover:bg-sky-400 active:scale-95"
-              >
-                <Scan className="h-4 w-4" />
-                <span>{tr('開啟手機 AR 實景放置', 'Launch AR Placement')}</span>
-              </button>
+            {/* 底部依平台自動辨識的 AR 實景啟動按鈕 */}
+            <div className="pointer-events-none absolute inset-x-0 bottom-5 flex flex-wrap justify-center gap-2 px-4">
+              {platform === 'ios' && usdzUrl ? (
+                <a
+                  rel="ar"
+                  href={usdzUrl}
+                  download="mazyhome-ar.usdz"
+                  className="pointer-events-auto flex items-center gap-2 rounded-full bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-xl transition hover:bg-sky-400 active:scale-95"
+                >
+                  <img src={TRANSPARENT_IMG} alt="" className="hidden" />
+                  <Scan className="h-4 w-4" />
+                  <span>
+                    {isEn ? 'Open in iOS AR Quick Look' : '開啟 iPhone/iPad AR 實景'}
+                  </span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => modelViewerRef.current?.activateAR?.()}
+                  className="pointer-events-auto flex items-center gap-2 rounded-full bg-sky-500 px-5 py-2.5 text-sm font-semibold text-white shadow-xl transition hover:bg-sky-400 active:scale-95"
+                >
+                  <Scan className="h-4 w-4" />
+                  <span>
+                    {platform === 'android'
+                      ? isEn
+                        ? 'Launch Android AR'
+                        : '開啟 Android AR 實景放置'
+                      : isEn
+                        ? 'Launch AR Placement'
+                        : '開啟手機 AR 實景放置'}
+                  </span>
+                </button>
+              )}
             </div>
           </>
         )}

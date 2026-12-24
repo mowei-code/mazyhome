@@ -246,10 +246,24 @@ export function extractArHashToken(): string | null {
   return null;
 }
 
+export function extractCloudArUrls(): { glbUrl: string | null; usdzUrl: string | null } {
+  if (typeof window === 'undefined') return { glbUrl: null, usdzUrl: null };
+  const params = new URLSearchParams(window.location.search);
+  return {
+    glbUrl: params.get('glb'),
+    usdzUrl: params.get('usdz'),
+  };
+}
+
 export function isArViewerMode(): boolean {
   if (typeof window === 'undefined') return false;
   const params = new URLSearchParams(window.location.search);
-  return params.get('mode') === 'ar' || Boolean(extractArHashToken());
+  return (
+    params.get('mode') === 'ar' ||
+    Boolean(params.get('glb')) ||
+    Boolean(params.get('usdz')) ||
+    Boolean(extractArHashToken())
+  );
 }
 
 /** 組合完整的 AR 預覽網址（含壓縮後的 3D 模型資料） */

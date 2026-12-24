@@ -3181,6 +3181,7 @@ export function App() {
       />
       <WebARModal
         isOpen={isWebAROpen}
+        exportRootRef={exportRootRef}
         scenePayload={{
           v: 1,
           shapes,

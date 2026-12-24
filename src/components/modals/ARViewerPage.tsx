@@ -14,6 +14,7 @@ import {
 import {
   decodeArScenePayload,
   extractArHashToken,
+  extractCloudArUrls,
   type ArScenePayload,
 } from '../../utils/arShare';
 import {
@@ -67,11 +68,14 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
   const modelViewerRef = useRef<HTMLElement & { activateAR?: () => void }>(null);
   const startedBuildRef = useRef(false);
 
+  const cloudUrls = useMemo(() => extractCloudArUrls(), []);
+  const hasCloudUrls = Boolean(cloudUrls.glbUrl || cloudUrls.usdzUrl);
+
   const [payload, setPayload] = useState<ArScenePayload | null>(null);
-  const [glbUrl, setGlbUrl] = useState<string>('');
-  const [usdzUrl, setUsdzUrl] = useState<string>('');
+  const [glbUrl, setGlbUrl] = useState<string>(() => cloudUrls.glbUrl ?? '');
+  const [usdzUrl, setUsdzUrl] = useState<string>(() => cloudUrls.usdzUrl ?? '');
   const [status, setStatus] = useState<'decoding' | 'building' | 'ready' | 'error'>(
-    directExportRoot ? 'building' : 'decoding'
+    hasCloudUrls ? 'ready' : directExportRoot ? 'building' : 'decoding'
   );
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [viewerReady, setViewerReady] = useState(
@@ -104,9 +108,9 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
     document.body.appendChild(script);
   }, []);
 
-  // 2. 若沒有 directExportRoot，從網址 Hash 解碼 AR 3D 場景（僅執行一次）
+  // 2. 若沒有 directExportRoot 且非雲端直連網址，從網址 Hash 解碼 AR 3D 場景（僅執行一次）
   useEffect(() => {
-    if (directRootRef.current) return;
+    if (directRootRef.current || hasCloudUrls) return;
     let cancelled = false;
     const token = extractArHashToken();
     if (!token) {
@@ -240,11 +244,11 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
     };
   }, [status]);
 
-  // 卸載時釋放 Blob URLs
+  // 卸載時僅釋放本地生成的 Blob URL（不釋放雲端 https URL）
   useEffect(() => {
     return () => {
-      if (glbUrl) URL.revokeObjectURL(glbUrl);
-      if (usdzUrl) URL.revokeObjectURL(usdzUrl);
+      if (glbUrl && glbUrl.startsWith('blob:')) URL.revokeObjectURL(glbUrl);
+      if (usdzUrl && usdzUrl.startsWith('blob:')) URL.revokeObjectURL(usdzUrl);
     };
   }, [glbUrl, usdzUrl]);
 

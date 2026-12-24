@@ -1,15 +1,36 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import * as THREE from 'three';
 import QRCode from 'qrcode';
-import { Copy, Download, Eye, Globe, Smartphone, X } from 'lucide-react';
+import {
+  Cloud,
+  Copy,
+  Download,
+  Eye,
+  Globe,
+  Loader2,
+  RefreshCw,
+  Smartphone,
+  X,
+} from 'lucide-react';
 import { useLanguage } from '../../utils/i18n';
 import {
   buildArViewerUrl,
   encodeArScenePayload,
   type ArScenePayload,
 } from '../../utils/arShare';
+import {
+  buildCloudArViewerUrl,
+  isCloudArUploadConfigured,
+  uploadArBlobToSupabase,
+} from '../../utils/arCloudUpload';
+import {
+  exportSceneToGLBBlob,
+  exportSceneToUSDZBlob,
+} from '../../utils/exporters';
 
 interface WebARModalProps {
   isOpen: boolean;
+  exportRootRef?: React.RefObject<THREE.Group | null>;
   scenePayload: ArScenePayload;
   hasSceneContent: boolean;
   hasImportedModels?: boolean;
@@ -45,10 +66,13 @@ function getInitialBaseOrigin(): string {
 }
 
 /**
- * WebAR 手機預覽連線浮動視窗（可拖曳移動，直接將目前 3D 模型壓縮寫入 AR 預覽 QR Code）
+ * WebAR 手機預覽連線浮動視窗（可拖曳移動）
+ * - 若已設定 Supabase 雲端儲存：自動將「繪製牆體 + 匯入 GLB」完整合併檔上傳，產生極短、高辨識率的 QR Code
+ * - 若未設定雲端儲存：自動降級為網址壓縮編碼模式（僅含繪製幾何）
  */
 export const WebARModal: React.FC<WebARModalProps> = ({
   isOpen,
+  exportRootRef,
   scenePayload,
   hasSceneContent,
   hasImportedModels = false,
@@ -63,6 +87,11 @@ export const WebARModal: React.FC<WebARModalProps> = ({
   const [baseOrigin, setBaseOrigin] = useState<string>(getInitialBaseOrigin);
   const [arFullUrl, setArFullUrl] = useState<string>('');
   const [qrTooLarge, setQrTooLarge] = useState(false);
+  const [cloudMode, setCloudMode] = useState<'idle' | 'uploading' | 'ready' | 'fallback'>('idle');
+  const [usdzSyncing, setUsdzSyncing] = useState(false);
+  const [uploadedSizeText, setUploadedSizeText] = useState<string>('');
+  const [cloudError, setCloudError] = useState<string>('');
+  const [uploadNonce, setUploadNonce] = useState(0);
   const [copied, setCopied] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const dragRef = useRef<{
@@ -72,7 +101,16 @@ export const WebARModal: React.FC<WebARModalProps> = ({
     origTop: number;
   } | null>(null);
 
+  const cloudConfigured = isCloudArUploadConfigured();
   const payloadKey = useMemo(() => JSON.stringify(scenePayload), [scenePayload]);
+
+  // 關閉時重置狀態，下次打開重新同步最新合併場景
+  useEffect(() => {
+    if (!isOpen) {
+      setCloudMode('idle');
+      setCloudError('');
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -80,38 +118,112 @@ export const WebARModal: React.FC<WebARModalProps> = ({
       setQrDataUrl('');
       setArFullUrl('');
       setQrTooLarge(false);
+      setCloudMode('idle');
       return;
     }
 
     let cancelled = false;
-    encodeArScenePayload(scenePayload).then((token) => {
-      if (cancelled) return;
-      const fullUrl = buildArViewerUrl(baseOrigin, token);
-      setArFullUrl(fullUrl);
-      if (fullUrl.length > 2600) {
+
+    const renderQrForUrl = async (url: string) => {
+      setArFullUrl(url);
+      if (url.length > 2600) {
         setQrTooLarge(true);
         setQrDataUrl('');
         return;
       }
       setQrTooLarge(false);
-      QRCode.toDataURL(fullUrl, {
+      const dataUrl = await QRCode.toDataURL(url, {
         width: 220,
         margin: 3,
-        errorCorrectionLevel: 'L',
+        errorCorrectionLevel: 'M',
         color: { dark: '#0f172a', light: '#ffffff' },
-      })
-        .then((url) => {
-          if (!cancelled) setQrDataUrl(url);
-        })
-        .catch(() => {
-          if (!cancelled) setQrDataUrl('');
-        });
-    });
+      });
+      if (!cancelled) setQrDataUrl(dataUrl);
+    };
 
+    const run = async () => {
+      // 1. 優先使用雲端儲存：先快速匯出並上傳 .glb（貼圖限制 1024px 加速），完成立刻顯示 QR Code！
+      //    同時在背景非阻塞補傳 iOS 用 .usdz，完成後自動升級 QR Code 連結
+      if (cloudConfigured && exportRootRef?.current && exportRootRef.current.children.length > 0) {
+        setCloudMode('uploading');
+        setUsdzSyncing(false);
+        setUploadedSizeText('');
+        setCloudError('');
+        setQrDataUrl('');
+        try {
+          const fastArOpts = { maxTextureSize: 1024 };
+          const glbBlob = await exportSceneToGLBBlob(exportRootRef.current, fastArOpts);
+          const sizeLabel =
+            glbBlob.size >= 1024 * 1024
+              ? `${(glbBlob.size / (1024 * 1024)).toFixed(1)} MB`
+              : `${Math.max(1, Math.round(glbBlob.size / 1024))} KB`;
+
+          // 背景同步開始匯出並上傳 USDZ，不阻塞 GLB QR Code 顯示
+          const usdzTask = (async () => {
+            try {
+              const usdzBlob = await exportSceneToUSDZBlob(
+                exportRootRef.current!,
+                fastArOpts
+              );
+              return await uploadArBlobToSupabase(usdzBlob, 'mazyhome-ar.usdz');
+            } catch (uErr) {
+              console.warn('[WebARModal] USDZ upload skipped:', uErr);
+              return undefined;
+            }
+          })();
+
+          const glbPublicUrl = await uploadArBlobToSupabase(
+            glbBlob,
+            'mazyhome-ar.glb'
+          );
+
+          if (cancelled) return;
+          const initialUrl = buildCloudArViewerUrl(baseOrigin, glbPublicUrl);
+          await renderQrForUrl(initialUrl);
+          if (!cancelled) {
+            setUploadedSizeText(sizeLabel);
+            setCloudMode('ready');
+            setUsdzSyncing(true);
+          }
+
+          const usdzPublicUrl = await usdzTask;
+          if (!cancelled) {
+            setUsdzSyncing(false);
+            if (usdzPublicUrl) {
+              const upgradedUrl = buildCloudArViewerUrl(
+                baseOrigin,
+                glbPublicUrl,
+                usdzPublicUrl
+              );
+              await renderQrForUrl(upgradedUrl);
+            }
+          }
+          return;
+        } catch (err) {
+          console.warn('[WebARModal] Cloud AR upload failed, using URL fallback:', err);
+          if (!cancelled) {
+            setUsdzSyncing(false);
+            setCloudError(err instanceof Error ? err.message : String(err));
+            setCloudMode('fallback');
+          }
+        }
+      }
+
+      // 2. 備援模式：壓縮繪製幾何寫入網址 Hash
+      const token = await encodeArScenePayload(scenePayload);
+      if (cancelled) return;
+      const fullUrl = buildArViewerUrl(baseOrigin, token);
+      await renderQrForUrl(fullUrl);
+      if (!cancelled && cloudMode === 'idle') {
+        setCloudMode('fallback');
+      }
+    };
+
+    run();
     return () => {
       cancelled = true;
     };
-  }, [isOpen, baseOrigin, payloadKey, hasSceneContent]);
+  }, [isOpen, baseOrigin, payloadKey, hasSceneContent, cloudConfigured, uploadNonce]);
 
   // 點擊視窗外部自動關閉
   useEffect(() => {
@@ -196,13 +308,27 @@ export const WebARModal: React.FC<WebARModalProps> = ({
             {tr('AR 模型掃描預覽', 'AR Model QR Preview')}
           </h2>
         </div>
-        <button
-          type="button"
-          onClick={onClose}
-          className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
-        >
-          <X className="h-3.5 w-3.5" />
-        </button>
+        <div className="flex items-center gap-1">
+          {cloudConfigured && hasSceneContent && (
+            <button
+              type="button"
+              onClick={() => setUploadNonce((n) => n + 1)}
+              className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-sky-400"
+              title={tr('重新上傳並更新 QR Code', 'Re-upload & refresh QR Code')}
+            >
+              <RefreshCw
+                className={`h-3.5 w-3.5 ${cloudMode === 'uploading' ? 'animate-spin text-sky-400' : ''}`}
+              />
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-lg p-1 text-slate-400 transition hover:bg-slate-800 hover:text-slate-100"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="space-y-3 p-3.5 text-xs">
@@ -213,6 +339,16 @@ export const WebARModal: React.FC<WebARModalProps> = ({
                 '請先建立至少一個 3D 物件或牆體，即可生成 AR 模型掃描碼',
                 'Create at least one 3D object or wall to generate an AR QR code'
               )}
+            </div>
+          ) : cloudMode === 'uploading' ? (
+            <div className="flex h-40 w-full flex-col items-center justify-center gap-2 rounded-lg text-[11px] text-sky-300">
+              <Loader2 className="h-6 w-6 animate-spin" />
+              <span>
+                {tr(
+                  '正在上傳完整合併 GLB / USDZ 雲端模型...',
+                  'Uploading combined GLB / USDZ to cloud...'
+                )}
+              </span>
             </div>
           ) : qrTooLarge ? (
             <div className="flex h-36 w-full items-center justify-center rounded-lg px-3 text-center text-[11px] text-amber-400">
@@ -232,18 +368,40 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               {tr('生成 AR 模型碼中...', 'Encoding AR model...')}
             </div>
           )}
-          <p className="text-center text-[10px] leading-snug text-slate-400">
-            {tr(
-              '掃描後直接開啟目前 3D 空間模型的 AR 實景檢視器',
-              'Scan to open the current 3D model directly in mobile AR viewer'
-            )}
-          </p>
-          {hasImportedModels && (
-            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-center text-[10px] leading-snug text-amber-300">
+
+          {cloudMode === 'ready' ? (
+            <p className="flex items-center gap-1 text-center text-[10px] font-medium text-emerald-400">
+              <Cloud className="h-3 w-3 shrink-0" />
+              {usdzSyncing
+                ? tr(
+                    `已就緒可掃描 (${uploadedSizeText}) · iOS USDZ 背景同步中...`,
+                    `Ready to scan (${uploadedSizeText}) · Syncing iOS USDZ...`
+                  )
+                : tr(
+                    `已上傳完整合併 AR 檔案 (${uploadedSizeText})`,
+                    `Combined AR model ready (${uploadedSizeText})`
+                  )}
+            </p>
+          ) : (
+            <p className="text-center text-[10px] leading-snug text-slate-400">
               {tr(
-                '註：QR Code 僅含繪製造型，含匯入 GLB 的完整合併模型請點下方按鈕下載 .glb / .usdz',
-                'Note: QR encodes drawn geometry only. Use GLB / USDZ below to export with imported GLB models.'
+                '掃描後直接開啟目前 3D 空間模型的 AR 實景檢視器',
+                'Scan to open the current 3D model directly in mobile AR viewer'
               )}
+            </p>
+          )}
+
+          {cloudMode === 'fallback' && hasImportedModels && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-center text-[10px] leading-snug text-amber-300">
+              {cloudError
+                ? tr(
+                    '雲端上傳失敗，已暫時切換為離線幾何 QR 碼（不含匯入 GLB）',
+                    'Cloud upload failed; fallback QR excludes imported GLB.'
+                  )
+                : tr(
+                    '未設定雲端儲存金鑰，QR 僅含繪製造型；完整合併模型請下載下方 .glb / .usdz',
+                    'No cloud storage key set; QR excludes imported GLB.'
+                  )}
             </p>
           )}
         </div>

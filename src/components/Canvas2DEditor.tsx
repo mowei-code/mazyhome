@@ -2236,11 +2236,22 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           Math.abs(rawWorld.x - m.position.x) <= m.widthM / 2 + 0.1 &&
           Math.abs(rawWorld.y - m.position.y) <= m.depthM / 2 + 0.1
         ) {
-          onSelectShape(null);
           onSelectOpening(null);
           onSelectCirculation(null);
           onSelectFurniture(null);
-          onSelectModel(m.id);
+          if (e.shiftKey) {
+            // Shift+點擊匯入 3D 模型時保留目前選取的繪製圖形，方便 Ctrl+G 一起建立群組
+            onSelectModel(m.id);
+          } else if (m.groupId) {
+            const groupedShapeIds = activeFloorShapes
+              .filter((s) => s.groupId === m.groupId && !s.hidden)
+              .map((s) => s.id);
+            onSelectShapes(groupedShapeIds);
+            onSelectModel(m.id);
+          } else {
+            onSelectShape(null);
+            onSelectModel(m.id);
+          }
           setIsMovingModel(true);
           return;
         }
@@ -2268,13 +2279,22 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       onSelectOpening(null);
       onSelectCirculation(null);
       onSelectFurniture(null);
-      onSelectModel(null);
+      if (!e.shiftKey && !(hit && hit.groupId && selectedModelId)) {
+        onSelectModel(null);
+      }
       if (hit) {
         const targetIds = hit.groupId
           ? activeFloorShapes
               .filter((s) => s.groupId === hit.groupId && !s.hidden)
               .map((s) => s.id)
           : [hit.id];
+
+        if (hit.groupId) {
+          const groupedModel = importedModels.find(
+            (m) => m.groupId === hit.groupId && !m.hidden
+          );
+          if (groupedModel) onSelectModel(groupedModel.id);
+        }
 
         if (e.shiftKey) {
           const currentSet = new Set(

@@ -6,6 +6,7 @@ import { SceneCanvas } from './components/SceneCanvas';
 import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
+import { Export3DModal } from './components/modals/Export3DModal';
 import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
 import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
@@ -80,7 +81,13 @@ import {
 import { getPolygonBounds, translatePolygonToCenter } from './utils/geometry2d';
 import versionInfo from './version.json';
 import type { WallSnapResult } from './utils/openingPlacement';
-import { exportSceneToGLB, exportSceneToUSDZ } from './utils/exporters';
+import {
+  exportSceneToGLB,
+  exportSceneToOBJ,
+  exportSceneToUSDZ,
+  type Export3DFormat,
+  type Export3DOptions,
+} from './utils/exporters';
 import { isArViewerMode } from './utils/arShare';
 
 export function App() {
@@ -308,6 +315,7 @@ export function App() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
+  const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [arViewerActive, setArViewerActive] = useState<{
     open: boolean;
     direct: boolean;
@@ -557,6 +565,26 @@ export function App() {
       const moveSet = new Set(
         selectedIds.includes(id) && selectedIds.length > 1 ? selectedIds : [id]
       );
+      const movedGroupIds = new Set(
+        shapes
+          .filter((s) => moveSet.has(s.id) && s.groupId)
+          .map((s) => s.groupId!)
+      );
+      if (movedGroupIds.size > 0 && (deltaX !== 0 || deltaY !== 0)) {
+        setImportedModels((prev) =>
+          prev.map((m) =>
+            m.groupId && movedGroupIds.has(m.groupId)
+              ? {
+                  ...m,
+                  position: {
+                    x: Number((m.position.x + deltaX).toFixed(3)),
+                    y: Number((m.position.y + deltaY).toFixed(3)),
+                  },
+                }
+              : m
+          )
+        );
+      }
       if (!commit) {
         if (!moveStartSnapshotRef.current) {
           moveStartSnapshotRef.current = shapes;
@@ -1532,27 +1560,36 @@ export function App() {
     setStatusMessage(isEnRef.current ? 'Created new project' : '已建立全新專案');
   }, []);
 
-  /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示 */
+  /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示（支援繪製圖形與匯入 GLB 共同編組） */
   const handleGroupSelected = useCallback(() => {
-    if (selectedIds.length < 2) {
+    const hasModelInSel = Boolean(selectedModelId);
+    const totalCount = selectedIds.length + (hasModelInSel ? 1 : 0);
+    if (totalCount < 2) {
       setStatusMessage(
         isEnRef.current
-          ? 'Hold Shift and select 2+ objects to group'
-          : '請先按住 Shift 點擊選取 2 個以上物件再建立群組'
+          ? 'Hold Shift and select 2+ objects (or shape + GLB) to group'
+          : '請先按住 Shift 點擊選取 2 個以上物件（含匯入 GLB 模型）再建立群組'
       );
       return;
     }
     const gid = `grp-${Date.now()}`;
     const setIds = new Set(selectedIds);
-    commitShapes(
-      shapes.map((s) => (setIds.has(s.id) ? { ...s, groupId: gid } : s))
-    );
+    if (setIds.size > 0) {
+      commitShapes(
+        shapes.map((s) => (setIds.has(s.id) ? { ...s, groupId: gid } : s))
+      );
+    }
+    if (selectedModelId) {
+      setImportedModels((prev) =>
+        prev.map((m) => (m.id === selectedModelId ? { ...m, groupId: gid } : m))
+      );
+    }
     setStatusMessage(
       isEnRef.current
-        ? `Grouped ${selectedIds.length} objects`
-        : `已將 ${selectedIds.length} 個物件建立群組`
+        ? `Grouped ${totalCount} objects`
+        : `已將 ${totalCount} 個物件建立群組`
     );
-  }, [selectedIds, shapes, commitShapes]);
+  }, [selectedIds, selectedModelId, shapes, commitShapes]);
 
   const handleUngroupSelected = useCallback(() => {
     const gids = new Set(
@@ -1563,14 +1600,23 @@ export function App() {
     if (gids.size === 0 && selectedShape?.groupId) {
       gids.add(selectedShape.groupId);
     }
+    if (selectedModelId) {
+      const m = importedModels.find((item) => item.id === selectedModelId);
+      if (m?.groupId) gids.add(m.groupId);
+    }
     if (gids.size === 0) return;
     commitShapes(
       shapes.map((s) =>
         s.groupId && gids.has(s.groupId) ? { ...s, groupId: undefined } : s
       )
     );
+    setImportedModels((prev) =>
+      prev.map((m) =>
+        m.groupId && gids.has(m.groupId) ? { ...m, groupId: undefined } : m
+      )
+    );
     setStatusMessage(isEnRef.current ? 'Ungrouped objects' : '已解散群組');
-  }, [selectedIds, selectedShape, shapes, commitShapes]);
+  }, [selectedIds, selectedShape, selectedModelId, importedModels, shapes, commitShapes]);
 
   const handleMoveLayer = useCallback(
     (dir: 'front' | 'back') => {
@@ -2159,7 +2205,10 @@ export function App() {
     };
   }, []);
 
-  const handleExport = async (format: 'glb' | 'usdz') => {
+  const handleExport = async (
+    format: Export3DFormat,
+    options: Export3DOptions = {}
+  ) => {
     if (!exportRootRef.current) {
       setStatusMessage(
         isEnRef.current
@@ -2169,27 +2218,51 @@ export function App() {
       return;
     }
 
-    setIsExporting(format);
+    const mappedFormat: 'glb' | 'usdz' = format === 'usdz' ? 'usdz' : 'glb';
+    setIsExporting(mappedFormat);
     setStatusMessage(
       isEnRef.current
-        ? format === 'glb'
-          ? 'Exporting .glb model...'
-          : 'Exporting .usdz model...'
-        : format === 'glb'
-          ? '正在匯出 .glb 模型...'
-          : '正在匯出 .usdz 模型...'
+        ? `Exporting .${format} model...`
+        : `正在匯出 .${format} 模型...`
     );
 
     try {
-      if (format === 'glb') {
-        await exportSceneToGLB(exportRootRef.current, 'mazyhome-model.glb');
+      if (format === 'glb' || format === 'fbx' || format === 'gltf') {
+        await exportSceneToGLB(
+          exportRootRef.current,
+          'mazyhome-model.glb',
+          options
+        );
         setStatusMessage(
           isEnRef.current
-            ? 'Successfully exported mazyhome-model.glb'
-            : '已成功匯出 mazyhome-model.glb'
+            ? format === 'fbx'
+              ? 'Exported mazyhome-model.glb (compatible for FBX workflows)'
+              : 'Successfully exported mazyhome-model.glb'
+            : format === 'fbx'
+              ? '已匯出高相容性 mazyhome-model.glb（可匯入 FBX 工作流）'
+              : '已成功匯出 mazyhome-model.glb'
+        );
+      } else if (format === 'obj' || format === 'dae') {
+        await exportSceneToOBJ(
+          exportRootRef.current,
+          'mazyhome-model.obj',
+          options
+        );
+        setStatusMessage(
+          isEnRef.current
+            ? format === 'dae'
+              ? 'Exported mazyhome-model.obj (compatible for DAE/SketchUp workflows)'
+              : 'Successfully exported mazyhome-model.obj'
+            : format === 'dae'
+              ? '已匯出高相容性 mazyhome-model.obj（可匯入 SketchUp / DAE 工作流）'
+              : '已成功匯出 mazyhome-model.obj'
         );
       } else {
-        await exportSceneToUSDZ(exportRootRef.current, 'mazyhome-model.usdz');
+        await exportSceneToUSDZ(
+          exportRootRef.current,
+          'mazyhome-model.usdz',
+          options
+        );
         setStatusMessage(
           isEnRef.current
             ? 'Successfully exported mazyhome-model.usdz'
@@ -2462,6 +2535,8 @@ export function App() {
         hasAiKey={hasAiKey}
         onOpenAbout={() => setIsAboutOpen(true)}
         onOpenWebAR={() => setIsWebAROpen(true)}
+        onOpenExportModal={() => setIsExportModalOpen(true)}
+        isExportModalOpen={isExportModalOpen}
       />
 
       {/* 全螢幕左右分割主工作區（嚴禁卸載 Canvas，使用 CSS hidden 保留完整狀態） */}
@@ -2563,11 +2638,31 @@ export function App() {
             onMoveOpening={handleMoveOpening}
             onMoveCirculation={handleMoveCirculation}
             onMoveFurniture={handleMoveFurniture}
-            onMoveModel={(id, position) =>
+            onMoveModel={(id, position) => {
+              const target = importedModels.find((m) => m.id === id);
+              if (target) {
+                const dx = position.x - target.position.x;
+                const dy = position.y - target.position.y;
+                if (target.groupId && (dx !== 0 || dy !== 0)) {
+                  replaceCurrentShapes((curr) =>
+                    curr.map((s) =>
+                      s.groupId === target.groupId
+                        ? {
+                            ...s,
+                            points: s.points.map((pt) => ({
+                              x: Number((pt.x + dx).toFixed(3)),
+                              y: Number((pt.y + dy).toFixed(3)),
+                            })),
+                          }
+                        : s
+                    )
+                  );
+                }
+              }
               setImportedModels((prev) =>
                 prev.map((m) => (m.id === id ? { ...m, position } : m))
-              )
-            }
+              );
+            }}
             onAddSlabCutout={handleAddSlabCutout}
             onChangeTool={(tool) => {
               setPendingOpeningPreset(null);
@@ -3077,6 +3172,13 @@ export function App() {
 
       {/* 彈窗模組：關於 / WebAR / AI 渲染 */}
       <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+      <Export3DModal
+        isOpen={isExportModalOpen}
+        isExporting={isExporting !== null}
+        onClose={() => setIsExportModalOpen(false)}
+        onExport={handleExport}
+        onOpenWebAR={() => setIsWebAROpen(true)}
+      />
       <WebARModal
         isOpen={isWebAROpen}
         scenePayload={{
@@ -3094,6 +3196,7 @@ export function App() {
           furnitures.length > 0 ||
           importedModels.length > 0
         }
+        hasImportedModels={importedModels.length > 0}
         onClose={() => setIsWebAROpen(false)}
         onOpenDirectPreview={() => {
           setIsWebAROpen(false);

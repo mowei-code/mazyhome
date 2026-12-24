@@ -12,6 +12,7 @@ interface WebARModalProps {
   isOpen: boolean;
   scenePayload: ArScenePayload;
   hasSceneContent: boolean;
+  hasImportedModels?: boolean;
   onClose: () => void;
   onOpenDirectPreview: () => void;
   onExportGLB: () => void;
@@ -50,6 +51,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
   isOpen,
   scenePayload,
   hasSceneContent,
+  hasImportedModels = false,
   onClose,
   onOpenDirectPreview,
   onExportGLB,
@@ -236,6 +238,14 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               'Scan to open the current 3D model directly in mobile AR viewer'
             )}
           </p>
+          {hasImportedModels && (
+            <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-center text-[10px] leading-snug text-amber-300">
+              {tr(
+                '註：QR Code 僅含繪製造型，含匯入 GLB 的完整合併模型請點下方按鈕下載 .glb / .usdz',
+                'Note: QR encodes drawn geometry only. Use GLB / USDZ below to export with imported GLB models.'
+              )}
+            </p>
+          )}
         </div>
 
         <div className="space-y-1">

@@ -42,7 +42,6 @@ import {
   Scan,
   Scissors,
   Settings,
-  Shapes,
   Sparkles,
   Sun,
   Trash2,
@@ -148,6 +147,8 @@ interface TopMenuBarProps {
   hasAiKey?: boolean;
   onOpenAbout: () => void;
   onOpenWebAR: () => void;
+  onOpenExportModal: () => void;
+  isExportModalOpen?: boolean;
 }
 
 type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | 'about' | null;
@@ -221,6 +222,8 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   hasAiKey = false,
   onOpenAbout: _onOpenAbout,
   onOpenWebAR,
+  onOpenExportModal,
+  isExportModalOpen = false,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [settingsSubmenu, setSettingsSubmenu] = useState<'snap' | 'unit' | null>(
@@ -360,24 +363,36 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         <div className="flex shrink-0 items-center rounded-lg border border-slate-700/80 bg-slate-950/70 p-0.5 text-[11px]">
           <button
             type="button"
-            onClick={() => onSwitchMode('shape')}
-            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
-              appMode === 'shape'
-                ? 'bg-indigo-600 text-white shadow-sm'
-                : 'text-slate-400 hover:text-slate-200'
+            onClick={onOpenExportModal}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-0.5 font-medium transition ${
+              isExportModalOpen
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
             }`}
+            title={
+              isEn
+                ? 'One-click Export 3D / AR Model (GLB, USDZ, OBJ, FBX, DAE)'
+                : '一鍵匯出 3D / AR 模型（GLB / USDZ / OBJ / FBX / DAE）'
+            }
           >
-            <Shapes className="h-3 w-3 shrink-0" />
-            {t.modeShape}
+            <Download className="h-3 w-3 shrink-0" />
+            <span>{isEn ? 'AR Export' : 'AR 輸出'}</span>
           </button>
           <button
             type="button"
-            onClick={() => onSwitchMode('architecture')}
+            onClick={() =>
+              onSwitchMode(appMode === 'architecture' ? 'shape' : 'architecture')
+            }
             className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2 py-0.5 font-medium transition ${
               appMode === 'architecture'
                 ? 'bg-amber-600 text-white shadow-sm'
                 : 'text-slate-400 hover:text-slate-200'
             }`}
+            title={
+              isEn
+                ? 'Toggle Architecture Direct Wall Mode'
+                : '切換建築格局直接畫牆模式'
+            }
           >
             <Building2 className="h-3 w-3 shrink-0" />
             {t.modeArch}

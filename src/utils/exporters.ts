@@ -1,7 +1,22 @@
 import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
+import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+
+export type Export3DFormat = 'glb' | 'gltf' | 'usdz' | 'obj' | 'fbx' | 'dae';
+
+export interface Export3DOptions {
+  includeHidden?: boolean;
+  mergeCoplanar?: boolean;
+  exportOutlines?: boolean;
+  embedTextures?: boolean;
+  maxTextureSize?: number;
+  textureFormat?: 'webp-png' | 'png' | 'jpeg';
+  dracoCompression?: boolean;
+  dracoLevel?: number;
+  includeAnimations?: boolean;
+}
 
 /** 觸發瀏覽器下載二進位檔案 */
 function triggerDownload(blob: Blob, filename: string): void {
@@ -16,14 +31,67 @@ function triggerDownload(blob: Blob, filename: string): void {
   setTimeout(() => URL.revokeObjectURL(url), 1500);
 }
 
+function subtreeHasSkinnedMesh(obj: THREE.Object3D): boolean {
+  let found = false;
+  obj.traverse((n) => {
+    if ((n as THREE.SkinnedMesh).isSkinnedMesh) found = true;
+  });
+  return found;
+}
+
+/**
+ * 複製單一樓層群組內的每個子物件：
+ * - 若子物件含有 SkinnedMesh（骨架動畫 GLB/FBX），僅對該子物件使用 SkeletonUtils.clone
+ * - 一般繪製圖形與牆體使用標準 clone(true)，避免跨兄弟節點骨架克隆導致匯入模型遺失
+ */
+function cloneFloorChildSafely(
+  floorObj: THREE.Object3D,
+  includeAnimations: boolean,
+  seenClipUuids: Set<string>,
+  animations: THREE.AnimationClip[]
+): THREE.Object3D {
+  const floorClone = new THREE.Group();
+  floorClone.name = floorObj.name;
+  floorClone.position.copy(floorObj.position);
+  floorClone.rotation.copy(floorObj.rotation);
+  floorClone.scale.copy(floorObj.scale);
+  floorClone.visible = floorObj.visible;
+
+  for (const child of floorObj.children) {
+    if (includeAnimations) {
+      child.traverse((origNode) => {
+        const nodeAnims = origNode.userData?.animations;
+        if (Array.isArray(nodeAnims)) {
+          for (const clip of nodeAnims) {
+            if (clip instanceof THREE.AnimationClip && !seenClipUuids.has(clip.uuid)) {
+              seenClipUuids.add(clip.uuid);
+              animations.push(clip);
+            }
+          }
+        }
+      });
+    }
+
+    const clonedChild = subtreeHasSkinnedMesh(child)
+      ? cloneSkinned(child)
+      : child.clone(true);
+    floorClone.add(clonedChild);
+  }
+
+  return floorClone;
+}
+
 /**
  * 驗證並建構純淨的匯出群組：
- * - 僅允許 export-root 內的使用者模型
- * - 嚴禁包含燈光、座標軸、網格地板或相機
+ * - 僅允許 export-root 內的使用者模型（含繪製牆體/造型與匯入的 GLB/FBX/USDZ 模型）
+ * - 嚴禁包含燈光、座標軸、網格地板、相機與選取線框輔助體
  * - 過濾空幾何體避免 glTF accessor 產生 Infinity/NaN
- * - 強制確認材質皆為 MeshStandardMaterial 或 MeshPhysicalMaterial
+ * - 若匯入模型含非標準材質，自動轉換為 MeshStandardMaterial 確保成功匯出
  */
-function prepareExportGroup(exportRoot: THREE.Group): {
+function prepareExportGroup(
+  exportRoot: THREE.Group,
+  options: Export3DOptions = {}
+): {
   cleanGroup: THREE.Group;
   animations: THREE.AnimationClip[];
 } {
@@ -35,37 +103,56 @@ function prepareExportGroup(exportRoot: THREE.Group): {
     throw new Error('目前場景中沒有任何可匯出的 3D 模型。');
   }
 
+  exportRoot.updateMatrixWorld(true);
+
+  const includeHidden = Boolean(options.includeHidden);
+  const embedTextures = options.embedTextures !== false;
+  const includeAnimations = options.includeAnimations !== false;
+
   const cleanGroup = new THREE.Group();
   cleanGroup.name = 'MazyHomeScene';
   const animations: THREE.AnimationClip[] = [];
+  const seenClipUuids = new Set<string>();
 
   exportRoot.children.forEach((child) => {
-    // 收集原始子樹上的所有 AnimationClip（支援 SkinnedMesh 與普通動畫）
-    let hasSkinnedMesh = false;
-    child.traverse((origNode) => {
-      if ((origNode as THREE.SkinnedMesh).isSkinnedMesh) {
-        hasSkinnedMesh = true;
-      }
-      const nodeAnims = origNode.userData?.animations;
-      if (Array.isArray(nodeAnims)) {
-        for (const clip of nodeAnims) {
-          if (clip instanceof THREE.AnimationClip) {
-            animations.push(clip);
-          }
-        }
-      }
-    });
+    const cloned =
+      child instanceof THREE.Group && !subtreeHasSkinnedMesh(child) && child.children.length > 0
+        ? cloneFloorChildSafely(child, includeAnimations, seenClipUuids, animations)
+        : (() => {
+            // 若該層內含 SkinnedMesh，仍逐子物件獨立克隆，確保一般繪製物件與匯入 GLB 皆完整保留
+            if (child instanceof THREE.Group && child.children.length > 0) {
+              return cloneFloorChildSafely(child, includeAnimations, seenClipUuids, animations);
+            }
+            if (includeAnimations) {
+              child.traverse((origNode) => {
+                const nodeAnims = origNode.userData?.animations;
+                if (Array.isArray(nodeAnims)) {
+                  for (const clip of nodeAnims) {
+                    if (
+                      clip instanceof THREE.AnimationClip &&
+                      !seenClipUuids.has(clip.uuid)
+                    ) {
+                      seenClipUuids.add(clip.uuid);
+                      animations.push(clip);
+                    }
+                  }
+                }
+              });
+            }
+            return subtreeHasSkinnedMesh(child)
+              ? cloneSkinned(child)
+              : child.clone(true);
+          })();
 
-    const cloned = hasSkinnedMesh ? cloneSkinned(child) : child.clone(true);
-
-    // 過濾掉任何非模型輔助節點（燈光、相機、GridHelper、AxesHelper、空幾何等）
+    // 過濾掉任何非模型輔助節點（燈光、相機、GridHelper、AxesHelper、選取框、空幾何等）
     const toRemove: THREE.Object3D[] = [];
     cloned.traverse((node) => {
-      // 確保因俯視自動隱藏的天花板在匯出時恢復完整實體
-      if (node.name.includes('天花板')) {
+      if (node.name.includes('天花板') || includeHidden) {
         node.visible = true;
       }
       if (
+        node.userData?.isExportHelper ||
+        node.name === '__selection-helper__' ||
         node instanceof THREE.Light ||
         node instanceof THREE.Camera ||
         node instanceof THREE.GridHelper ||
@@ -85,16 +172,42 @@ function prepareExportGroup(exportRoot: THREE.Group): {
         const materials = Array.isArray(node.material)
           ? node.material
           : [node.material];
-        for (const mat of materials) {
+
+        const nextMaterials = materials.map((mat) => {
+          let stdMat: THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial;
           if (
-            !(mat instanceof THREE.MeshStandardMaterial) &&
-            !(mat instanceof THREE.MeshPhysicalMaterial)
+            mat instanceof THREE.MeshStandardMaterial ||
+            mat instanceof THREE.MeshPhysicalMaterial
           ) {
-            throw new Error(
-              `物件 "${node.name || '未命名'}" 使用了不相容的材質，必須為 MeshStandardMaterial 或 MeshPhysicalMaterial。`
-            );
+            stdMat = embedTextures ? mat : mat.clone();
+          } else {
+            const anyMat = mat as THREE.MeshBasicMaterial;
+            stdMat = new THREE.MeshStandardMaterial({
+              color: anyMat?.color ?? '#cbd5e1',
+              map: embedTextures ? (anyMat?.map ?? null) : null,
+              roughness: 0.65,
+              metalness: 0.1,
+              transparent: Boolean(anyMat?.transparent),
+              opacity: anyMat?.opacity ?? 1,
+              side: anyMat?.side ?? THREE.FrontSide,
+            });
           }
-        }
+
+          if (!embedTextures) {
+            stdMat.map = null;
+            stdMat.bumpMap = null;
+            stdMat.normalMap = null;
+            stdMat.roughnessMap = null;
+            stdMat.metalnessMap = null;
+            stdMat.aoMap = null;
+            stdMat.emissiveMap = null;
+          }
+          return stdMat;
+        });
+
+        node.material = Array.isArray(node.material)
+          ? nextMaterials
+          : nextMaterials[0];
       }
     });
 
@@ -142,17 +255,18 @@ function downgradePhysicalToStandard(root: THREE.Object3D): void {
 
 /** 匯出為 .glb 二進位 Blob（供下載或 WebAR model-viewer 使用） */
 export async function exportSceneToGLBBlob(
-  exportRoot: THREE.Group
+  exportRoot: THREE.Group,
+  options: Export3DOptions = {}
 ): Promise<Blob> {
-  const { cleanGroup, animations } = prepareExportGroup(exportRoot);
+  const { cleanGroup, animations } = prepareExportGroup(exportRoot, options);
   const exporter = new GLTFExporter();
 
   // 注意：three.js GLTFExporter 會檢查 options.animations.length，不可傳入 undefined
   const result = await exporter.parseAsync(cleanGroup, {
     binary: true,
-    onlyVisible: true,
-    maxTextureSize: 2048,
-    animations,
+    onlyVisible: !options.includeHidden,
+    maxTextureSize: options.maxTextureSize ?? 2048,
+    animations: options.includeAnimations === false ? [] : animations,
   });
 
   if (result instanceof ArrayBuffer) {
@@ -164,17 +278,40 @@ export async function exportSceneToGLBBlob(
 /** 匯出為 .glb 格式（完整保留動畫片段與骨架綁定） */
 export async function exportSceneToGLB(
   exportRoot: THREE.Group,
-  filename = 'mazyhome-model.glb'
+  filename = 'mazyhome-model.glb',
+  options: Export3DOptions = {}
 ): Promise<void> {
-  const blob = await exportSceneToGLBBlob(exportRoot);
+  const blob = await exportSceneToGLBBlob(exportRoot, options);
+  triggerDownload(blob, filename);
+}
+
+/** 匯出為 .gltf JSON 文字格式 */
+export async function exportSceneToGLTF(
+  exportRoot: THREE.Group,
+  filename = 'mazyhome-model.gltf',
+  options: Export3DOptions = {}
+): Promise<void> {
+  const { cleanGroup, animations } = prepareExportGroup(exportRoot, options);
+  const exporter = new GLTFExporter();
+
+  const result = await exporter.parseAsync(cleanGroup, {
+    binary: false,
+    onlyVisible: !options.includeHidden,
+    maxTextureSize: options.maxTextureSize ?? 2048,
+    animations: options.includeAnimations === false ? [] : animations,
+  });
+
+  const json = JSON.stringify(result, null, 2);
+  const blob = new Blob([json], { type: 'model/gltf+json' });
   triggerDownload(blob, filename);
 }
 
 /** 匯出為 .usdz 二進位 Blob（供下載或 iOS AR Quick Look 使用） */
 export async function exportSceneToUSDZBlob(
-  exportRoot: THREE.Group
+  exportRoot: THREE.Group,
+  options: Export3DOptions = {}
 ): Promise<Blob> {
-  const { cleanGroup } = prepareExportGroup(exportRoot);
+  const { cleanGroup } = prepareExportGroup(exportRoot, options);
   downgradePhysicalToStandard(cleanGroup);
   const exporter = new USDZExporter();
 
@@ -185,8 +322,22 @@ export async function exportSceneToUSDZBlob(
 /** 匯出為 .usdz 格式（相容 iOS Quick Look 與其他 3D 軟體） */
 export async function exportSceneToUSDZ(
   exportRoot: THREE.Group,
-  filename = 'mazyhome-model.usdz'
+  filename = 'mazyhome-model.usdz',
+  options: Export3DOptions = {}
 ): Promise<void> {
-  const blob = await exportSceneToUSDZBlob(exportRoot);
+  const blob = await exportSceneToUSDZBlob(exportRoot, options);
+  triggerDownload(blob, filename);
+}
+
+/** 匯出為 Wavefront .obj 格式 */
+export async function exportSceneToOBJ(
+  exportRoot: THREE.Group,
+  filename = 'mazyhome-model.obj',
+  options: Export3DOptions = {}
+): Promise<void> {
+  const { cleanGroup } = prepareExportGroup(exportRoot, options);
+  const exporter = new OBJExporter();
+  const text = exporter.parse(cleanGroup);
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
   triggerDownload(blob, filename);
 }

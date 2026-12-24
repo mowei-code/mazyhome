@@ -851,7 +851,10 @@ export interface ImportedModelItem {
   playbackSpeed: number;
   currentTime: number;
   duration: number;
+  /** 隱藏狀態 */
   hidden?: boolean;
+  /** 群組 ID（Ctrl+G 與繪製圖形共同編組） */
+  groupId?: string;
   /** 模型內部子組件清單與單獨覆寫設定 */
   parts?: ModelPartInfo[];
   partOverrides?: Record<string, ModelPartOverride>;

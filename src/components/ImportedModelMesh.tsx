@@ -150,9 +150,7 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
         box.getCenter(center);
         root.position.set(-center.x, -box.min.y, -center.z);
 
-        // 掛載動畫片段至根物件，供 exporters.ts 匯出 GLB 時完整保留
-        root.userData.animations = anims;
-
+        // 僅於外層 groupRef 掛載動畫片段（避免重複收集 clips 導致 GLB 動畫異常）
         setLoadedScene(root);
         setClips(anims);
         if (onPartsDetected && detectedParts.length > 0) {
@@ -342,7 +340,11 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
     >
       <primitive object={loadedScene} />
       {isSelected && !selectedPartId && (
-        <mesh position={[0, item.heightM / (2 * item.scale), 0]}>
+        <mesh
+          name="__selection-helper__"
+          userData={{ isExportHelper: true }}
+          position={[0, item.heightM / (2 * item.scale), 0]}
+        >
           <boxGeometry
             args={[
               item.widthM / item.scale + 0.08,

@@ -453,7 +453,7 @@ export const DEFAULT_FLOORING_CONFIG: FlooringConfig = {
 };
 
 export const DEFAULT_CEILING_CONFIG: CeilingConfig = {
-  enabled: true,
+  enabled: false,
   style: 'flat',
   thicknessCm: 10,
   heightOffsetCm: 0,

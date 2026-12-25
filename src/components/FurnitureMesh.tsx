@@ -1,11 +1,129 @@
-import React, { useEffect, useRef } from 'react';
+import React, { Component, Suspense, useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { ThreeEvent } from '@react-three/fiber';
+import { useGLTF } from '@react-three/drei';
 import {
   FURNITURE_MATERIAL_OPTIONS,
   type FloorLevel,
   type FurnitureItem,
+  type FurnitureType,
 } from '../types/scene';
+
+/** 內建精緻 GLB 家具對照表（來自 MazyDesign 資源庫，載入失敗或未覆蓋型號自動退回程序化模型） */
+const FURNITURE_GLB_MAP: Partial<Record<FurnitureType, string>> = {
+  'sofa-3': '/models/furniture/Safa01.glb',
+  'sofa-2': '/models/furniture/Safa01.glb',
+  'tv-stand': '/models/furniture/tv_set01.glb',
+  'double-bed': '/models/furniture/bed01.glb',
+  'single-bed': '/models/furniture/bed01.glb',
+  armchair: '/models/furniture/chair_sheen.glb',
+  'office-chair': '/models/furniture/chair_room.glb',
+  'conference-table': '/models/furniture/meeting_table.glb',
+  toilet: '/models/furniture/Toilet.glb',
+};
+
+interface GlbErrorBoundaryProps {
+  fallback: React.ReactNode;
+  children: React.ReactNode;
+}
+
+class GlbErrorBoundary extends Component<
+  GlbErrorBoundaryProps,
+  { hasError: boolean }
+> {
+  constructor(props: GlbErrorBoundaryProps) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError() {
+    return { hasError: true };
+  }
+  render() {
+    if (this.state.hasError) return this.props.fallback;
+    return this.props.children;
+  }
+}
+
+interface GlbFurnitureInstanceProps {
+  url: string;
+  targetW: number;
+  targetD: number;
+  targetH: number;
+  isSelected: boolean;
+  wireframe: boolean;
+}
+
+const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
+  url,
+  targetW,
+  targetD,
+  targetH,
+  isSelected,
+  wireframe,
+}) => {
+  const { scene } = useGLTF(url);
+
+  const normalized = useMemo(() => {
+    const clone = scene.clone(true);
+    clone.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(clone);
+    const size = new THREE.Vector3();
+    const center = new THREE.Vector3();
+    box.getSize(size);
+    box.getCenter(center);
+
+    const sx = size.x > 0.001 ? targetW / size.x : 1;
+    const sz = size.z > 0.001 ? targetD / size.z : 1;
+    const sy = size.y > 0.001 ? targetH / size.y : 1;
+    const uniformScale = Math.min(sx, sz, Math.max(sx, sz, sy));
+
+    clone.scale.set(uniformScale, uniformScale, uniformScale);
+    clone.position.set(
+      -center.x * uniformScale,
+      -box.min.y * uniformScale,
+      -center.z * uniformScale
+    );
+
+    clone.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        mesh.castShadow = true;
+        mesh.receiveShadow = true;
+        if (mesh.material) {
+          if (Array.isArray(mesh.material)) {
+            mesh.material = mesh.material.map((m) => m.clone());
+          } else {
+            mesh.material = mesh.material.clone();
+          }
+        }
+      }
+    });
+
+    return clone;
+  }, [scene, targetW, targetD, targetH]);
+
+  useEffect(() => {
+    normalized.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mat = (child as THREE.Mesh).material;
+        const apply = (m: THREE.Material) => {
+          if ('wireframe' in m) {
+            (m as THREE.MeshStandardMaterial).wireframe = Boolean(wireframe);
+          }
+          if ('emissive' in m) {
+            const std = m as THREE.MeshStandardMaterial;
+            std.emissive.set(isSelected ? '#312e81' : '#000000');
+            std.emissiveIntensity = isSelected ? 0.25 : 0;
+          }
+        };
+        if (Array.isArray(mat)) mat.forEach(apply);
+        else if (mat) apply(mat);
+      }
+    });
+  }, [normalized, isSelected, wireframe]);
+
+  return <primitive object={normalized} />;
+};
 
 interface FurnitureMeshProps {
   item: FurnitureItem;
@@ -857,6 +975,9 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
     }
   };
 
+  const glbUrl = FURNITURE_GLB_MAP[item.type];
+  const fallbackBody = renderBody();
+
   return (
     <group
       ref={groupRef}
@@ -865,7 +986,22 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
       rotation={[0, rotY, 0]}
       onClick={handleClick}
     >
-      {renderBody()}
+      {glbUrl ? (
+        <GlbErrorBoundary fallback={fallbackBody}>
+          <Suspense fallback={fallbackBody}>
+            <GlbFurnitureInstance
+              url={glbUrl}
+              targetW={w}
+              targetD={d}
+              targetH={h}
+              isSelected={isSelected}
+              wireframe={wireframe}
+            />
+          </Suspense>
+        </GlbErrorBoundary>
+      ) : (
+        fallbackBody
+      )}
     </group>
   );
 };

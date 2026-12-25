@@ -55,11 +55,66 @@ export function drawFurnitureSymbol(
   ctx.lineWidth = 1;
   switch (item.type) {
     case 'sofa-3':
+    case 'sofa-2':
     case 'armchair': {
       // 靠背線與左右扶手
       ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx * 0.24);
       ctx.strokeRect(-wPx / 2, -dPx / 2, wPx * 0.14, dPx);
       ctx.strokeRect(wPx / 2 - wPx * 0.14, -dPx / 2, wPx * 0.14, dPx);
+      break;
+    }
+    case 'l-sofa': {
+      // L 型轉角沙發：後背 + 單側貴妃躺椅延伸
+      const mainD = dPx * 0.52;
+      ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, mainD * 0.28);
+      ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, mainD);
+      ctx.strokeRect(wPx * 0.16, -dPx / 2, wPx * 0.34, dPx);
+      break;
+    }
+    case 'shoe-cabinet':
+    case 'bookshelf': {
+      // 層板/門縫分隔線
+      ctx.beginPath();
+      ctx.moveTo(-wPx / 2, -dPx * 0.18);
+      ctx.lineTo(wPx / 2, -dPx * 0.18);
+      ctx.moveTo(0, -dPx / 2);
+      ctx.lineTo(0, dPx / 2);
+      ctx.stroke();
+      break;
+    }
+    case 'desk': {
+      // 桌面與抽屜櫃線
+      ctx.strokeRect(wPx * 0.18, -dPx / 2, wPx * 0.32, dPx);
+      break;
+    }
+    case 'office-chair': {
+      // 圓形/弧形椅背示意
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(wPx, dPx) * 0.38, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-wPx * 0.32, -dPx * 0.34);
+      ctx.lineTo(wPx * 0.32, -dPx * 0.34);
+      ctx.stroke();
+      break;
+    }
+    case 'round-dining-set': {
+      // 圓餐桌與四椅位置
+      const r = Math.min(wPx, dPx) * 0.32;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'washing-machine': {
+      // 滾筒/上掀圓圈示意
+      ctx.beginPath();
+      ctx.arc(0, dPx * 0.04, Math.min(wPx, dPx) * 0.3, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(-wPx / 2, -dPx * 0.3);
+      ctx.lineTo(wPx / 2, -dPx * 0.3);
+      ctx.stroke();
       break;
     }
     case 'double-bed':

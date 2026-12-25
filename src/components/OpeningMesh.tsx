@@ -106,26 +106,74 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         );
       })()}
 
-      {/* 雙開拉門（雙片玻璃門扇 + 中央分隔框） */}
-      {opening.type === 'double-door' && (
-        <group name="雙開拉門扇">
-          <mesh position={[0, (h - frameThick) / 2, 0]} castShadow name="中梃">
-            <boxGeometry args={[0.04, h - frameThick, 0.05]} />
-            <meshStandardMaterial color={frameColor} roughness={0.5} metalness={0.3} />
-          </mesh>
-          <mesh position={[0, (h - frameThick) / 2, 0]} name="拉門玻璃">
-            <boxGeometry args={[w - frameThick * 2, h - frameThick, 0.015]} />
-            <meshPhysicalMaterial
-              color="#bae6fd"
-              roughness={0.08}
-              metalness={0.05}
-              transparent
-              opacity={0.35}
-              clearcoat={0.8}
-            />
-          </mesh>
-        </group>
-      )}
+      {/* 雙開門（雙扇木門微縫 + 門把） */}
+      {opening.type === 'double-door' && (() => {
+        const leafW = Math.max(0.2, (w - frameThick * 2) / 2);
+        const leafH = Math.max(0.2, h - frameThick);
+        return (
+          <group name="雙開門扇">
+            <mesh position={[-leafW / 2 - 0.005, leafH / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
+              <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+            </mesh>
+            <mesh position={[leafW / 2 + 0.005, leafH / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
+              <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+            </mesh>
+            <mesh position={[-0.08, leafH * 0.46, 0.035]} castShadow>
+              <sphereGeometry args={[0.022, 10, 10]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
+            </mesh>
+            <mesh position={[0.08, leafH * 0.46, 0.035]} castShadow>
+              <sphereGeometry args={[0.022, 10, 10]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
+            </mesh>
+          </group>
+        );
+      })()}
+
+      {/* 推拉門（雙軌鋁框玻璃門扇） */}
+      {opening.type === 'sliding-door' && (() => {
+        const leafW = Math.max(0.25, (w - frameThick * 2) * 0.54);
+        const leafH = Math.max(0.2, h - frameThick);
+        return (
+          <group name="推拉門扇">
+            {/* 後軌左門扇 */}
+            <mesh position={[-(w - frameThick * 2) / 2 + leafW / 2, leafH / 2, -0.025]} castShadow>
+              <boxGeometry args={[leafW, leafH, 0.026]} />
+              <meshPhysicalMaterial
+                color="#bae6fd"
+                roughness={0.08}
+                metalness={0.05}
+                transparent
+                opacity={0.36}
+                clearcoat={0.8}
+              />
+            </mesh>
+            {/* 前軌右門扇 */}
+            <mesh position={[(w - frameThick * 2) / 2 - leafW / 2, leafH / 2, 0.025]} castShadow>
+              <boxGeometry args={[leafW, leafH, 0.026]} />
+              <meshPhysicalMaterial
+                color="#bae6fd"
+                roughness={0.08}
+                metalness={0.05}
+                transparent
+                opacity={0.36}
+                clearcoat={0.8}
+              />
+            </mesh>
+            {/* 軌道與門框中梃 */}
+            <mesh position={[0, frameThick / 2, 0]}>
+              <boxGeometry args={[w - frameThick * 2, 0.02, t * 0.7]} />
+              <meshStandardMaterial color={frameColor} roughness={0.5} metalness={0.35} />
+            </mesh>
+            <mesh position={[0, leafH / 2, 0.025]} castShadow>
+              <boxGeometry args={[0.035, leafH, 0.032]} />
+              <meshStandardMaterial color={frameColor} roughness={0.5} metalness={0.3} />
+            </mesh>
+          </group>
+        );
+      })()}
 
       {/* 標準窗戶 / 落地窗（中央窗櫺 + 半透明玻璃） */}
       {(opening.type === 'standard-window' || opening.type === 'floor-window') && (

@@ -7,6 +7,7 @@ import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
 import { Export3DModal } from './components/modals/Export3DModal';
+import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
 import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
@@ -316,6 +317,7 @@ export function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
   const [arViewerActive, setArViewerActive] = useState<{
     open: boolean;
     direct: boolean;
@@ -2537,6 +2539,8 @@ export function App() {
         onOpenWebAR={() => setIsWebAROpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
         isExportModalOpen={isExportModalOpen}
+        onOpenFloorplanImport={() => setIsFloorplanImportOpen(true)}
+        isFloorplanImportOpen={isFloorplanImportOpen}
       />
 
       {/* 全螢幕左右分割主工作區（嚴禁卸載 Canvas，使用 CSS hidden 保留完整狀態） */}
@@ -3178,6 +3182,46 @@ export function App() {
         onClose={() => setIsExportModalOpen(false)}
         onExport={handleExport}
         onOpenWebAR={() => setIsWebAROpen(true)}
+      />
+      <FloorplanImportModal
+        isOpen={isFloorplanImportOpen}
+        activeFloorId={activeFloorId}
+        defaultWallHeightCm={wallSettings.heightCm}
+        defaultWallThicknessCm={wallSettings.thicknessCm}
+        hasAiKey={hasAiKey}
+        onClose={() => setIsFloorplanImportOpen(false)}
+        onOpenApiSettings={() => setIsApiSettingsOpen(true)}
+        onApply={(result, replaceCurrentFloor) => {
+          commitEntryUpdater((curr) => {
+            const keepShapes = replaceCurrentFloor
+              ? curr.shapes.filter((s) => (s.floorId || 'floor-1') !== activeFloorId)
+              : curr.shapes;
+            const removedWallIds = new Set(
+              replaceCurrentFloor
+                ? curr.shapes
+                    .filter((s) => (s.floorId || 'floor-1') === activeFloorId)
+                    .map((s) => s.id)
+                : []
+            );
+            const keepOpenings = replaceCurrentFloor
+              ? curr.openings.filter((o) => !removedWallIds.has(o.wallId))
+              : curr.openings;
+            const keepFurnitures = replaceCurrentFloor
+              ? curr.furnitures.filter((f) => f.floorId !== activeFloorId)
+              : curr.furnitures;
+            return {
+              ...curr,
+              shapes: [...keepShapes, ...result.shapes],
+              openings: [...keepOpenings, ...result.openings],
+              furnitures: [...keepFurnitures, ...result.furnitures],
+            };
+          });
+          setAppMode('architecture');
+          if (viewMode === '2d') setViewMode('split');
+          setStatusMessage(
+            `已從平面墨線圖生成 ${result.shapes.length} 道牆體、${result.openings.length} 個門窗、${result.furnitures.length} 件家具（可用 Ctrl+Z 復原）`
+          );
+        }}
       />
       <WebARModal
         isOpen={isWebAROpen}

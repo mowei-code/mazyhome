@@ -3,6 +3,7 @@ import {
   Armchair,
   Bath,
   BedDouble,
+  BookOpen,
   Box,
   ChevronDown,
   ChevronRight,
@@ -51,6 +52,7 @@ const CATEGORY_ICONS: Record<FurnitureCategory, React.ReactNode> = {
   living: <Armchair className="h-3.5 w-3.5 text-emerald-400" />,
   bedroom: <BedDouble className="h-3.5 w-3.5 text-indigo-400" />,
   dining: <UtensilsCrossed className="h-3.5 w-3.5 text-amber-400" />,
+  study: <BookOpen className="h-3.5 w-3.5 text-violet-400" />,
   bathroom: <Bath className="h-3.5 w-3.5 text-sky-400" />,
 };
 
@@ -86,9 +88,10 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   const isEn = language === 'en-US';
   const { unit, step, fromCm, toCm } = useDimensionUnit();
   const CATEGORY_LABELS: Record<FurnitureCategory, string> = {
-    living: isEn ? 'Living Room' : '客廳家具',
+    living: isEn ? 'Living & Entry' : '客廳玄關',
     bedroom: isEn ? 'Bedroom' : '臥室家具',
-    dining: isEn ? 'Dining & Kitchen' : '餐廚家具',
+    dining: isEn ? 'Dining, Kitchen & Laundry' : '餐廚陽台',
+    study: isEn ? 'Study & Office' : '書房辦公',
     bathroom: isEn ? 'Bathroom' : '衛浴設備',
   };
   const [openCat, setOpenCat] = useState<'models' | FurnitureCategory | null>(

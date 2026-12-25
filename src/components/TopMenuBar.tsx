@@ -18,6 +18,7 @@ import {
   Compass,
   Copy,
   Download,
+  DraftingCompass,
   Eye,
   EyeOff,
   FilePlus2,
@@ -149,6 +150,8 @@ interface TopMenuBarProps {
   onOpenWebAR: () => void;
   onOpenExportModal: () => void;
   isExportModalOpen?: boolean;
+  onOpenFloorplanImport: () => void;
+  isFloorplanImportOpen?: boolean;
 }
 
 type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | 'about' | null;
@@ -224,6 +227,8 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenWebAR,
   onOpenExportModal,
   isExportModalOpen = false,
+  onOpenFloorplanImport,
+  isFloorplanImportOpen = false,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [settingsSubmenu, setSettingsSubmenu] = useState<'snap' | 'unit' | null>(
@@ -380,6 +385,23 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           </button>
           <button
             type="button"
+            onClick={onOpenFloorplanImport}
+            className={`flex items-center gap-1 whitespace-nowrap rounded-md px-2.5 py-0.5 font-medium transition ${
+              isFloorplanImportOpen
+                ? 'bg-sky-600 text-white shadow-sm'
+                : 'text-slate-300 hover:bg-slate-800 hover:text-white'
+            }`}
+            title={
+              isEn
+                ? 'Import Floor Plan Ink Line & Generate 3D Perspective'
+                : '匯入平面墨線圖，生成牆體、門窗與家具 3D 透視'
+            }
+          >
+            <DraftingCompass className="h-3 w-3 shrink-0" />
+            <span>{isEn ? 'Plan→3D' : '墨線轉3D'}</span>
+          </button>
+          <button
+            type="button"
             onClick={() =>
               onSwitchMode(appMode === 'architecture' ? 'shape' : 'architecture')
             }
@@ -472,6 +494,19 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
 
               <div className="my-1 h-px bg-slate-800" />
 
+              <button
+                type="button"
+                onClick={() => {
+                  onOpenFloorplanImport();
+                  setOpenMenu(null);
+                }}
+                className={itemCls}
+              >
+                <span className="flex items-center gap-2">
+                  <DraftingCompass className="h-3.5 w-3.5 text-sky-400" />
+                  {isEn ? 'Floor Plan Ink Line → 3D' : '匯入平面墨線圖轉 3D'}
+                </span>
+              </button>
               <button
                 type="button"
                 onClick={() => {

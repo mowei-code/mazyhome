@@ -829,14 +829,34 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.stroke();
         ctx.restore();
       } else if (spec.type === 'double-door') {
-        // 雙開拉門交錯線條
+        // 雙開門對稱雙弧線
+        const halfW = wPx / 2;
+        ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(-halfW, 0);
+        ctx.lineTo(-halfW, halfW);
+        ctx.moveTo(halfW, 0);
+        ctx.lineTo(halfW, halfW);
+        ctx.stroke();
+        ctx.save();
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath();
+        ctx.arc(-halfW, 0, halfW, 0, Math.PI / 2, false);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(halfW, 0, halfW, Math.PI / 2, Math.PI, false);
+        ctx.stroke();
+        ctx.restore();
+      } else if (spec.type === 'sliding-door') {
+        // 推拉門雙軌交錯線條
         ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(-wPx / 2, -tPx * 0.2);
-        ctx.lineTo(wPx * 0.05, -tPx * 0.2);
-        ctx.moveTo(-wPx * 0.05, tPx * 0.2);
-        ctx.lineTo(wPx / 2, tPx * 0.2);
+        ctx.moveTo(-wPx / 2, -tPx * 0.22);
+        ctx.lineTo(wPx * 0.08, -tPx * 0.22);
+        ctx.moveTo(-wPx * 0.08, tPx * 0.22);
+        ctx.lineTo(wPx / 2, tPx * 0.22);
         ctx.stroke();
       } else if (
         spec.type === 'standard-window' ||

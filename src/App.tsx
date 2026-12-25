@@ -2584,6 +2584,9 @@ export function App() {
               setTraceUnderlay((prev) => (prev ? { ...prev, ...patch } : prev))
             }
             onClearTraceUnderlay={() => setTraceUnderlay(null)}
+            onChangeWallSettings={(patch) =>
+              setWallSettings((prev) => ({ ...prev, ...patch }))
+            }
             wallSettings={wallSettings}
             shapes={shapes}
             openings={openings}
@@ -3237,6 +3240,13 @@ export function App() {
             };
           });
           if (underlay) {
+            if (underlay.wallHeightCm || underlay.wallThicknessCm) {
+              setWallSettings((prev) => ({
+                ...prev,
+                heightCm: underlay.wallHeightCm ?? prev.heightCm,
+                thicknessCm: underlay.wallThicknessCm ?? prev.thicknessCm,
+              }));
+            }
             setTraceUnderlay({
               dataUrl: underlay.dataUrl,
               widthM: underlay.widthM,
@@ -3252,6 +3262,13 @@ export function App() {
           );
         }}
         onApplyUnderlayOnly={(underlay) => {
+          if (underlay.wallHeightCm || underlay.wallThicknessCm) {
+            setWallSettings((prev) => ({
+              ...prev,
+              heightCm: underlay.wallHeightCm ?? prev.heightCm,
+              thicknessCm: underlay.wallThicknessCm ?? prev.thicknessCm,
+            }));
+          }
           setTraceUnderlay({
             dataUrl: underlay.dataUrl,
             widthM: underlay.widthM,

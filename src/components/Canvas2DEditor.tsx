@@ -111,6 +111,7 @@ interface Canvas2DEditorProps {
   } | null;
   onUpdateTraceUnderlay?: (patch: { opacity?: number; visible?: boolean }) => void;
   onClearTraceUnderlay?: () => void;
+  onChangeWallSettings?: (patch: Partial<WallSettings>) => void;
   wallSettings: WallSettings;
   shapes: Shape2DItem[];
   openings: OpeningItem[];
@@ -319,6 +320,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   traceUnderlay = null,
   onUpdateTraceUnderlay,
   onClearTraceUnderlay,
+  onChangeWallSettings,
   activeTool,
   showCompass,
   northAngleDeg = 0,
@@ -5780,9 +5782,45 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </button>
       </div>
 
-      {/* 2D 描圖紙底圖控制條（僅在已載入墨線底圖時顯示） */}
+      {/* 2D 描圖紙底圖控制條（僅在已載入墨線底圖時顯示；可直接設定描圖牆厚與牆高） */}
       {traceUnderlay && (
-        <div className="absolute bottom-12 right-3 z-20 flex items-center gap-1 rounded-lg border border-sky-500/40 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-200 shadow-lg backdrop-blur">
+        <div className="absolute bottom-12 right-3 z-20 flex flex-wrap items-center gap-1.5 rounded-lg border border-sky-500/40 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-200 shadow-lg backdrop-blur">
+          {onChangeWallSettings && (
+            <div className="flex items-center gap-1 border-r border-slate-700/80 pr-1.5">
+              <span className="text-slate-400">
+                {language === 'en-US' ? 'W:' : '厚'}
+              </span>
+              <input
+                type="number"
+                min={5}
+                max={60}
+                step={1}
+                value={Math.round(wallSettings.thicknessCm)}
+                onChange={(e) => {
+                  const val = Math.max(5, Math.min(60, Number(e.target.value) || 15));
+                  onChangeWallSettings({ thicknessCm: val });
+                }}
+                className="w-10 rounded border border-slate-600 bg-slate-800 px-1 py-0.5 text-center font-mono text-[10px] text-sky-200"
+                title={language === 'en-US' ? 'Default wall thickness (cm) for tracing' : '描圖預設牆厚 (cm)'}
+              />
+              <span className="text-slate-400">
+                {language === 'en-US' ? 'H:' : '高'}
+              </span>
+              <input
+                type="number"
+                min={50}
+                max={600}
+                step={10}
+                value={Math.round(wallSettings.heightCm)}
+                onChange={(e) => {
+                  const val = Math.max(50, Math.min(600, Number(e.target.value) || 280));
+                  onChangeWallSettings({ heightCm: val });
+                }}
+                className="w-12 rounded border border-slate-600 bg-slate-800 px-1 py-0.5 text-center font-mono text-[10px] text-sky-200"
+                title={language === 'en-US' ? 'Default wall height (cm) for tracing' : '描圖預設牆高 (cm)'}
+              />
+            </div>
+          )}
           <button
             type="button"
             onClick={() =>

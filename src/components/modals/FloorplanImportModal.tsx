@@ -28,6 +28,8 @@ export interface FloorplanUnderlayPayload {
   dataUrl: string;
   widthM: number;
   heightM: number;
+  wallHeightCm?: number;
+  wallThicknessCm?: number;
 }
 
 interface FloorplanImportModalProps {
@@ -499,7 +501,13 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     const hM = targetWidthM * (ch / cw || aspectRatio);
 
     if (isFull) {
-      return { dataUrl: imageDataUrl, widthM: targetWidthM, heightM: hM };
+      return {
+        dataUrl: imageDataUrl,
+        widthM: targetWidthM,
+        heightM: hM,
+        wallHeightCm,
+        wallThicknessCm,
+      };
     }
     if (
       croppedDataUrl &&
@@ -508,13 +516,21 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       Math.abs(targetCrop.w - resultCropRect.w) < 0.002 &&
       Math.abs(targetCrop.h - resultCropRect.h) < 0.002
     ) {
-      return { dataUrl: croppedDataUrl, widthM: targetWidthM, heightM: hM };
+      return {
+        dataUrl: croppedDataUrl,
+        widthM: targetWidthM,
+        heightM: hM,
+        wallHeightCm,
+        wallThicknessCm,
+      };
     }
     const payload = await buildCroppedPayload();
     return {
       dataUrl: `data:${payload.mimeType};base64,${payload.base64}`,
       widthM: targetWidthM,
       heightM: hM,
+      wallHeightCm,
+      wallThicknessCm,
     };
   };
 

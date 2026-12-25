@@ -194,6 +194,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     }
     setIsAnalyzing(true);
     setErrorMsg('');
+    setRawResult(null);
     try {
       const result = await recognizeFloorplanImage(imageBase64, imageMime);
       setRawResult(result);

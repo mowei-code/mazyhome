@@ -154,7 +154,12 @@ export async function recognizeFloorplanImage(
   const aiCfg = loadStoredAiConfig();
   const preferredModel = aiCfg.geminiAnalysisModel || 'gemini-2.5-flash';
   const fallbackModels = Array.from(
-    new Set([preferredModel, 'gemini-2.5-flash', 'gemini-2.0-flash'])
+    new Set([
+      preferredModel,
+      'gemini-2.5-flash',
+      'gemini-2.5-flash-lite',
+      'gemini-2.0-flash',
+    ])
   );
 
   let data: Record<string, any> = {};
@@ -211,7 +216,15 @@ export async function recognizeFloorplanImage(
 
       lastErrorMsg =
         json?.error?.message || `平面圖辨識失敗（HTTP ${res.status}）`;
-      if (res.status === 404 || /not found|unsupported|deprecated|thinkingConfig/i.test(lastErrorMsg)) {
+      if (
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 503 ||
+        res.status === 500 ||
+        /not found|unsupported|deprecated|thinkingConfig|high demand|overloaded|quota|unavailable/i.test(
+          lastErrorMsg
+        )
+      ) {
         continue;
       }
       throw new Error(lastErrorMsg);

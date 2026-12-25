@@ -446,7 +446,23 @@ export function buildFloorplanEntities(
     });
   }
 
-  // 3. 建立家具（嚴格限定在 24 種內建元件白名單）
+  // 3. 建立家具（嚴格限定在 24 種內建元件白名單；僅在座標越出外牆範圍時拉回室內，不影響正常家具位置）
+  const wallBounds =
+    shapes.length > 0
+      ? shapes.reduce(
+          (acc, s) => {
+            for (const p of s.points) {
+              acc.minX = Math.min(acc.minX, p.x);
+              acc.maxX = Math.max(acc.maxX, p.x);
+              acc.minY = Math.min(acc.minY, p.y);
+              acc.maxY = Math.max(acc.maxY, p.y);
+            }
+            return acc;
+          },
+          { minX: Infinity, maxX: -Infinity, minY: Infinity, maxY: -Infinity }
+        )
+      : null;
+
   if (opts.includeFurniture) {
     (raw.furnitures || []).forEach((f, idx) => {
       if (typeof f.x !== 'number' || typeof f.y !== 'number') return;
@@ -468,6 +484,31 @@ export function buildFloorplanEntities(
         typeof f.rotationDeg === 'number' && Number.isFinite(f.rotationDeg)
           ? Math.round(((f.rotationDeg % 360) + 360) % 360)
           : 0;
+
+      // 防止 AI 將家具誤標至整棟建築外牆之外
+      if (
+        wallBounds &&
+        Number.isFinite(wallBounds.minX) &&
+        wallBounds.maxX - wallBounds.minX > 1.5 &&
+        wallBounds.maxY - wallBounds.minY > 1.5
+      ) {
+        const rad = (rotationDeg * Math.PI) / 180;
+        const halfW =
+          (Math.abs(Math.cos(rad)) * widthCm +
+            Math.abs(Math.sin(rad)) * depthCm) /
+          200;
+        const halfD =
+          (Math.abs(Math.sin(rad)) * widthCm +
+            Math.abs(Math.cos(rad)) * depthCm) /
+          200;
+        const margin = 0.14;
+        const loX = wallBounds.minX + halfW + margin;
+        const hiX = wallBounds.maxX - halfW - margin;
+        const loY = wallBounds.minY + halfD + margin;
+        const hiY = wallBounds.maxY - halfD - margin;
+        if (loX <= hiX) pos.x = Math.max(loX, Math.min(hiX, pos.x));
+        if (loY <= hiY) pos.y = Math.max(loY, Math.min(hiY, pos.y));
+      }
 
       furnitures.push({
         id: `fp_furn_${ts}_${idx}`,

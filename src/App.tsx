@@ -1562,36 +1562,39 @@ export function App() {
     setStatusMessage(isEnRef.current ? 'Created new project' : '已建立全新專案');
   }, []);
 
-  /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示（支援繪製圖形與匯入 GLB 共同編組） */
+  /** 編輯選單進階功能：群組、置前/置後、對齊、隱藏/顯示（支援繪製圖形與所有匯入 3D 模型 .glb/.gltf/.fbx/.usdz 共同編組） */
   const handleGroupSelected = useCallback(() => {
+    const shapeIdSet = new Set(
+      selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    );
     const hasModelInSel = Boolean(selectedModelId);
-    const totalCount = selectedIds.length + (hasModelInSel ? 1 : 0);
+    const totalCount = shapeIdSet.size + (hasModelInSel ? 1 : 0);
     if (totalCount < 2) {
       setStatusMessage(
         isEnRef.current
-          ? 'Hold Shift and select 2+ objects (or shape + GLB) to group'
-          : '請先按住 Shift 點擊選取 2 個以上物件（含匯入 GLB 模型）再建立群組'
+          ? 'Hold Shift and select 2+ objects (or shape + imported 3D model) to group'
+          : '請先按住 Shift 點擊選取 2 個以上物件（含匯入 GLB/GLTF/FBX/USDZ 模型）再建立群組'
       );
       return;
     }
     const gid = `grp-${Date.now()}`;
-    const setIds = new Set(selectedIds);
-    if (setIds.size > 0) {
-      commitShapes(
-        shapes.map((s) => (setIds.has(s.id) ? { ...s, groupId: gid } : s))
-      );
-    }
-    if (selectedModelId) {
-      setImportedModels((prev) =>
-        prev.map((m) => (m.id === selectedModelId ? { ...m, groupId: gid } : m))
-      );
-    }
+    commitEntryUpdater((curr) => ({
+      ...curr,
+      shapes: curr.shapes.map((s) =>
+        shapeIdSet.has(s.id) ? { ...s, groupId: gid } : s
+      ),
+      importedModels: selectedModelId
+        ? curr.importedModels.map((m) =>
+            m.id === selectedModelId ? { ...m, groupId: gid } : m
+          )
+        : curr.importedModels,
+    }));
     setStatusMessage(
       isEnRef.current
         ? `Grouped ${totalCount} objects`
         : `已將 ${totalCount} 個物件建立群組`
     );
-  }, [selectedIds, selectedModelId, shapes, commitShapes]);
+  }, [selectedIds, selectedId, selectedModelId, commitEntryUpdater]);
 
   const handleUngroupSelected = useCallback(() => {
     const gids = new Set(
@@ -1607,18 +1610,17 @@ export function App() {
       if (m?.groupId) gids.add(m.groupId);
     }
     if (gids.size === 0) return;
-    commitShapes(
-      shapes.map((s) =>
+    commitEntryUpdater((curr) => ({
+      ...curr,
+      shapes: curr.shapes.map((s) =>
         s.groupId && gids.has(s.groupId) ? { ...s, groupId: undefined } : s
-      )
-    );
-    setImportedModels((prev) =>
-      prev.map((m) =>
+      ),
+      importedModels: curr.importedModels.map((m) =>
         m.groupId && gids.has(m.groupId) ? { ...m, groupId: undefined } : m
-      )
-    );
+      ),
+    }));
     setStatusMessage(isEnRef.current ? 'Ungrouped objects' : '已解散群組');
-  }, [selectedIds, selectedShape, selectedModelId, importedModels, shapes, commitShapes]);
+  }, [selectedIds, selectedShape, selectedModelId, importedModels, shapes, commitEntryUpdater]);
 
   const handleMoveLayer = useCallback(
     (dir: 'front' | 'back') => {
@@ -2334,7 +2336,10 @@ export function App() {
             selectedModelId
         )}
         hasCopied={Boolean(copiedShape)}
-        selectedCount={selectedIds.length}
+        selectedCount={
+          (selectedIds.length > 0 ? selectedIds.length : selectedId ? 1 : 0) +
+          (selectedModelId ? 1 : 0)
+        }
         hasModel={
           shapes.length > 0 || circulations.length > 0 || importedModels.length > 0
         }
@@ -2685,6 +2690,9 @@ export function App() {
             onOffsetShape={handleOffsetShape}
             onFlipShape={handleFlipShape}
             onDuplicateSelected={handleDuplicateSelected}
+            onCopySelected={handleCopy}
+            onPasteSelected={handlePaste}
+            onHideSelected={handleHideSelected}
             onDeleteSelected={handleDeleteSelected}
             onGroupSelected={handleGroupSelected}
             onUngroupSelected={handleUngroupSelected}

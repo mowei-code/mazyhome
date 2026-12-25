@@ -10,6 +10,8 @@ import {
   RefreshCw,
   Ruler,
   X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import { useLanguage } from '../../utils/i18n';
 import {
@@ -30,9 +32,42 @@ interface FloorplanImportModalProps {
   onApply: (result: FloorplanBuildResult, replaceCurrentFloor: boolean) => void;
 }
 
+interface CropRect {
+  x: number; // 0..1 left
+  y: number; // 0..1 top
+  w: number; // 0..1 width
+  h: number; // 0..1 height
+}
+
+type DragMode =
+  | 'move'
+  | 'nw'
+  | 'n'
+  | 'ne'
+  | 'e'
+  | 'se'
+  | 's'
+  | 'sw'
+  | 'w';
+
+const FULL_CROP: CropRect = { x: 0, y: 0, w: 1, h: 1 };
+const MIN_CROP_SIZE = 0.08;
+/** 允許掃描框向外超出圖片邊界（自動補白邊，避免貼邊外牆漏抓） */
+const CROP_OVERFLOW_PAD = 0.25;
+
+function clampCrop(r: CropRect): CropRect {
+  const maxSpan = 1 + CROP_OVERFLOW_PAD * 2;
+  const w = Math.max(MIN_CROP_SIZE, Math.min(maxSpan, r.w));
+  const h = Math.max(MIN_CROP_SIZE, Math.min(maxSpan, r.h));
+  const x = Math.max(-CROP_OVERFLOW_PAD, Math.min(1 + CROP_OVERFLOW_PAD - w, r.x));
+  const y = Math.max(-CROP_OVERFLOW_PAD, Math.min(1 + CROP_OVERFLOW_PAD - h, r.y));
+  return { x, y, w, h };
+}
+
 /**
  * 平面墨線圖匯入並生成 3D 透視空間視窗
- * - 複用內建門窗 (6 種) 與家具 (24 種) 元件白名單
+ * - 支援手動拖曳掃描框（可調整大小與位置，精準框選全部或局部範圍）
+ * - 複用內建門窗 (9 種) 與家具 (32 種) 元件白名單
  * - 內建正交拉直、端點自動吸附與門窗掛牆投影
  */
 export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
@@ -47,10 +82,27 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
 }) => {
   const { isEn, tr } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const previewFrameRef = useRef<HTMLDivElement>(null);
+  const dragStateRef = useRef<{
+    mode: DragMode;
+    startX: number;
+    startY: number;
+    origRect: CropRect;
+    boxW: number;
+    boxH: number;
+  } | null>(null);
+
   const [imageDataUrl, setImageDataUrl] = useState<string>('');
   const [imageBase64, setImageBase64] = useState<string>('');
-  const [imageMime, setImageMime] = useState<string>('image/png');
+  const [imageMime, setImageMime] = useState<string>('image/jpeg');
+  const [naturalSize, setNaturalSize] = useState<{ w: number; h: number }>({
+    w: 1000,
+    h: 750,
+  });
   const [aspectRatio, setAspectRatio] = useState<number>(0.75);
+  const [cropRect, setCropRect] = useState<CropRect>(FULL_CROP);
+  const [resultCropRect, setResultCropRect] = useState<CropRect>(FULL_CROP);
+  const [previewZoom, setPreviewZoom] = useState<number>(1);
   const [fileName, setFileName] = useState<string>('');
 
   const [realWidthM, setRealWidthM] = useState<number>(10);
@@ -80,11 +132,17 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     return () => window.clearInterval(timer);
   }, [isAnalyzing]);
 
+  const effectiveAspectRatio = useMemo(() => {
+    const cw = Math.max(1, naturalSize.w * resultCropRect.w);
+    const ch = Math.max(1, naturalSize.h * resultCropRect.h);
+    return ch / cw || aspectRatio;
+  }, [naturalSize, resultCropRect, aspectRatio]);
+
   const builtPreview = useMemo(() => {
     if (!rawResult) return null;
     return buildFloorplanEntities(rawResult, {
       realWidthM,
-      aspectRatio,
+      aspectRatio: effectiveAspectRatio,
       floorId: activeFloorId,
       wallHeightCm,
       defaultWallThicknessCm: wallThicknessCm,
@@ -96,7 +154,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   }, [
     rawResult,
     realWidthM,
-    aspectRatio,
+    effectiveAspectRatio,
     activeFloorId,
     wallHeightCm,
     wallThicknessCm,
@@ -149,10 +207,14 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       img.onload = () => {
         const natW = img.naturalWidth || 1000;
         const natH = img.naturalHeight || 750;
+        setNaturalSize({ w: natW, h: natH });
         setAspectRatio(natH / natW);
+        setCropRect(FULL_CROP);
+        setResultCropRect(FULL_CROP);
+        setPreviewZoom(1);
 
-        // 自動墊白底並縮放至最長邊 1280px，加速辨識且解決透明底黑線圖問題
-        const maxEdge = 1280;
+        // 自動墊白底並縮放至最長邊 1600px，保留細墨線並解決透明底黑線圖問題
+        const maxEdge = 1600;
         const scale = Math.min(1, maxEdge / Math.max(natW, natH));
         const targetW = Math.max(1, Math.round(natW * scale));
         const targetH = Math.max(1, Math.round(natH * scale));
@@ -187,6 +249,68 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     reader.readAsDataURL(file);
   };
 
+  const buildCroppedPayload = async (): Promise<{
+    base64: string;
+    mimeType: string;
+  }> => {
+    const isFull =
+      Math.abs(cropRect.x) <= 0.002 &&
+      Math.abs(cropRect.y) <= 0.002 &&
+      Math.abs(cropRect.w - 1) <= 0.004 &&
+      Math.abs(cropRect.h - 1) <= 0.004;
+    if (isFull || !imageDataUrl) {
+      return { base64: imageBase64, mimeType: imageMime };
+    }
+
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onerror = () => resolve({ base64: imageBase64, mimeType: imageMime });
+      img.onload = () => {
+        const iw = img.naturalWidth || naturalSize.w || 1000;
+        const ih = img.naturalHeight || naturalSize.h || 750;
+        // 支援超出圖片邊界的外擴區域（超出部分自動填充純白留白）
+        const sx = cropRect.x * iw;
+        const sy = cropRect.y * ih;
+        const sw = Math.max(10, cropRect.w * iw);
+        const sh = Math.max(10, cropRect.h * ih);
+
+        const maxEdge = 1600;
+        const scale = Math.min(1, maxEdge / Math.max(sw, sh));
+        const tw = Math.max(1, Math.round(sw * scale));
+        const th = Math.max(1, Math.round(sh * scale));
+
+        try {
+          const canvas = document.createElement('canvas');
+          canvas.width = tw;
+          canvas.height = th;
+          const ctx = canvas.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, tw, th);
+            ctx.drawImage(
+              img,
+              -sx * scale,
+              -sy * scale,
+              iw * scale,
+              ih * scale
+            );
+            const url = canvas.toDataURL('image/jpeg', 0.92);
+            const commaIdx = url.indexOf(',');
+            resolve({
+              base64: commaIdx >= 0 ? url.slice(commaIdx + 1) : imageBase64,
+              mimeType: 'image/jpeg',
+            });
+            return;
+          }
+        } catch {
+          // 裁切失敗則退回全圖
+        }
+        resolve({ base64: imageBase64, mimeType: imageMime });
+      };
+      img.src = imageDataUrl;
+    });
+  };
+
   const handleRecognize = async () => {
     if (!imageBase64) {
       setErrorMsg(tr('請先選擇一張平面墨線圖。', 'Please select a floor plan image first.'));
@@ -194,11 +318,15 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     }
     setIsAnalyzing(true);
     setErrorMsg('');
+    const wasShowingResult = Boolean(rawResult);
     setRawResult(null);
+    const activeCrop = { ...cropRect };
     try {
-      const result = await recognizeFloorplanImage(imageBase64, imageMime, {
-        forceRefresh: Boolean(rawResult),
+      const payload = await buildCroppedPayload();
+      const result = await recognizeFloorplanImage(payload.base64, payload.mimeType, {
+        forceRefresh: wasShowingResult,
       });
+      setResultCropRect(activeCrop);
       setRawResult(result);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -206,6 +334,62 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       setIsAnalyzing(false);
     }
   };
+
+  const startCropDrag = (mode: DragMode, e: React.PointerEvent) => {
+    if (!previewFrameRef.current) return;
+    e.stopPropagation();
+    e.preventDefault();
+    const rect = previewFrameRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    dragStateRef.current = {
+      mode,
+      startX: e.clientX,
+      startY: e.clientY,
+      origRect: { ...cropRect },
+      boxW: rect.width,
+      boxH: rect.height,
+    };
+    (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  };
+
+  const onCropDragMove = (e: React.PointerEvent) => {
+    const st = dragStateRef.current;
+    if (!st) return;
+    const dx = (e.clientX - st.startX) / st.boxW;
+    const dy = (e.clientY - st.startY) / st.boxH;
+    const o = st.origRect;
+
+    if (st.mode === 'move') {
+      setCropRect(clampCrop({ x: o.x + dx, y: o.y + dy, w: o.w, h: o.h }));
+      return;
+    }
+
+    let left = o.x;
+    let top = o.y;
+    let right = o.x + o.w;
+    let bottom = o.y + o.h;
+
+    if (st.mode.includes('w'))
+      left = Math.max(-CROP_OVERFLOW_PAD, Math.min(right - MIN_CROP_SIZE, o.x + dx));
+    if (st.mode.includes('e'))
+      right = Math.min(1 + CROP_OVERFLOW_PAD, Math.max(left + MIN_CROP_SIZE, o.x + o.w + dx));
+    if (st.mode.includes('n'))
+      top = Math.max(-CROP_OVERFLOW_PAD, Math.min(bottom - MIN_CROP_SIZE, o.y + dy));
+    if (st.mode.includes('s'))
+      bottom = Math.min(1 + CROP_OVERFLOW_PAD, Math.max(top + MIN_CROP_SIZE, o.y + o.h + dy));
+
+    setCropRect(clampCrop({ x: left, y: top, w: right - left, h: bottom - top }));
+  };
+
+  const endCropDrag = () => {
+    dragStateRef.current = null;
+  };
+
+  const isCropModified =
+    Math.abs(cropRect.x) > 0.005 ||
+    Math.abs(cropRect.y) > 0.005 ||
+    Math.abs(cropRect.w - 1) > 0.01 ||
+    Math.abs(cropRect.h - 1) > 0.01;
 
   const handleConfirmApply = () => {
     if (!builtPreview) return;
@@ -264,7 +448,17 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 const file = e.dataTransfer.files?.[0];
                 if (file) handleFile(file);
               }}
-              className="relative flex min-h-[320px] flex-1 items-center justify-center overflow-hidden rounded-xl border border-dashed border-slate-700 bg-slate-950/70"
+              onWheel={(e) => {
+                if (!imageDataUrl) return;
+                e.preventDefault();
+                const delta = e.deltaY < 0 ? 0.15 : -0.15;
+                setPreviewZoom((z) =>
+                  Math.max(0.5, Math.min(2.5, Math.round((z + delta) * 100) / 100))
+                );
+              }}
+              className={`relative flex min-h-[340px] max-h-[500px] flex-1 rounded-xl border border-dashed border-slate-700 bg-slate-950/70 ${
+                imageDataUrl ? 'overflow-auto' : 'items-center justify-center overflow-hidden'
+              }`}
             >
               {!imageDataUrl ? (
                 <button
@@ -281,19 +475,75 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                   </span>
                 </button>
               ) : (
-                <div className="relative flex h-full w-full items-center justify-center p-2">
-                  <div className="relative inline-block max-h-[460px] max-w-full overflow-hidden rounded-lg bg-white shadow">
+                <div className="flex min-h-full min-w-full items-center justify-center p-12">
+                  <div
+                    ref={previewFrameRef}
+                    style={{
+                      width: `${Math.round(previewZoom * 100)}%`,
+                      maxWidth: previewZoom > 1 ? 'none' : '100%',
+                    }}
+                    className="relative inline-block shrink-0 select-none rounded-lg bg-white shadow transition-[width] duration-100"
+                    onPointerMove={onCropDragMove}
+                    onPointerUp={endCropDrag}
+                    onPointerCancel={endCropDrag}
+                  >
                     <img
                       src={imageDataUrl}
                       alt="Floor plan preview"
-                      className="block max-h-[460px] w-auto object-contain"
+                      draggable={false}
+                      className="block h-auto w-full rounded-lg object-contain"
                     />
-                    {/* SVG 疊圖預覽辨識結果 */}
+
+                    {/* 掃描範圍外的半透明遮罩（提示使用者未框到的區域不會送出辨識） */}
+                    {(() => {
+                      const maskTop = Math.max(0, Math.min(1, cropRect.y));
+                      const maskLeft = Math.max(0, Math.min(1, cropRect.x));
+                      const maskBottom = Math.max(0, Math.min(1, cropRect.y + cropRect.h));
+                      const maskRight = Math.max(0, Math.min(1, cropRect.x + cropRect.w));
+                      return (
+                        <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
+                          <div
+                            className="absolute bg-slate-950/45"
+                            style={{ left: 0, top: 0, right: 0, height: `${maskTop * 100}%` }}
+                          />
+                          <div
+                            className="absolute bg-slate-950/45"
+                            style={{ left: 0, top: `${maskBottom * 100}%`, right: 0, bottom: 0 }}
+                          />
+                          <div
+                            className="absolute bg-slate-950/45"
+                            style={{
+                              left: 0,
+                              top: `${maskTop * 100}%`,
+                              width: `${maskLeft * 100}%`,
+                              height: `${Math.max(0, maskBottom - maskTop) * 100}%`,
+                            }}
+                          />
+                          <div
+                            className="absolute bg-slate-950/45"
+                            style={{
+                              left: `${maskRight * 100}%`,
+                              top: `${maskTop * 100}%`,
+                              right: 0,
+                              height: `${Math.max(0, maskBottom - maskTop) * 100}%`,
+                            }}
+                          />
+                        </div>
+                      );
+                    })()}
+
+                    {/* SVG 疊圖預覽辨識結果（精準對齊在辨識當時的掃描框內） */}
                     {rawResult && (
                       <svg
                         viewBox="0 0 100 100"
                         preserveAspectRatio="none"
-                        className="pointer-events-none absolute inset-0 h-full w-full"
+                        className="pointer-events-none absolute"
+                        style={{
+                          left: `${resultCropRect.x * 100}%`,
+                          top: `${resultCropRect.y * 100}%`,
+                          width: `${resultCropRect.w * 100}%`,
+                          height: `${resultCropRect.h * 100}%`,
+                        }}
                       >
                         {includeWalls &&
                           rawResult.walls.map((w, idx) => (
@@ -337,6 +587,50 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                           ))}
                       </svg>
                     )}
+
+                    {/* 可拖曳調整大小的掃描框 */}
+                    <div
+                      onPointerDown={(e) => startCropDrag('move', e)}
+                      style={{
+                        left: `${cropRect.x * 100}%`,
+                        top: `${cropRect.y * 100}%`,
+                        width: `${cropRect.w * 100}%`,
+                        height: `${cropRect.h * 100}%`,
+                      }}
+                      className="absolute cursor-move border-2 border-sky-400 shadow-[0_0_0_1px_rgba(15,23,42,0.5)] touch-none"
+                      title={tr('拖曳移動掃描框，或拉動四角調整大小', 'Drag to move or pull corners to resize scan area')}
+                    >
+                      {/* 四角控點 */}
+                      {(
+                        [
+                          { m: 'nw', cls: '-left-1.5 -top-1.5 cursor-nwse-resize' },
+                          { m: 'ne', cls: '-right-1.5 -top-1.5 cursor-nesw-resize' },
+                          { m: 'sw', cls: '-bottom-1.5 -left-1.5 cursor-nesw-resize' },
+                          { m: 'se', cls: '-bottom-1.5 -right-1.5 cursor-nwse-resize' },
+                        ] as { m: DragMode; cls: string }[]
+                      ).map((h) => (
+                        <div
+                          key={h.m}
+                          onPointerDown={(e) => startCropDrag(h.m, e)}
+                          className={`absolute h-3.5 w-3.5 rounded-sm border-2 border-slate-900 bg-sky-400 shadow ${h.cls}`}
+                        />
+                      ))}
+                      {/* 四邊中點控點 */}
+                      {(
+                        [
+                          { m: 'n', cls: 'left-1/2 -top-1 -translate-x-1/2 h-2 w-6 cursor-ns-resize' },
+                          { m: 's', cls: 'left-1/2 -bottom-1 -translate-x-1/2 h-2 w-6 cursor-ns-resize' },
+                          { m: 'w', cls: '-left-1 top-1/2 -translate-y-1/2 h-6 w-2 cursor-ew-resize' },
+                          { m: 'e', cls: '-right-1 top-1/2 -translate-y-1/2 h-6 w-2 cursor-ew-resize' },
+                        ] as { m: DragMode; cls: string }[]
+                      ).map((h) => (
+                        <div
+                          key={h.m}
+                          onPointerDown={(e) => startCropDrag(h.m, e)}
+                          className={`absolute rounded-full border border-slate-900 bg-sky-300 shadow ${h.cls}`}
+                        />
+                      ))}
+                    </div>
                   </div>
                 </div>
               )}
@@ -370,13 +664,59 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 </span>
               </div>
               {imageDataUrl && (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="text-sky-400 hover:text-sky-300"
-                >
-                  {tr(`更換圖片 (${fileName})`, `Replace (${fileName})`)}
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {/* 縮放控制（滾輪亦可直接縮放） */}
+                  <div className="flex items-center gap-1 rounded-md border border-slate-700 bg-slate-900 px-1 py-0.5">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewZoom((z) =>
+                          Math.max(0.5, Math.round((z - 0.25) * 100) / 100)
+                        )
+                      }
+                      className="rounded p-0.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                      title={tr('縮小預覽圖', 'Zoom out')}
+                    >
+                      <ZoomOut className="h-3 w-3" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom(1)}
+                      className="min-w-[38px] text-center font-mono text-[10px] text-slate-300 hover:text-white"
+                      title={tr('重設為 100%', 'Reset zoom to 100%')}
+                    >
+                      {Math.round(previewZoom * 100)}%
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setPreviewZoom((z) =>
+                          Math.min(2.5, Math.round((z + 0.25) * 100) / 100)
+                        )
+                      }
+                      className="rounded p-0.5 text-slate-300 hover:bg-slate-800 hover:text-white"
+                      title={tr('放大預覽圖', 'Zoom in')}
+                    >
+                      <ZoomIn className="h-3 w-3" />
+                    </button>
+                  </div>
+                  {isCropModified && (
+                    <button
+                      type="button"
+                      onClick={() => setCropRect(FULL_CROP)}
+                      className="rounded-md border border-sky-500/40 bg-sky-500/10 px-2 py-0.5 text-sky-300 hover:bg-sky-500/20"
+                    >
+                      {tr('框選全圖', 'Full Image')}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="text-sky-400 hover:text-sky-300"
+                  >
+                    {tr(`更換圖片 (${fileName})`, `Replace (${fileName})`)}
+                  </button>
+                </div>
               )}
             </div>
           </div>

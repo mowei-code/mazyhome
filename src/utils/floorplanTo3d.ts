@@ -384,7 +384,7 @@ export function buildFloorplanEntities(
       }
       const p1 = toWorld(w.x1, w.y1);
       const p2 = toWorld(w.x2, w.y2);
-      if (dist(p1, p2) < 0.25) continue;
+      if (dist(p1, p2) < 0.15) continue;
 
       if (opts.orthogonalSnap !== false) {
         const dx = Math.abs(p2.x - p1.x);
@@ -436,7 +436,7 @@ export function buildFloorplanEntities(
 
     const wallDepthM = Math.max(0.5, Math.min(6, opts.wallHeightCm / 100));
     wallSegments.forEach((seg, idx) => {
-      if (dist(seg.p1, seg.p2) < 0.2) return;
+      if (dist(seg.p1, seg.p2) < 0.12) return;
       shapes.push({
         id: `fp_wall_${ts}_${idx}`,
         name: seg.label ? `牆體-${seg.label}` : `辨識牆體 ${idx + 1}`,

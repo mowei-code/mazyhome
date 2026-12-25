@@ -175,6 +175,9 @@ interface Canvas2DEditorProps {
   onOffsetShape?: (id: string, offsetMeters: number) => void;
   onFlipShape?: (axis: 'horizontal' | 'vertical', mirrorCopy: boolean) => void;
   onDuplicateSelected: () => void;
+  onCopySelected?: () => void;
+  onPasteSelected?: () => void;
+  onHideSelected?: () => void;
   onDeleteSelected: () => void;
   onGroupSelected?: () => void;
   onUngroupSelected?: () => void;
@@ -346,6 +349,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onOffsetShape,
   onFlipShape,
   onDuplicateSelected,
+  onCopySelected,
+  onPasteSelected,
+  onHideSelected,
   onDeleteSelected,
   onGroupSelected,
   onUngroupSelected,
@@ -472,6 +478,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   } | null>(null);
 
   // 右鍵 / 平板長按功能選單狀態
+  const [radialMenuOpen, setRadialMenuOpen] = useState(false);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -2288,9 +2295,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         (m) => m.floorId === activeFloorId && !m.hidden
       );
       for (const m of [...activeFloorModels].reverse()) {
+        const ms = m.scale || 1;
         if (
-          Math.abs(rawWorld.x - m.position.x) <= m.widthM / 2 + 0.1 &&
-          Math.abs(rawWorld.y - m.position.y) <= m.depthM / 2 + 0.1
+          Math.abs(rawWorld.x - m.position.x) <= (m.widthM * ms) / 2 + 0.1 &&
+          Math.abs(rawWorld.y - m.position.y) <= (m.depthM * ms) / 2 + 0.1
         ) {
           onSelectOpening(null);
           onSelectCirculation(null);
@@ -2873,11 +2881,26 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           })
           .map((s) => s.id);
 
+        const matchedModel = importedModels.find((m) => {
+          if (m.floorId !== activeFloorId || m.hidden) return false;
+          const ms = m.scale || 1;
+          const hw = (m.widthM * ms) / 2;
+          const hd = (m.depthM * ms) / 2;
+          return !(
+            m.position.x + hw < minX ||
+            m.position.x - hw > maxX ||
+            m.position.y + hd < minY ||
+            m.position.y - hd > maxY
+          );
+        });
+
         if (box.additive) {
           const merged = new Set([...selectedIds, ...matched]);
           onSelectShapes(Array.from(merged));
+          if (matchedModel) onSelectModel(matchedModel.id);
         } else {
           onSelectShapes(matched);
+          onSelectModel(matchedModel ? matchedModel.id : null);
         }
       }
       return;
@@ -4868,7 +4891,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               {language === 'en-US' ? 'Back' : '置後'}
             </button>
           )}
-          {selectedIds.length >= 2 && onGroupSelected && (
+          {(selectedIds.length + (selectedModelId ? 1 : 0) >= 2 ||
+            (selectedId && selectedModelId)) &&
+            onGroupSelected && (
             <button
               type="button"
               onClick={onGroupSelected}
@@ -4879,10 +4904,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               {language === 'en-US' ? 'Group' : '群組'}
             </button>
           )}
-          {selectedId &&
-            activeFloorShapes.some(
-              (s) => (s.id === selectedId || selectedIds.includes(s.id)) && s.groupId
-            ) &&
+          {(activeFloorShapes.some(
+            (s) => (s.id === selectedId || selectedIds.includes(s.id)) && s.groupId
+          ) ||
+            Boolean(
+              selectedModelId &&
+                importedModels.some((m) => m.id === selectedModelId && m.groupId)
+            )) &&
             onUngroupSelected && (
               <button
                 type="button"
@@ -5083,6 +5111,221 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 物件選取浮動「選單」與環形編輯選單（參照 MazyDesign，iPad 免鍵盤專用） */}
+      {(() => {
+        const hasAnySelection = Boolean(
+          selectedId ||
+            selectedOpeningId ||
+            selectedCirculationId ||
+            selectedFurnitureId ||
+            selectedModelId
+        );
+        if (!hasAnySelection || activeTool !== 'select' || contextMenu) return null;
+
+        let worldPoints: Point2D[] = [];
+        if (selectedId) {
+          const shape = shapes.find((s) => s.id === selectedId);
+          if (shape && shape.points.length > 0) {
+            worldPoints = shape.points;
+          }
+        } else if (selectedFurnitureId) {
+          const furn = furnitures.find((f) => f.id === selectedFurnitureId);
+          if (furn) {
+            const hw = furn.widthCm / 200;
+            const hd = furn.depthCm / 200;
+            worldPoints = [
+              { x: furn.position.x - hw, y: furn.position.y - hd },
+              { x: furn.position.x + hw, y: furn.position.y + hd },
+            ];
+          }
+        } else if (selectedCirculationId) {
+          const circ = circulations.find((c) => c.id === selectedCirculationId);
+          if (circ) {
+            const hw = (circ.widthCm || 120) / 200;
+            const hd = Math.max(0.6, hw);
+            worldPoints = [
+              { x: circ.position.x - hw, y: circ.position.y - hd },
+              { x: circ.position.x + hw, y: circ.position.y + hd },
+            ];
+          }
+        } else if (selectedModelId) {
+          const mod = importedModels.find((m) => m.id === selectedModelId);
+          if (mod) {
+            const hw = (mod.widthM * mod.scale) / 2;
+            const hd = (mod.depthM * mod.scale) / 2;
+            worldPoints = [
+              { x: mod.position.x - hw, y: mod.position.y - hd },
+              { x: mod.position.x + hw, y: mod.position.y + hd },
+            ];
+          }
+        } else if (selectedOpeningId) {
+          const op = openings.find((o) => o.id === selectedOpeningId);
+          const wall = op ? shapes.find((s) => s.id === op.wallId) : undefined;
+          if (op && wall && wall.points.length >= 2) {
+            const a = wall.points[Math.min(op.segmentIndex, wall.points.length - 1)];
+            const b = wall.points[(Math.min(op.segmentIndex, wall.points.length - 1) + 1) % wall.points.length];
+            const px = a.x + (b.x - a.x) * op.t;
+            const py = a.y + (b.y - a.y) * op.t;
+            worldPoints = [{ x: px - 0.3, y: py - 0.3 }, { x: px + 0.3, y: py + 0.3 }];
+          }
+        }
+
+        if (worldPoints.length === 0) return null;
+
+        let maxX = -Infinity;
+        let minY = Infinity;
+        for (const p of worldPoints) {
+          const sp = worldToScreen(p);
+          if (sp.x > maxX) maxX = sp.x;
+          if (sp.y < minY) minY = sp.y;
+        }
+
+        const padX = radialMenuOpen ? 82 : 42;
+        const padY = radialMenuOpen ? 84 : 36;
+        const anchorX = Math.max(
+          padX,
+          Math.min(canvasSize.width - padX, maxX + 42)
+        );
+        const anchorY = Math.max(
+          padY,
+          Math.min(canvasSize.height - padY, minY - 18)
+        );
+
+        const enMode = language === 'en-US';
+        const effectiveShapeCount =
+          selectedIds.length > 0 ? selectedIds.length : selectedId ? 1 : 0;
+        const canGroupHere =
+          effectiveShapeCount + (selectedModelId ? 1 : 0) >= 2 && Boolean(onGroupSelected);
+        const canUngroupHere =
+          (activeFloorShapes.some(
+            (s) => (s.id === selectedId || selectedIds.includes(s.id)) && s.groupId
+          ) ||
+            Boolean(
+              selectedModelId &&
+                importedModels.some((m) => m.id === selectedModelId && m.groupId)
+            )) &&
+          Boolean(onUngroupSelected);
+
+        const baseActions: {
+          key: string;
+          label: string;
+          onClick: () => void;
+          highlight?: 'indigo' | 'purple';
+        }[] = [
+          { key: 'undo', label: enMode ? 'Undo' : '復原', onClick: onUndo },
+          { key: 'redo', label: enMode ? 'Redo' : '重做', onClick: onRedo },
+          {
+            key: 'hide',
+            label: enMode ? 'Hide' : '隱藏',
+            onClick: () => onHideSelected?.(),
+          },
+          {
+            key: 'copy',
+            label: enMode ? 'Copy' : '複製',
+            onClick: () => onCopySelected?.(),
+          },
+          {
+            key: 'paste',
+            label: enMode ? 'Paste' : '貼上',
+            onClick: () => onPasteSelected?.(),
+          },
+          {
+            key: 'dup',
+            label: enMode ? 'Dup' : '再製',
+            onClick: onDuplicateSelected,
+          },
+          {
+            key: 'front',
+            label: enMode ? 'Front' : '置前',
+            onClick: () => onMoveToFront?.(),
+          },
+          {
+            key: 'back',
+            label: enMode ? 'Back' : '置後',
+            onClick: () => onMoveToBack?.(),
+          },
+          {
+            key: 'del',
+            label: enMode ? 'Del' : '刪除',
+            onClick: onDeleteSelected,
+          },
+        ];
+
+        if (canUngroupHere && onUngroupSelected) {
+          baseActions.push({
+            key: 'ungroup',
+            label: enMode ? 'Ungrp' : '解組',
+            onClick: onUngroupSelected,
+            highlight: 'purple',
+          });
+        } else if (canGroupHere && onGroupSelected) {
+          baseActions.push({
+            key: 'group',
+            label: enMode ? 'Group' : '群組',
+            onClick: onGroupSelected,
+            highlight: 'indigo',
+          });
+        }
+
+        const radiusPx = baseActions.length >= 10 ? 52 : 46;
+
+        return (
+          <div
+            style={{ left: `${anchorX}px`, top: `${anchorY}px` }}
+            className="pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2"
+            onPointerDown={(e) => e.stopPropagation()}
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="relative flex items-center justify-center">
+              {radialMenuOpen &&
+                baseActions.map((act, idx) => {
+                  const angleDeg = -90 + (360 / baseActions.length) * idx;
+                  const rad = (angleDeg * Math.PI) / 180;
+                  const ox = Math.cos(rad) * radiusPx;
+                  const oy = Math.sin(rad) * radiusPx;
+                  const colorCls =
+                    act.highlight === 'indigo'
+                      ? 'bg-indigo-500 text-white hover:bg-indigo-400'
+                      : act.highlight === 'purple'
+                        ? 'bg-purple-500 text-white hover:bg-purple-400'
+                        : 'bg-[#f48c3e] text-slate-900 hover:bg-[#f7a05d]';
+                  return (
+                    <button
+                      key={act.key}
+                      type="button"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        act.onClick();
+                        setRadialMenuOpen(false);
+                      }}
+                      style={{
+                        transform: `translate(${ox.toFixed(1)}px, ${oy.toFixed(1)}px)`,
+                      }}
+                      className={`pointer-events-auto absolute flex h-8 w-8 items-center justify-center rounded-full border-2 border-white text-[10px] font-semibold leading-none shadow-md transition hover:scale-105 active:scale-95 ${colorCls}`}
+                      title={act.label}
+                    >
+                      {act.label}
+                    </button>
+                  );
+                })}
+              <button
+                type="button"
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setRadialMenuOpen((v) => !v);
+                }}
+                className="pointer-events-auto flex h-6 items-center justify-center rounded-full border-2 border-white bg-[#f48c3e] px-3 text-[10px] font-semibold tracking-wide text-slate-900 shadow-md transition hover:bg-[#f7a05d] active:scale-95"
+                title={enMode ? 'Object Quick Menu' : '物件編輯選單'}
+              >
+                {enMode ? 'Menu' : '選單'}
+              </button>
+            </div>
+          </div>
+        );
+      })()}
+
       {/* 右鍵 / 平板長按彈出功能選單 */}
       {contextMenu && (
         <div
@@ -5105,7 +5348,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 <Copy className="h-3.5 w-3.5 text-sky-400" />
                 {language === 'en-US' ? 'Duplicate' : '複製物件'}
               </button>
-              {selectedIds.length >= 2 && onGroupSelected && (
+              {selectedIds.length + (selectedModelId ? 1 : 0) >= 2 &&
+                onGroupSelected && (
                 <button
                   type="button"
                   onClick={() => {
@@ -5116,15 +5360,19 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 >
                   <Group className="h-3.5 w-3.5" />
                   {language === 'en-US'
-                    ? `Group (${selectedIds.length})`
-                    : `建立群組 (${selectedIds.length})`}
+                    ? `Group (${selectedIds.length + (selectedModelId ? 1 : 0)})`
+                    : `建立群組 (${selectedIds.length + (selectedModelId ? 1 : 0)})`}
                 </button>
               )}
-              {activeFloorShapes.some(
+              {(activeFloorShapes.some(
                 (s) =>
                   (s.id === contextMenu.targetId || selectedIds.includes(s.id)) &&
                   s.groupId
-              ) &&
+              ) ||
+                Boolean(
+                  selectedModelId &&
+                    importedModels.some((m) => m.id === selectedModelId && m.groupId)
+                )) &&
                 onUngroupSelected && (
                   <button
                     type="button"

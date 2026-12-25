@@ -625,6 +625,221 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
           </>
         );
 
+      case 'side-table':
+        return (
+          <>
+            <mesh position={[0, h - 0.02, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w / 2, w / 2, 0.04, 24]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[0, (h - 0.04) / 2, 0]} castShadow>
+              <cylinderGeometry args={[0.03, 0.03, h - 0.04, 12]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            <mesh position={[0, 0.015, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.36, w * 0.38, 0.03, 20]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+          </>
+        );
+
+      case 'floor-lamp':
+        return (
+          <>
+            <mesh position={[0, 0.02, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.42, w * 0.44, 0.04, 20]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            <mesh position={[0, h * 0.48, 0]} castShadow>
+              <cylinderGeometry args={[0.018, 0.022, h * 0.9, 12]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            {/* 亞麻燈罩 */}
+            <mesh position={[0, h - 0.16, 0]} castShadow>
+              <cylinderGeometry args={[w * 0.32, w * 0.48, 0.32, 20]} />
+              <meshStandardMaterial
+                color="#fef3c7"
+                roughness={0.82}
+                metalness={0.0}
+                emissive="#fde68a"
+                emissiveIntensity={0.35}
+              />
+            </mesh>
+          </>
+        );
+
+      case 'plant-pot':
+        return (
+          <>
+            {/* 陶瓷花盆 */}
+            <mesh position={[0, 0.22, 0]} castShadow receiveShadow>
+              <cylinderGeometry args={[w * 0.34, w * 0.24, 0.44, 18]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+            {/* 土壤與主莖 */}
+            <mesh position={[0, 0.43, 0]}>
+              <cylinderGeometry args={[w * 0.31, w * 0.31, 0.03, 16]} />
+              <meshStandardMaterial color="#44352a" roughness={0.95} metalness={0.0} />
+            </mesh>
+            <mesh position={[0, h * 0.56, 0]} castShadow>
+              <cylinderGeometry args={[0.022, 0.034, h * 0.35, 10]} />
+              <meshStandardMaterial color="#5c4033" roughness={0.85} metalness={0.0} />
+            </mesh>
+            {/* 層次葉冠 */}
+            <mesh position={[0, h * 0.72, 0]} castShadow>
+              <sphereGeometry args={[w * 0.44, 14, 12]} />
+              <meshStandardMaterial color="#4d7c54" roughness={0.78} metalness={0.0} />
+            </mesh>
+            <mesh position={[-w * 0.18, h * 0.84, w * 0.12]} castShadow>
+              <sphereGeometry args={[w * 0.28, 12, 10]} />
+              <meshStandardMaterial color="#5f9466" roughness={0.76} metalness={0.0} />
+            </mesh>
+            <mesh position={[w * 0.18, h * 0.8, -w * 0.1]} castShadow>
+              <sphereGeometry args={[w * 0.25, 12, 10]} />
+              <meshStandardMaterial color="#3f6a46" roughness={0.8} metalness={0.0} />
+            </mesh>
+          </>
+        );
+
+      case 'dressing-table':
+        return (
+          <>
+            <mesh position={[0, 0.72, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.1, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {[
+              [-w / 2 + 0.06, -d / 2 + 0.06],
+              [w / 2 - 0.06, -d / 2 + 0.06],
+              [-w / 2 + 0.06, d / 2 - 0.06],
+              [w / 2 - 0.06, d / 2 - 0.06],
+            ].map(([lx, lz], i) => (
+              <mesh key={i} position={[lx, 0.34, lz]} castShadow>
+                <boxGeometry args={[0.045, 0.68, 0.045]} />
+                <meshStandardMaterial {...woodAccent} />
+              </mesh>
+            ))}
+            {/* 圓形化妝鏡 */}
+            <mesh position={[0, 1.08, -d / 2 + 0.04]} rotation={[Math.PI / 2, 0, 0]} castShadow>
+              <cylinderGeometry args={[0.26, 0.26, 0.03, 24]} />
+              <meshStandardMaterial color="#cbd5e1" roughness={0.12} metalness={0.88} />
+            </mesh>
+          </>
+        );
+
+      case 'l-desk':
+        return (
+          <>
+            {/* 主桌面 */}
+            <mesh position={[0, h - 0.025, -d / 2 + 0.36]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.05, 0.72]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 右側延伸工作台 */}
+            <mesh position={[w / 2 - 0.32, h - 0.025, 0]} castShadow receiveShadow>
+              <boxGeometry args={[0.64, 0.05, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 側櫃與桌腳 */}
+            <mesh position={[w / 2 - 0.32, (h - 0.05) / 2, d / 2 - 0.28]} castShadow receiveShadow>
+              <boxGeometry args={[0.56, h - 0.05, 0.5]} />
+              <meshStandardMaterial {...woodAccent} />
+            </mesh>
+            <mesh position={[-w / 2 + 0.06, (h - 0.05) / 2, -d / 2 + 0.08]} castShadow>
+              <boxGeometry args={[0.05, h - 0.05, 0.05]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            <mesh position={[-w / 2 + 0.06, (h - 0.05) / 2, -d / 2 + 0.64]} castShadow>
+              <boxGeometry args={[0.05, h - 0.05, 0.05]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            {/* 雙螢幕顯示器 */}
+            <mesh position={[-0.22, h + 0.22, -d / 2 + 0.16]} castShadow>
+              <boxGeometry args={[0.52, 0.32, 0.028]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.25} metalness={0.4} />
+            </mesh>
+            <mesh position={[0.34, h + 0.22, -d / 2 + 0.18]} rotation={[0, -0.25, 0]} castShadow>
+              <boxGeometry args={[0.52, 0.32, 0.028]} />
+              <meshStandardMaterial color="#1e293b" roughness={0.25} metalness={0.4} />
+            </mesh>
+          </>
+        );
+
+      case 'conference-table':
+        return (
+          <>
+            <mesh position={[0, h - 0.03, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.06, d * 0.72]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 鋼製雙柱底座 */}
+            <mesh position={[-w * 0.3, (h - 0.06) / 2, 0]} castShadow>
+              <boxGeometry args={[0.1, h - 0.06, d * 0.45]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            <mesh position={[w * 0.3, (h - 0.06) / 2, 0]} castShadow>
+              <boxGeometry args={[0.1, h - 0.06, d * 0.45]} />
+              <meshStandardMaterial {...metalAccent} />
+            </mesh>
+            {/* 六張會議椅 */}
+            {[-w * 0.32, 0, w * 0.32].map((cx, i) => (
+              <React.Fragment key={i}>
+                <group position={[cx, 0, -d * 0.46]}>
+                  <mesh position={[0, 0.44, 0]} castShadow>
+                    <boxGeometry args={[0.42, 0.05, 0.42]} />
+                    <meshStandardMaterial color="#334155" roughness={0.85} metalness={0.05} />
+                  </mesh>
+                  <mesh position={[0, 0.72, -0.18]} castShadow>
+                    <boxGeometry args={[0.42, 0.48, 0.05]} />
+                    <meshStandardMaterial color="#334155" roughness={0.85} metalness={0.05} />
+                  </mesh>
+                </group>
+                <group position={[cx, 0, d * 0.46]} rotation={[0, Math.PI, 0]}>
+                  <mesh position={[0, 0.44, 0]} castShadow>
+                    <boxGeometry args={[0.42, 0.05, 0.42]} />
+                    <meshStandardMaterial color="#334155" roughness={0.85} metalness={0.05} />
+                  </mesh>
+                  <mesh position={[0, 0.72, -0.18]} castShadow>
+                    <boxGeometry args={[0.42, 0.48, 0.05]} />
+                    <meshStandardMaterial color="#334155" roughness={0.85} metalness={0.05} />
+                  </mesh>
+                </group>
+              </React.Fragment>
+            ))}
+          </>
+        );
+
+      case 'filing-cabinet':
+        return (
+          <>
+            <mesh position={[0, h / 2, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {[0.22, 0.52, 0.82].map((ratio, idx) => (
+              <mesh key={idx} position={[0, h * ratio, d / 2 + 0.012]} castShadow>
+                <boxGeometry args={[0.18, 0.024, 0.02]} />
+                <meshStandardMaterial {...metalAccent} />
+              </mesh>
+            ))}
+          </>
+        );
+
+      case 'reception-desk':
+        return (
+          <>
+            <mesh position={[0, h * 0.36, 0]} castShadow receiveShadow>
+              <boxGeometry args={[w, h * 0.72, d]} />
+              <meshStandardMaterial {...mainMat} />
+            </mesh>
+            {/* 前緣挑高接待台 */}
+            <mesh position={[0, h - 0.14, d / 2 - 0.14]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.28, 0.28]} />
+              <meshStandardMaterial {...whiteCeramic} />
+            </mesh>
+          </>
+        );
+
       case 'bathtub':
         return (
           <>

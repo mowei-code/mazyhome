@@ -81,8 +81,11 @@ const VALID_OPENING_TYPES: OpeningType[] = [
   'single-door',
   'double-door',
   'sliding-door',
+  'folding-door',
   'standard-window',
   'floor-window',
+  'bay-window',
+  'fixed-window',
   'wall-opening',
 ];
 
@@ -138,11 +141,63 @@ function extractJsonObject(text: string): string {
   return candidate;
 }
 
-/** 呼叫 Gemini Vision 辨識平面墨線圖 */
+/** 計算簡易圖片指紋，讓同一張平面圖在調整比例尺或重新套用時維持 100% 一致結果 */
+function computeImageFingerprint(base64Data: string): string {
+  const len = base64Data.length;
+  const head = base64Data.slice(0, 64);
+  const mid = base64Data.slice(Math.floor(len / 2), Math.floor(len / 2) + 64);
+  const tail = base64Data.slice(-64);
+  let hash = 2166136261;
+  const sample = `${len}:${head}:${mid}:${tail}`;
+  for (let i = 0; i < sample.length; i++) {
+    hash ^= sample.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return `fp_${(hash >>> 0).toString(36)}_${len}`;
+}
+
+const RECOGNITION_CACHE_KEY = 'mazyhome_floorplan_cache_v1';
+
+function readCachedRecognition(fingerprint: string): FloorplanRecognitionRaw | null {
+  try {
+    const raw = localStorage.getItem(RECOGNITION_CACHE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, FloorplanRecognitionRaw>;
+    return map[fingerprint] || null;
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedRecognition(fingerprint: string, result: FloorplanRecognitionRaw): void {
+  try {
+    const raw = localStorage.getItem(RECOGNITION_CACHE_KEY);
+    const map = raw ? (JSON.parse(raw) as Record<string, FloorplanRecognitionRaw>) : {};
+    const keys = Object.keys(map);
+    if (keys.length >= 8) {
+      delete map[keys[0]];
+    }
+    map[fingerprint] = result;
+    localStorage.setItem(RECOGNITION_CACHE_KEY, JSON.stringify(map));
+  } catch {
+    // 忽略容量限制
+  }
+}
+
+/** 呼叫 Gemini Vision 辨識平面墨線圖（支援確定性輸出、同圖快取與自動模型備援） */
 export async function recognizeFloorplanImage(
   base64Data: string,
-  mimeType: string
+  mimeType: string,
+  options?: { forceRefresh?: boolean }
 ): Promise<FloorplanRecognitionRaw> {
+  const fingerprint = computeImageFingerprint(base64Data);
+  if (!options?.forceRefresh) {
+    const cached = readCachedRecognition(fingerprint);
+    if (cached && (cached.walls.length > 0 || cached.furnitures.length > 0)) {
+      return cached;
+    }
+  }
+
   const keys = loadStoredApiKeys();
   const apiKey = keys.gemini.trim();
   if (!apiKey) {
@@ -175,7 +230,9 @@ export async function recognizeFloorplanImage(
 
     try {
       const generationConfig: Record<string, unknown> = {
-        temperature: 0.1,
+        temperature: 0,
+        topK: 1,
+        seed: 42,
         maxOutputTokens: 8192,
         responseMimeType: 'application/json',
       };
@@ -260,12 +317,17 @@ export async function recognizeFloorplanImage(
     throw new Error('AI 回傳格式不完整（可能圖面線條過於複雜），請裁剪或降低細節後再試一次。');
   }
 
-  return {
+  const normalized: FloorplanRecognitionRaw = {
     summary: typeof parsed.summary === 'string' ? parsed.summary : '',
     walls: Array.isArray(parsed.walls) ? parsed.walls : [],
     openings: Array.isArray(parsed.openings) ? parsed.openings : [],
     furnitures: Array.isArray(parsed.furnitures) ? parsed.furnitures : [],
   };
+
+  if (normalized.walls.length > 0 || normalized.furnitures.length > 0) {
+    saveCachedRecognition(fingerprint, normalized);
+  }
+  return normalized;
 }
 
 function dist(a: Point2D, b: Point2D): number {

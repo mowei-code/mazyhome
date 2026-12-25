@@ -858,6 +858,42 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.moveTo(-wPx * 0.08, tPx * 0.22);
         ctx.lineTo(wPx / 2, tPx * 0.22);
         ctx.stroke();
+      } else if (spec.type === 'folding-door') {
+        // 摺疊門手風琴折線符號
+        ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 1.8;
+        const folds = 4;
+        const stepX = wPx / folds;
+        ctx.beginPath();
+        for (let i = 0; i <= folds; i++) {
+          const x = -wPx / 2 + i * stepX;
+          const y = i % 2 === 0 ? -tPx * 0.25 : tPx * 0.45;
+          if (i === 0) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+      } else if (spec.type === 'bay-window') {
+        // 凸窗（向外突出梯形/矩形窗台）
+        const out = Math.max(tPx * 1.4, 14);
+        ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-wPx / 2, 0);
+        ctx.lineTo(-wPx / 2 + 6, -out);
+        ctx.lineTo(wPx / 2 - 6, -out);
+        ctx.lineTo(wPx / 2, 0);
+        ctx.stroke();
+        ctx.strokeRect(-wPx / 2, -tPx / 2, wPx, tPx);
+      } else if (spec.type === 'fixed-window') {
+        // 固定景觀窗（粗外框 + 單細玻璃線）
+        ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+        ctx.lineWidth = 1.8;
+        ctx.strokeRect(-wPx / 2, -tPx / 2, wPx, tPx);
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-wPx / 2, 0);
+        ctx.lineTo(wPx / 2, 0);
+        ctx.stroke();
       } else if (
         spec.type === 'standard-window' ||
         spec.type === 'floor-window'

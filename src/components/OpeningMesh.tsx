@@ -61,7 +61,10 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
       </mesh>
 
       {/* 窗戶加裝下窗台框 */}
-      {(opening.type === 'standard-window' || opening.type === 'floor-window') && (
+      {(opening.type === 'standard-window' ||
+        opening.type === 'floor-window' ||
+        opening.type === 'bay-window' ||
+        opening.type === 'fixed-window') && (
         <mesh position={[0, frameThick / 2, 0]} castShadow receiveShadow name="下框">
           <boxGeometry args={[w - frameThick * 2, frameThick, t]} />
           <meshStandardMaterial color={frameColor} roughness={0.6} metalness={0.2} />
@@ -174,6 +177,122 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
           </group>
         );
       })()}
+
+      {/* 摺疊門（4 扇手風琴式鋁框玻璃折門） */}
+      {opening.type === 'folding-door' && (() => {
+        const innerW = Math.max(0.6, w - frameThick * 2);
+        const leafH = Math.max(0.2, h - frameThick);
+        const panels = 4;
+        const panelW = innerW / panels;
+        const foldAngle = Math.PI / 11;
+        return (
+          <group name="摺疊門扇">
+            {Array.from({ length: panels }, (_, i) => {
+              const cx = -innerW / 2 + panelW * (i + 0.5);
+              const sign = i % 2 === 0 ? 1 : -1;
+              return (
+                <group
+                  key={i}
+                  position={[cx, leafH / 2, sign * 0.035]}
+                  rotation={[0, sign * foldAngle, 0]}
+                >
+                  <mesh castShadow>
+                    <boxGeometry args={[panelW - 0.015, leafH, 0.032]} />
+                    <meshPhysicalMaterial
+                      color="#bae6fd"
+                      roughness={0.07}
+                      metalness={0.08}
+                      transparent
+                      opacity={0.38}
+                      clearcoat={0.85}
+                    />
+                  </mesh>
+                  <mesh position={[-panelW / 2 + 0.02, 0, 0]} castShadow>
+                    <boxGeometry args={[0.035, leafH, 0.038]} />
+                    <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.4} />
+                  </mesh>
+                  <mesh position={[panelW / 2 - 0.02, 0, 0]} castShadow>
+                    <boxGeometry args={[0.035, leafH, 0.038]} />
+                    <meshStandardMaterial color={frameColor} roughness={0.45} metalness={0.4} />
+                  </mesh>
+                </group>
+              );
+            })}
+          </group>
+        );
+      })()}
+
+      {/* 凸窗 / 飄窗（外凸坐檯 + 三面景觀玻璃） */}
+      {opening.type === 'bay-window' && (() => {
+        const bayDepth = 0.42;
+        const innerW = Math.max(0.6, w - frameThick * 2);
+        return (
+          <group name="凸窗飄窗">
+            {/* 底部坐檯板 */}
+            <mesh position={[0, 0.025, -t / 2 - bayDepth / 2]} castShadow receiveShadow>
+              <boxGeometry args={[w, 0.055, bayDepth + t * 0.6]} />
+              <meshStandardMaterial color="#e2e8f0" roughness={0.55} metalness={0.05} />
+            </mesh>
+            {/* 頂部挑檐 */}
+            <mesh position={[0, h - 0.025, -t / 2 - bayDepth / 2]} castShadow>
+              <boxGeometry args={[w, 0.05, bayDepth + t * 0.6]} />
+              <meshStandardMaterial color={frameColor} roughness={0.5} metalness={0.3} />
+            </mesh>
+            {/* 前面大面玻璃 */}
+            <mesh position={[0, h / 2, -t / 2 - bayDepth + 0.02]}>
+              <boxGeometry args={[innerW, h - 0.1, 0.016]} />
+              <meshPhysicalMaterial
+                color="#bae6fd"
+                roughness={0.05}
+                metalness={0.06}
+                transparent
+                opacity={0.3}
+                clearcoat={0.92}
+              />
+            </mesh>
+            {/* 左右側玻璃 */}
+            <mesh position={[-w / 2 + 0.02, h / 2, -t / 2 - bayDepth / 2]}>
+              <boxGeometry args={[0.016, h - 0.1, bayDepth]} />
+              <meshPhysicalMaterial
+                color="#bae6fd"
+                roughness={0.05}
+                metalness={0.06}
+                transparent
+                opacity={0.3}
+                clearcoat={0.92}
+              />
+            </mesh>
+            <mesh position={[w / 2 - 0.02, h / 2, -t / 2 - bayDepth / 2]}>
+              <boxGeometry args={[0.016, h - 0.1, bayDepth]} />
+              <meshPhysicalMaterial
+                color="#bae6fd"
+                roughness={0.05}
+                metalness={0.06}
+                transparent
+                opacity={0.3}
+                clearcoat={0.92}
+              />
+            </mesh>
+          </group>
+        );
+      })()}
+
+      {/* 固定景觀窗（無中梃極簡大片清透玻璃） */}
+      {opening.type === 'fixed-window' && (
+        <group name="固定景觀窗">
+          <mesh position={[0, h / 2, 0]} name="景觀玻璃">
+            <boxGeometry args={[w - frameThick * 2, h - frameThick * 2, 0.014]} />
+            <meshPhysicalMaterial
+              color="#e0f2fe"
+              roughness={0.04}
+              metalness={0.04}
+              transparent
+              opacity={0.28}
+              clearcoat={0.95}
+            />
+          </mesh>
+        </group>
+      )}
 
       {/* 標準窗戶 / 落地窗（中央窗櫺 + 半透明玻璃） */}
       {(opening.type === 'standard-window' || opening.type === 'floor-window') && (

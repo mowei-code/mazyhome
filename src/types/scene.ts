@@ -293,13 +293,16 @@ export const SHAPE_PALETTE = [
   '#2dd4bf',
 ];
 
-/** 門窗元件類型 */
+/** 門窗元件類型（9 種建築標準門窗） */
 export type OpeningType =
   | 'single-door'
   | 'double-door'
   | 'sliding-door'
+  | 'folding-door'
   | 'standard-window'
   | 'floor-window'
+  | 'bay-window'
+  | 'fixed-window'
   | 'wall-opening';
 
 /** 門窗開啟方向 */
@@ -360,6 +363,14 @@ export const OPENING_PRESETS: OpeningPreset[] = [
     archTop: false,
   },
   {
+    type: 'folding-door',
+    label: '摺疊門',
+    widthCm: 240,
+    heightCm: 220,
+    sillHeightCm: 0,
+    archTop: false,
+  },
+  {
     type: 'standard-window',
     label: '標準窗',
     widthCm: 120,
@@ -373,6 +384,22 @@ export const OPENING_PRESETS: OpeningPreset[] = [
     widthCm: 200,
     heightCm: 240,
     sillHeightCm: 10,
+    archTop: false,
+  },
+  {
+    type: 'bay-window',
+    label: '凸窗（飄窗）',
+    widthCm: 180,
+    heightCm: 140,
+    sillHeightCm: 50,
+    archTop: false,
+  },
+  {
+    type: 'fixed-window',
+    label: '固定景觀窗',
+    widthCm: 160,
+    heightCm: 150,
+    sillHeightCm: 75,
     archTop: false,
   },
   {
@@ -726,19 +753,23 @@ export const CIRCULATION_PRESETS: CirculationPreset[] = [
 /** 室內家具分類 */
 export type FurnitureCategory = 'living' | 'bedroom' | 'dining' | 'bathroom' | 'study';
 
-/** 室內家具類型（24 種精選低多邊形家具） */
+/** 室內家具類型（32 種精選低多邊形居家與辦公家具） */
 export type FurnitureType =
   | 'sofa-3'
   | 'sofa-2'
   | 'l-sofa'
   | 'armchair'
   | 'coffee-table'
+  | 'side-table'
   | 'tv-stand'
   | 'shoe-cabinet'
+  | 'floor-lamp'
+  | 'plant-pot'
   | 'double-bed'
   | 'single-bed'
   | 'wardrobe'
   | 'nightstand'
+  | 'dressing-table'
   | 'dining-set'
   | 'round-dining-set'
   | 'island-bar'
@@ -750,11 +781,23 @@ export type FurnitureType =
   | 'shower'
   | 'bathtub'
   | 'desk'
+  | 'l-desk'
   | 'office-chair'
-  | 'bookshelf';
+  | 'bookshelf'
+  | 'conference-table'
+  | 'filing-cabinet'
+  | 'reception-desk';
 
-/** 家具主要材質色票 */
-export type FurnitureMaterialId = 'wood' | 'fabric-gray' | 'leather-brown' | 'white';
+/** 家具主要材質色票（8 種專業裝修 PBR 色票） */
+export type FurnitureMaterialId =
+  | 'wood'
+  | 'oak-light'
+  | 'walnut'
+  | 'fabric-gray'
+  | 'fabric-beige'
+  | 'leather-brown'
+  | 'matte-black'
+  | 'white';
 
 export interface FurnitureMaterialOption {
   id: FurnitureMaterialId;
@@ -765,10 +808,14 @@ export interface FurnitureMaterialOption {
 }
 
 export const FURNITURE_MATERIAL_OPTIONS: FurnitureMaterialOption[] = [
-  { id: 'wood', label: '原木', color: '#b88456', roughness: 0.65, metalness: 0.04 },
-  { id: 'fabric-gray', label: '布藝灰', color: '#788292', roughness: 0.88, metalness: 0.02 },
-  { id: 'leather-brown', label: '皮革棕', color: '#6b4226', roughness: 0.48, metalness: 0.06 },
-  { id: 'white', label: '純白', color: '#f1f5f9', roughness: 0.42, metalness: 0.04 },
+  { id: 'wood', label: '溫潤原木', color: '#b88456', roughness: 0.58, metalness: 0.04 },
+  { id: 'oak-light', label: '淺橡木', color: '#d4b48c', roughness: 0.62, metalness: 0.03 },
+  { id: 'walnut', label: '胡桃深木', color: '#5c3d28', roughness: 0.52, metalness: 0.06 },
+  { id: 'fabric-gray', label: '亞麻布灰', color: '#788292', roughness: 0.92, metalness: 0.0 },
+  { id: 'fabric-beige', label: '米杏布藝', color: '#d6cbb9', roughness: 0.92, metalness: 0.0 },
+  { id: 'leather-brown', label: '焦糖皮革', color: '#7c4825', roughness: 0.42, metalness: 0.08 },
+  { id: 'matte-black', label: '消光黑鐵', color: '#272c35', roughness: 0.36, metalness: 0.68 },
+  { id: 'white', label: '消光純白', color: '#f1f5f9', roughness: 0.38, metalness: 0.04 },
 ];
 
 /** 家具實體資料 */
@@ -811,25 +858,33 @@ export const FURNITURE_PRESETS: FurniturePreset[] = [
   { type: 'sofa-2', category: 'living', label: '雙人沙發', widthCm: 160, depthCm: 85, heightCm: 80, defaultMaterialId: 'fabric-gray' },
   { type: 'l-sofa', category: 'living', label: 'L型沙發', widthCm: 260, depthCm: 170, heightCm: 82, defaultMaterialId: 'fabric-gray' },
   { type: 'armchair', category: 'living', label: '單人扶手椅', widthCm: 85, depthCm: 85, heightCm: 80, defaultMaterialId: 'leather-brown' },
-  { type: 'coffee-table', category: 'living', label: '茶幾', widthCm: 120, depthCm: 60, heightCm: 42, defaultMaterialId: 'wood' },
-  { type: 'tv-stand', category: 'living', label: '電視櫃', widthCm: 180, depthCm: 45, heightCm: 50, defaultMaterialId: 'wood' },
-  { type: 'shoe-cabinet', category: 'living', label: '玄關鞋櫃', widthCm: 120, depthCm: 38, heightCm: 110, defaultMaterialId: 'wood' },
+  { type: 'coffee-table', category: 'living', label: '茶幾', widthCm: 120, depthCm: 60, heightCm: 42, defaultMaterialId: 'walnut' },
+  { type: 'side-table', category: 'living', label: '圓形邊幾', widthCm: 48, depthCm: 48, heightCm: 54, defaultMaterialId: 'oak-light' },
+  { type: 'tv-stand', category: 'living', label: '電視櫃', widthCm: 180, depthCm: 45, heightCm: 50, defaultMaterialId: 'walnut' },
+  { type: 'shoe-cabinet', category: 'living', label: '玄關鞋櫃', widthCm: 120, depthCm: 38, heightCm: 110, defaultMaterialId: 'oak-light' },
+  { type: 'floor-lamp', category: 'living', label: '落地立燈', widthCm: 42, depthCm: 42, heightCm: 165, defaultMaterialId: 'matte-black' },
+  { type: 'plant-pot', category: 'living', label: '室內植栽', widthCm: 55, depthCm: 55, heightCm: 135, defaultMaterialId: 'white' },
   // 臥室
-  { type: 'double-bed', category: 'bedroom', label: '雙人床', widthCm: 180, depthCm: 200, heightCm: 95, defaultMaterialId: 'fabric-gray' },
-  { type: 'single-bed', category: 'bedroom', label: '單人床', widthCm: 110, depthCm: 200, heightCm: 90, defaultMaterialId: 'wood' },
-  { type: 'wardrobe', category: 'bedroom', label: '衣櫃', widthCm: 150, depthCm: 60, heightCm: 210, defaultMaterialId: 'wood' },
-  { type: 'nightstand', category: 'bedroom', label: '床頭櫃', widthCm: 50, depthCm: 45, heightCm: 55, defaultMaterialId: 'wood' },
+  { type: 'double-bed', category: 'bedroom', label: '雙人床', widthCm: 180, depthCm: 200, heightCm: 95, defaultMaterialId: 'fabric-beige' },
+  { type: 'single-bed', category: 'bedroom', label: '單人床', widthCm: 110, depthCm: 200, heightCm: 90, defaultMaterialId: 'oak-light' },
+  { type: 'wardrobe', category: 'bedroom', label: '衣櫃', widthCm: 150, depthCm: 60, heightCm: 210, defaultMaterialId: 'oak-light' },
+  { type: 'nightstand', category: 'bedroom', label: '床頭櫃', widthCm: 50, depthCm: 45, heightCm: 55, defaultMaterialId: 'oak-light' },
+  { type: 'dressing-table', category: 'bedroom', label: '梳妝台', widthCm: 100, depthCm: 48, heightCm: 135, defaultMaterialId: 'oak-light' },
   // 餐廚陽台
   { type: 'dining-set', category: 'dining', label: '四人餐桌椅組', widthCm: 150, depthCm: 120, heightCm: 76, defaultMaterialId: 'wood' },
-  { type: 'round-dining-set', category: 'dining', label: '圓餐桌組', widthCm: 130, depthCm: 130, heightCm: 76, defaultMaterialId: 'wood' },
+  { type: 'round-dining-set', category: 'dining', label: '圓餐桌組', widthCm: 130, depthCm: 130, heightCm: 76, defaultMaterialId: 'oak-light' },
   { type: 'island-bar', category: 'dining', label: '中島吧台', widthCm: 180, depthCm: 90, heightCm: 90, defaultMaterialId: 'white' },
   { type: 'kitchen-counter', category: 'dining', label: '流理台櫥櫃', widthCm: 220, depthCm: 65, heightCm: 86, defaultMaterialId: 'white' },
   { type: 'fridge', category: 'dining', label: '冰箱', widthCm: 80, depthCm: 75, heightCm: 180, defaultMaterialId: 'white' },
   { type: 'washing-machine', category: 'dining', label: '洗衣機', widthCm: 65, depthCm: 65, heightCm: 88, defaultMaterialId: 'white' },
   // 書房辦公
-  { type: 'desk', category: 'study', label: '書桌', widthCm: 140, depthCm: 70, heightCm: 75, defaultMaterialId: 'wood' },
-  { type: 'office-chair', category: 'study', label: '書椅', widthCm: 60, depthCm: 60, heightCm: 95, defaultMaterialId: 'fabric-gray' },
-  { type: 'bookshelf', category: 'study', label: '書櫃', widthCm: 120, depthCm: 35, heightCm: 190, defaultMaterialId: 'wood' },
+  { type: 'desk', category: 'study', label: '書桌', widthCm: 140, depthCm: 70, heightCm: 75, defaultMaterialId: 'oak-light' },
+  { type: 'l-desk', category: 'study', label: 'L型辦公桌', widthCm: 180, depthCm: 150, heightCm: 75, defaultMaterialId: 'walnut' },
+  { type: 'office-chair', category: 'study', label: '辦公椅', widthCm: 60, depthCm: 60, heightCm: 95, defaultMaterialId: 'matte-black' },
+  { type: 'bookshelf', category: 'study', label: '書櫃', widthCm: 120, depthCm: 35, heightCm: 190, defaultMaterialId: 'walnut' },
+  { type: 'conference-table', category: 'study', label: '六人會議桌', widthCm: 240, depthCm: 120, heightCm: 76, defaultMaterialId: 'walnut' },
+  { type: 'filing-cabinet', category: 'study', label: '檔案櫃', widthCm: 80, depthCm: 45, heightCm: 120, defaultMaterialId: 'white' },
+  { type: 'reception-desk', category: 'study', label: '接待櫃台', widthCm: 200, depthCm: 70, heightCm: 105, defaultMaterialId: 'wood' },
   // 衛浴
   { type: 'toilet', category: 'bathroom', label: '馬桶', widthCm: 45, depthCm: 70, heightCm: 78, defaultMaterialId: 'white' },
   { type: 'vanity', category: 'bathroom', label: '洗手台浴櫃', widthCm: 90, depthCm: 50, heightCm: 85, defaultMaterialId: 'white' },

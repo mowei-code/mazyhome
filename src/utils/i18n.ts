@@ -147,9 +147,14 @@ export const I18N = {
 const PRESET_LABELS_EN: Record<string, string> = {
   // 門窗預設
   '單開門': 'Single Door',
+  '雙開門': 'Double Door',
   '雙開拉門': 'Double Sliding Door',
+  '推拉門': 'Sliding Door',
+  '摺疊門': 'Folding Door',
   '標準窗': 'Standard Window',
   '落地窗': 'Floor Window',
+  '凸窗（飄窗）': 'Bay Window',
+  '固定景觀窗': 'Fixed Window',
   '矩形開孔': 'Rect Opening',
   '拱形門洞': 'Archway',
   // 電梯與樓梯預設
@@ -159,19 +164,42 @@ const PRESET_LABELS_EN: Record<string, string> = {
   '螺旋旋轉梯': 'Spiral Stair',
   '標準家用電梯': 'Home Elevator',
   '全景玻璃電梯': 'Glass Elevator',
+  // 家具分類
+  '客廳玄關': 'Living & Entry',
+  '臥室家具': 'Bedroom',
+  '餐廚陽台': 'Dining, Kitchen & Laundry',
+  '書房辦公': 'Study & Office',
+  '衛浴設備': 'Bathroom',
   // 家具預設
   '三人沙發': '3-Seat Sofa',
+  '雙人沙發': '2-Seat Sofa',
+  'L型沙發': 'L-Shape Sofa',
   '單人扶手椅': 'Armchair',
   '茶幾': 'Coffee Table',
+  '圓形邊幾': 'Round Side Table',
   '電視櫃': 'TV Stand',
+  '玄關鞋櫃': 'Shoe Cabinet',
+  '落地立燈': 'Floor Lamp',
+  '室內植栽': 'Indoor Plant',
   '雙人床': 'Double Bed',
   '單人床': 'Single Bed',
   '衣櫃': 'Wardrobe',
   '床頭櫃': 'Nightstand',
+  '梳妝台': 'Dressing Table',
   '四人餐桌椅組': 'Dining Set',
+  '圓餐桌組': 'Round Dining Set',
   '中島吧台': 'Island Bar',
   '流理台櫥櫃': 'Kitchen Counter',
   '冰箱': 'Refrigerator',
+  '洗衣機': 'Washing Machine',
+  '書桌': 'Desk',
+  'L型辦公桌': 'L-Shape Office Desk',
+  '書椅': 'Desk Chair',
+  '辦公椅': 'Office Chair',
+  '書櫃': 'Bookshelf',
+  '六人會議桌': 'Conference Table (6P)',
+  '檔案櫃': 'Filing Cabinet',
+  '接待櫃台': 'Reception Desk',
   '馬桶': 'Toilet',
   '洗手台浴櫃': 'Vanity Sink',
   '淋浴間': 'Shower Booth',
@@ -212,9 +240,17 @@ const PRESET_LABELS_EN: Record<string, string> = {
   '清水模': 'Concrete',
   // 家具材質
   '原木': 'Wood',
+  '溫潤原木': 'Warm Wood',
+  '淺橡木': 'Light Oak',
+  '胡桃深木': 'Dark Walnut',
   '布藝灰': 'Gray Fabric',
+  '亞麻布灰': 'Linen Gray',
+  '米杏布藝': 'Beige Fabric',
   '皮革棕': 'Brown Leather',
+  '焦糖皮革': 'Caramel Leather',
+  '消光黑鐵': 'Matte Black Metal',
   '純白': 'Pure White',
+  '消光純白': 'Matte White',
   // 天花板與屋頂樣式
   '平釘石膏板': 'Flat Gypsum',
   '間接照明層板': 'Cove Lighting',
@@ -349,6 +385,12 @@ export function translateStatusMessage(msg: string, lang: AppLanguage): string {
   const convertMatch = msg.match(/^已將「(.+)」轉換為中空環形 3D 牆體$/);
   if (convertMatch) {
     return `Converted "${translateItemName(convertMatch[1], 'en-US')}" to 3D hollow wall`;
+  }
+  const floorplanMatch = msg.match(
+    /^已從平面墨線圖生成 (\d+) 道牆體、(\d+) 個門窗、(\d+) 件家具（可用 Ctrl\+Z 復原）$/
+  );
+  if (floorplanMatch) {
+    return `Generated ${floorplanMatch[1]} walls, ${floorplanMatch[2]} openings, ${floorplanMatch[3]} furniture items from floor plan (Ctrl+Z to undo)`;
   }
   const createMatch = msg.match(/^已建立「(.+)」/);
   if (createMatch) {

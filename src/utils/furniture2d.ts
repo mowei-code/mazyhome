@@ -117,6 +117,61 @@ export function drawFurnitureSymbol(
       ctx.stroke();
       break;
     }
+    case 'side-table':
+    case 'floor-lamp': {
+      ctx.beginPath();
+      ctx.arc(0, 0, Math.min(wPx, dPx) * 0.42, 0, Math.PI * 2);
+      ctx.stroke();
+      if (item.type === 'floor-lamp') {
+        ctx.beginPath();
+        ctx.arc(0, 0, Math.min(wPx, dPx) * 0.14, 0, Math.PI * 2);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'plant-pot': {
+      const r = Math.min(wPx, dPx) * 0.36;
+      ctx.beginPath();
+      ctx.arc(0, 0, r, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3;
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(Math.cos(a) * r * 1.15, Math.sin(a) * r * 1.15);
+        ctx.stroke();
+      }
+      break;
+    }
+    case 'dressing-table': {
+      ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx * 0.25);
+      ctx.beginPath();
+      ctx.arc(0, dPx * 0.12, Math.min(wPx, dPx) * 0.24, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+    case 'l-desk': {
+      // L 型辦公桌主桌與側延伸
+      ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx * 0.46);
+      ctx.strokeRect(wPx * 0.1, -dPx / 2, wPx * 0.4, dPx);
+      break;
+    }
+    case 'conference-table': {
+      ctx.strokeRect(-wPx * 0.42, -dPx * 0.32, wPx * 0.84, dPx * 0.64);
+      break;
+    }
+    case 'filing-cabinet': {
+      ctx.strokeRect(-wPx / 2 + 2, -dPx / 2 + 2, Math.max(4, wPx - 4), Math.max(4, dPx - 4));
+      ctx.beginPath();
+      ctx.moveTo(0, -dPx / 2);
+      ctx.lineTo(0, dPx / 2);
+      ctx.stroke();
+      break;
+    }
+    case 'reception-desk': {
+      ctx.strokeRect(-wPx / 2, -dPx / 2, wPx, dPx * 0.4);
+      break;
+    }
     case 'double-bed':
     case 'single-bed': {
       // 床頭板與枕頭

@@ -45,7 +45,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   onOpenApiSettings,
   onApply,
 }) => {
-  const { tr } = useLanguage();
+  const { isEn, tr } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [imageDataUrl, setImageDataUrl] = useState<string>('');
   const [imageBase64, setImageBase64] = useState<string>('');
@@ -196,7 +196,9 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     setErrorMsg('');
     setRawResult(null);
     try {
-      const result = await recognizeFloorplanImage(imageBase64, imageMime);
+      const result = await recognizeFloorplanImage(imageBase64, imageMime, {
+        forceRefresh: Boolean(rawResult),
+      });
       setRawResult(result);
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
@@ -236,8 +238,8 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
               </h2>
               <p className="text-[11px] text-slate-400">
                 {tr(
-                  '辨識牆體、門窗與內建 24 種家具，自動正交拉直並生成可編輯 3D 空間',
-                  'Detects walls, openings & 24 built-in furniture items with orthogonal snapping'
+                  '辨識牆體、9 種門窗與內建 32 種居家/辦公家具，自動正交拉直並生成可編輯 3D 空間',
+                  'Detects walls, 9 openings & 32 home/office furniture items with orthogonal snapping'
                 )}
               </p>
             </div>
@@ -512,7 +514,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                       checked={includeFurniture}
                       onChange={(e) => setIncludeFurniture(e.target.checked)}
                     />
-                    {tr('桌椅與空間家具（24 種內建元件）', 'Furniture Layout (24 built-in items)')}
+                    {tr('居家與辦公家具（32 種內建元件）', 'Home & Office Furniture (32 built-in items)')}
                   </span>
                   {rawResult && (
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
@@ -547,7 +549,11 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                   {tr('辨識完成，可核對左側疊圖後套用', 'Recognition complete — review overlay and apply')}
                 </div>
                 {rawResult.summary && (
-                  <p className="text-emerald-100/90">{rawResult.summary}</p>
+                  <p className="text-emerald-100/90">
+                    {isEn && /[\u4e00-\u9fff]/.test(rawResult.summary)
+                      ? `Detected ${builtPreview?.shapes.length ?? 0} walls, ${builtPreview?.openings.length ?? 0} openings, and ${builtPreview?.furnitures.length ?? 0} furniture items.`
+                      : rawResult.summary}
+                  </p>
                 )}
               </div>
             )}

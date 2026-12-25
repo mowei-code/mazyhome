@@ -373,6 +373,14 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       });
       setResultCropRect(activeCrop);
       setRawResult(result);
+      // 若 AI 從圖面尺寸線讀出真實比例尺，自動套用圖面總寬（避免大格局擠成小方塊）
+      if (
+        typeof result.estimatedImageWidthM === 'number' &&
+        result.estimatedImageWidthM >= 6 &&
+        result.estimatedImageWidthM <= 60
+      ) {
+        setRealWidthM(result.estimatedImageWidthM);
+      }
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
@@ -447,6 +455,38 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     Boolean(builtPreview) &&
     ((builtPreview?.shapes.length || 0) > 0 ||
       (builtPreview?.furnitures.length || 0) > 0);
+
+  const wallSpanInfo = useMemo(() => {
+    const shapes = builtPreview?.shapes || [];
+    if (shapes.length === 0) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const s of shapes) {
+      for (const p of s.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return {
+      w: Math.max(0, maxX - minX),
+      d: Math.max(0, maxY - minY),
+    };
+  }, [builtPreview]);
+
+  const lowWallsWarning =
+    Boolean(rawResult) &&
+    (builtPreview?.shapes.length ?? 0) <= 5 &&
+    (builtPreview?.furnitures.length ?? 0) >= 8;
+
+  const crowdedFurnitureWarning =
+    Boolean(wallSpanInfo) &&
+    Math.max(wallSpanInfo?.w ?? 0, wallSpanInfo?.d ?? 0) < 7.5 &&
+    (builtPreview?.furnitures.length ?? 0) >= 10;
 
   return (
     <div
@@ -1060,11 +1100,27 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
 
             {/* 辨識結果摘要 */}
             {rawResult && (
-              <div className="rounded-xl border border-emerald-600/40 bg-emerald-500/15 p-3 text-[11px] text-emerald-700 dark:text-emerald-200">
-                <div className="mb-1 flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
+              <div className="space-y-1.5 rounded-xl border border-emerald-600/40 bg-emerald-500/15 p-3 text-[11px] text-emerald-700 dark:text-emerald-200">
+                <div className="flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
                   <Check className="h-3.5 w-3.5" />
                   {tr('辨識完成，可核對左側疊圖後套用', 'Recognition complete — review overlay and apply')}
                 </div>
+                {wallSpanInfo && (
+                  <p className="font-mono text-[10px] text-emerald-800/90 dark:text-emerald-200/90">
+                    {tr(
+                      `辨識建築尺寸：約 ${wallSpanInfo.w.toFixed(1)}m × ${wallSpanInfo.d.toFixed(1)}m${
+                        rawResult.estimatedImageWidthM
+                          ? `（已自動偵測圖寬 ${rawResult.estimatedImageWidthM}m）`
+                          : ''
+                      }`,
+                      `Detected footprint: ~${wallSpanInfo.w.toFixed(1)}m × ${wallSpanInfo.d.toFixed(1)}m${
+                        rawResult.estimatedImageWidthM
+                          ? ` (auto width ${rawResult.estimatedImageWidthM}m)`
+                          : ''
+                      }`
+                    )}
+                  </p>
+                )}
                 {rawResult.summary && (
                   <p className="font-medium text-emerald-900/90 dark:text-emerald-100/90">
                     {isEn && /[\u4e00-\u9fff]/.test(rawResult.summary)
@@ -1072,6 +1128,24 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                       : rawResult.summary}
                   </p>
                 )}
+              </div>
+            )}
+
+            {/* 漏抓牆體或比例過小警示 */}
+            {(lowWallsWarning || crowdedFurnitureWarning) && (
+              <div className="flex items-start gap-2 rounded-xl border border-amber-500/50 bg-amber-500/15 p-2.5 text-[11px] text-amber-800 dark:text-amber-200">
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-600 dark:text-amber-400" />
+                <span>
+                  {lowWallsWarning
+                    ? tr(
+                        '此次僅偵測到少數外牆，可能遺漏室內隔間牆。建議將掃描框貼齊牆體（裁掉外圍空白與尺寸線），改選「原圖對比」後再按「重新辨識」。',
+                        'Only a few outer walls were detected. Crop closer to the building walls, try "Normal" contrast, and click Re-analyze.'
+                      )
+                    : tr(
+                        '目前建築尺寸偏小、家具可能擠在一起。請將上方「Width (m) / 圖面總寬」調大（例如 16~22m）或縮小掃描框貼齊建築外牆。',
+                        'Detected footprint looks too small for this many furniture items. Increase "Width (m)" or crop tightly around the walls.'
+                      )}
+                </span>
               </div>
             )}
 

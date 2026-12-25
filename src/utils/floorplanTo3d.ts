@@ -47,6 +47,8 @@ export interface FloorplanRawFurniture {
 
 export interface FloorplanRecognitionRaw {
   summary?: string;
+  /** 若圖面上標示了建築總寬尺寸（例如 12.5m），AI 回傳對應「整張圖片寬度」的估算公尺數 */
+  estimatedImageWidthM?: number;
   walls: FloorplanRawWall[];
   openings: FloorplanRawOpening[];
   furnitures: FloorplanRawFurniture[];
@@ -122,17 +124,21 @@ function getFurnitureCatalogText(): string {
 
 function buildWallsAndOpeningsPrompt(): string {
   const openingCatalog = getOpeningCatalogText();
-  return `你是一位資深建築 CAD 結構識圖專家。這次任務**只辨識「所有牆體」與「所有門窗」**，請忽略所有家具、尺寸線與文字標註。
+  return `你是一位資深建築 CAD 結構識圖專家。這次任務**只辨識「所有牆體」與「所有門窗」**，請忽略所有家具、汽車、指北針與尺寸線。
 
 ### 關鍵座標規則（非常重要）
 - 所有座標均使用「圖片正規化座標」（左上角為 0,0，右下角為 1,1）。
-- 務必精準對應圖片上實際黑色實心牆的**中心線**位置，不要憑空偏移或省略。
+- 務必精準對應圖片上實際牆體的**中心線**位置，不要憑空偏移或省略。
+- **不可只回傳最外圈 4 面牆**！一張住宅平面圖通常有 **12 ~ 28 道牆段**（含外牆、所有房間/衛浴/廚房/陽台/玄關/車庫的隔間牆與短牆）。
 
-### walls（不可遺漏任何一道黑色牆體！）
+### walls（實心黑牆與斜線剖面牆皆須辨識！）
 - 格式：{ x1, y1, x2, y2, thicknessCm, label }
-- 請依序逐區掃描，**每一條黑色粗線或深色實心長條都是牆體**：
-  1. 最外圈 4 面外牆（上、下、左、右，thicknessCm 約 18~20）
-  2. 所有室內隔間牆（主臥／客廳、主衛／公衛之間、衛浴與走道、次臥 A 與次臥 B、走道與次臥、廚房與走道、**廚房與陽台之間**、**玄關左右短牆／柱體牆**、衣櫃旁短牆，thicknessCm 約 10~15）
+- 牆體的常見畫法包含：
+  - 黑色實心粗線 / 深色填充長條
+  - **雙平行線中間填滿斜線（hatch）或灰色網底的標準建築剖面牆**
+- 請依序逐區掃描，每一道都要列出：
+  1. 最外圈外牆（含凹凸轉角與陽台/車庫圍牆，thicknessCm 約 18~20）
+  2. 所有室內隔間牆（臥室間、衛浴間、衛浴與走道、廚房與陽台、客廳電視牆／隔屏、玄關左右短牆、衣櫃旁短牆，thicknessCm 約 10~15）
   3. 遇到轉角或 T 字交會處，請讓牆段端點準確對齊交會點。
 
 ### openings（所有門與窗皆須列出）
@@ -144,13 +150,17 @@ function buildWallsAndOpeningsPrompt(): string {
   - 雙軌平行拉門（廚房/陽台/更衣室）→ sliding-door
   - 手風琴折線門 → folding-door
   - 外牆上的雙層平行窗框線 → standard-window（大面落地採光 → floor-window；外凸飄窗 → bay-window；無開扇大片玻璃 → fixed-window）
-  - 無門扇純通道開口 → wall-opening
+  - 無門扇純通道開口（如車庫大門/走道開口）→ wall-opening
 - (x, y) 務必精確落在該門窗所在的牆中心線上。
-- summary：以一句正體中文簡述空間格局（例如：三房兩廳兩衛含玄關廚房與陽台）。
+
+### estimatedImageWidthM（比例尺自動偵測）
+- 若圖面上有清楚標示尺寸（例如 12.5m、1250cm、或各房間分段相加 4.5+3.5+4.5=12.5m），請依該「建築寬度 ÷ 建築佔圖片寬度比例」推算出**整張送出圖片總寬**對應的真實公尺數（數字，例如 20）；若圖面完全沒有尺寸標註則省略此欄位。
+- summary：以一句正體中文簡述空間格局（例如：三房兩廳兩衛含廚房陽台與車庫）。
 
 請只回傳純 JSON（不要 Markdown、不要程式碼圍欄、不要額外說明）：
 {
   "summary": "...",
+  "estimatedImageWidthM": 0,
   "walls": [],
   "openings": []
 }`;
@@ -432,6 +442,13 @@ export async function recognizeFloorplanImage(
 
     normalized = {
       summary: typeof wallPart.summary === 'string' ? wallPart.summary : '',
+      estimatedImageWidthM:
+        typeof wallPart.estimatedImageWidthM === 'number' &&
+        Number.isFinite(wallPart.estimatedImageWidthM) &&
+        wallPart.estimatedImageWidthM >= 4 &&
+        wallPart.estimatedImageWidthM <= 80
+          ? Math.round(wallPart.estimatedImageWidthM * 2) / 2
+          : undefined,
       walls: Array.isArray(wallPart.walls) ? wallPart.walls : [],
       openings: Array.isArray(wallPart.openings) ? wallPart.openings : [],
       furnitures: Array.isArray(furnPart.furnitures) ? furnPart.furnitures : [],

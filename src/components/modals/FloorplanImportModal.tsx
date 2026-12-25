@@ -34,6 +34,7 @@ export interface FloorplanUnderlayPayload {
 
 interface FloorplanImportModalProps {
   isOpen: boolean;
+  resetNonce?: number;
   activeFloorId: string;
   defaultWallHeightCm: number;
   defaultWallThicknessCm: number;
@@ -88,6 +89,7 @@ function clampCrop(r: CropRect): CropRect {
  */
 export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   isOpen,
+  resetNonce = 0,
   activeFloorId,
   defaultWallHeightCm,
   defaultWallThicknessCm,
@@ -148,6 +150,23 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
   const [calPts, setCalPts] = useState<{ x: number; y: number }[]>([]);
   const [calKnownM, setCalKnownM] = useState<number>(12.5);
+
+  // 當使用者執行「重置畫布」或「開新專案」時，一併清空墨線圖匯入視窗內的底圖與辨識結果
+  useEffect(() => {
+    if (resetNonce === 0) return;
+    setImageDataUrl('');
+    setImageBase64('');
+    setCroppedDataUrl('');
+    setFileName('');
+    setRawResult(null);
+    setErrorMsg('');
+    setCropRect(FULL_CROP);
+    setResultCropRect(FULL_CROP);
+    setPreviewZoom(1);
+    setIsCalibrating(false);
+    setCalPts([]);
+    setScanStage('idle');
+  }, [resetNonce]);
 
   useEffect(() => {
     if (!isAnalyzing) {

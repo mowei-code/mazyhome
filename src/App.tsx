@@ -318,6 +318,7 @@ export function App() {
   const [isWebAROpen, setIsWebAROpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
+  const [floorplanResetNonce, setFloorplanResetNonce] = useState(0);
   const [traceUnderlay, setTraceUnderlay] = useState<{
     dataUrl: string;
     widthM: number;
@@ -1566,6 +1567,8 @@ export function App() {
     setSelectedCirculationId(null);
     setSelectedFurnitureId(null);
     setSelectedModelId(null);
+    setTraceUnderlay(null);
+    setFloorplanResetNonce((n) => n + 1);
     setStatusMessage(isEnRef.current ? 'Created new project' : '已建立全新專案');
   }, []);
 
@@ -1910,6 +1913,7 @@ export function App() {
       shapes.length === 0 &&
       openings.length === 0 &&
       circulations.length === 0 &&
+      !traceUnderlay &&
       floors.every((f) => f.slabCutouts.length === 0)
     )
       return;
@@ -1922,10 +1926,12 @@ export function App() {
     setSelectedCirculationId(null);
     setPendingOpeningPreset(null);
     setPendingCirculationPreset(null);
+    setTraceUnderlay(null);
+    setFloorplanResetNonce((n) => n + 1);
     setStatusMessage(
       isEnRef.current ? 'Cleared canvas & 3D scene' : '已清空畫布與 3D 模型'
     );
-  }, [shapes.length, openings.length, circulations.length, floors, commitShapes]);
+  }, [shapes.length, openings.length, circulations.length, traceUnderlay, floors, commitShapes]);
 
   const handleConvertToWall = useCallback(() => {
     if (!selectedShape || selectedShape.isWall) return;
@@ -3208,6 +3214,7 @@ export function App() {
       />
       <FloorplanImportModal
         isOpen={isFloorplanImportOpen}
+        resetNonce={floorplanResetNonce}
         activeFloorId={activeFloorId}
         defaultWallHeightCm={wallSettings.heightCm}
         defaultWallThicknessCm={wallSettings.thicknessCm}

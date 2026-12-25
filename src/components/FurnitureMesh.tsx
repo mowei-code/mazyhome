@@ -9,17 +9,45 @@ import {
   type FurnitureType,
 } from '../types/scene';
 
-/** 內建精緻 GLB 家具對照表（來自 MazyDesign 資源庫，載入失敗或未覆蓋型號自動退回程序化模型） */
+/** 內建精緻 GLB 家具對照表（MazyDesign 精選 + Kenney Furniture Kit CC0，全 32 種覆蓋，異常自動退回程序化模型） */
 const FURNITURE_GLB_MAP: Partial<Record<FurnitureType, string>> = {
+  // 客廳玄關
   'sofa-3': '/models/furniture/Safa01.glb',
   'sofa-2': '/models/furniture/Safa01.glb',
-  'tv-stand': '/models/furniture/tv_set01.glb',
-  'double-bed': '/models/furniture/bed01.glb',
-  'single-bed': '/models/furniture/bed01.glb',
+  'l-sofa': '/models/furniture/kenney/loungeDesignSofaCorner.glb',
   armchair: '/models/furniture/chair_sheen.glb',
+  'coffee-table': '/models/furniture/kenney/tableCoffeeGlass.glb',
+  'side-table': '/models/furniture/kenney/sideTable.glb',
+  'tv-stand': '/models/furniture/tv_set01.glb',
+  'shoe-cabinet': '/models/furniture/kenney/cabinetTelevisionDoors.glb',
+  'floor-lamp': '/models/furniture/kenney/lampRoundFloor.glb',
+  'plant-pot': '/models/furniture/kenney/pottedPlant.glb',
+  // 臥室
+  'double-bed': '/models/furniture/bed01.glb',
+  'single-bed': '/models/furniture/kenney/bedSingle.glb',
+  wardrobe: '/models/furniture/kenney/bookcaseClosedDoors.glb',
+  nightstand: '/models/furniture/kenney/cabinetBedDrawer.glb',
+  'dressing-table': '/models/furniture/kenney/desk.glb',
+  // 餐廚陽台
+  'dining-set': '/models/furniture/kenney/table.glb',
+  'round-dining-set': '/models/furniture/kenney/tableRound.glb',
+  'island-bar': '/models/furniture/kenney/kitchenBar.glb',
+  'kitchen-counter': '/models/furniture/kenney/kitchenSink.glb',
+  fridge: '/models/furniture/kenney/kitchenFridgeLarge.glb',
+  'washing-machine': '/models/furniture/kenney/washer.glb',
+  // 書房辦公
+  desk: '/models/furniture/kenney/desk.glb',
+  'l-desk': '/models/furniture/kenney/deskCorner.glb',
   'office-chair': '/models/furniture/chair_room.glb',
+  bookshelf: '/models/furniture/kenney/bookcaseOpen.glb',
   'conference-table': '/models/furniture/meeting_table.glb',
+  'filing-cabinet': '/models/furniture/kenney/cabinetBedDrawerTable.glb',
+  'reception-desk': '/models/furniture/kenney/kitchenBar.glb',
+  // 衛浴
   toilet: '/models/furniture/Toilet.glb',
+  vanity: '/models/furniture/kenney/bathroomSinkSquare.glb',
+  shower: '/models/furniture/kenney/shower.glb',
+  bathtub: '/models/furniture/kenney/bathtub.glb',
 };
 
 interface GlbErrorBoundaryProps {

@@ -180,6 +180,28 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     includeFurniture,
   ]);
 
+  const wallSpanInfo = useMemo(() => {
+    const shapes = builtPreview?.shapes || [];
+    if (shapes.length === 0) return null;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minY = Infinity;
+    let maxY = -Infinity;
+    for (const s of shapes) {
+      for (const p of s.points) {
+        if (p.x < minX) minX = p.x;
+        if (p.x > maxX) maxX = p.x;
+        if (p.y < minY) minY = p.y;
+        if (p.y > maxY) maxY = p.y;
+      }
+    }
+    if (!Number.isFinite(minX)) return null;
+    return {
+      w: Math.max(0, maxX - minX),
+      d: Math.max(0, maxY - minY),
+    };
+  }, [builtPreview]);
+
   if (!isOpen) return null;
 
   const handleFile = (file: File) => {
@@ -455,28 +477,6 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     Boolean(builtPreview) &&
     ((builtPreview?.shapes.length || 0) > 0 ||
       (builtPreview?.furnitures.length || 0) > 0);
-
-  const wallSpanInfo = useMemo(() => {
-    const shapes = builtPreview?.shapes || [];
-    if (shapes.length === 0) return null;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (const s of shapes) {
-      for (const p of s.points) {
-        if (p.x < minX) minX = p.x;
-        if (p.x > maxX) maxX = p.x;
-        if (p.y < minY) minY = p.y;
-        if (p.y > maxY) maxY = p.y;
-      }
-    }
-    if (!Number.isFinite(minX)) return null;
-    return {
-      w: Math.max(0, maxX - minX),
-      d: Math.max(0, maxY - minY),
-    };
-  }, [builtPreview]);
 
   const lowWallsWarning =
     Boolean(rawResult) &&

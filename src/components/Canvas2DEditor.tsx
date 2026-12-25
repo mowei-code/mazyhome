@@ -102,6 +102,15 @@ interface Canvas2DEditorProps {
   activeFloorId: string;
   hideToolbar?: boolean;
   forceShowDimensions?: boolean;
+  traceUnderlay?: {
+    dataUrl: string;
+    widthM: number;
+    heightM: number;
+    opacity: number;
+    visible: boolean;
+  } | null;
+  onUpdateTraceUnderlay?: (patch: { opacity?: number; visible?: boolean }) => void;
+  onClearTraceUnderlay?: () => void;
   wallSettings: WallSettings;
   shapes: Shape2DItem[];
   openings: OpeningItem[];
@@ -307,6 +316,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   pendingOpeningPreset,
   pendingCirculationPreset,
   pendingFurniturePreset,
+  traceUnderlay = null,
+  onUpdateTraceUnderlay,
+  onClearTraceUnderlay,
   activeTool,
   showCompass,
   northAngleDeg = 0,
@@ -479,6 +491,22 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
   // 右鍵 / 平板長按功能選單狀態
   const [radialMenuOpen, setRadialMenuOpen] = useState(false);
+  const underlayImgRef = useRef<HTMLImageElement | null>(null);
+  const [underlayReadyUrl, setUnderlayReadyUrl] = useState<string>('');
+
+  useEffect(() => {
+    if (!traceUnderlay?.dataUrl) {
+      underlayImgRef.current = null;
+      setUnderlayReadyUrl('');
+      return;
+    }
+    const img = new Image();
+    img.onload = () => {
+      underlayImgRef.current = img;
+      setUnderlayReadyUrl(traceUnderlay.dataUrl);
+    };
+    img.src = traceUnderlay.dataUrl;
+  }, [traceUnderlay?.dataUrl]);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -1246,6 +1274,33 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     ctx.arc(cx, cy, 5, 0, Math.PI * 2);
     ctx.stroke();
 
+    // 繪製 2D 描圖紙底圖（半透明墊在牆體底下，方便對照原稿 10 秒精修）
+    if (
+      traceUnderlay &&
+      traceUnderlay.visible &&
+      underlayImgRef.current &&
+      underlayReadyUrl === traceUnderlay.dataUrl
+    ) {
+      const topLeft = worldToScreen({
+        x: -traceUnderlay.widthM / 2,
+        y: -traceUnderlay.heightM / 2,
+      });
+      const bottomRight = worldToScreen({
+        x: traceUnderlay.widthM / 2,
+        y: traceUnderlay.heightM / 2,
+      });
+      ctx.save();
+      ctx.globalAlpha = Math.max(0.08, Math.min(0.95, traceUnderlay.opacity));
+      ctx.drawImage(
+        underlayImgRef.current,
+        topLeft.x,
+        topLeft.y,
+        bottomRight.x - topLeft.x,
+        bottomRight.y - topLeft.y
+      );
+      ctx.restore();
+    }
+
     // 繪製樓下參考底圖（25% 透明度淺灰色虛線，Ghost / Onion Skin 模式）
     if (wallSettings.showLowerFloorRef && lowerFloor) {
       shapes
@@ -1924,6 +1979,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     marqueeBox,
     offsetPreview,
     livePushPullCm,
+    traceUnderlay,
+    underlayReadyUrl,
   ]);
 
   const finishPolyline = (pts: Point2D[], forceClosed: boolean) => {
@@ -5722,6 +5779,56 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           <ZoomIn className="h-3.5 w-3.5" />
         </button>
       </div>
+
+      {/* 2D 描圖紙底圖控制條（僅在已載入墨線底圖時顯示） */}
+      {traceUnderlay && (
+        <div className="absolute bottom-12 right-3 z-20 flex items-center gap-1 rounded-lg border border-sky-500/40 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-200 shadow-lg backdrop-blur">
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({ visible: !traceUnderlay.visible })
+            }
+            className={`rounded px-1.5 py-0.5 font-medium transition ${
+              traceUnderlay.visible
+                ? 'bg-sky-500/25 text-sky-300'
+                : 'bg-slate-800 text-slate-400'
+            }`}
+            title={language === 'en-US' ? 'Toggle tracing underlay' : '顯示／隱藏描圖底圖'}
+          >
+            {language === 'en-US'
+              ? traceUnderlay.visible
+                ? 'Underlay On'
+                : 'Underlay Off'
+              : traceUnderlay.visible
+                ? '底圖開'
+                : '底圖關'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const nextOp =
+                traceUnderlay.opacity < 0.35
+                  ? 0.45
+                  : traceUnderlay.opacity < 0.6
+                    ? 0.72
+                    : 0.22;
+              onUpdateTraceUnderlay?.({ opacity: nextOp, visible: true });
+            }}
+            className="rounded px-1.5 py-0.5 font-mono text-slate-300 hover:bg-slate-800"
+            title={language === 'en-US' ? 'Cycle opacity' : '切換底圖透明度'}
+          >
+            {Math.round(traceUnderlay.opacity * 100)}%
+          </button>
+          <button
+            type="button"
+            onClick={() => onClearTraceUnderlay?.()}
+            className="rounded px-1 py-0.5 text-rose-300 hover:bg-rose-500/20"
+            title={language === 'en-US' ? 'Remove tracing underlay' : '移除描圖底圖'}
+          >
+            ×
+          </button>
+        </div>
+      )}
 
       <div className="pointer-events-none absolute bottom-3 left-3 max-w-[calc(100%-156px)] truncate rounded-md bg-slate-900/75 px-3 py-1.5 text-[11px] text-slate-300 backdrop-blur">
         {pendingOpeningPreset

@@ -630,6 +630,55 @@ export function buildFloorplanEntities(
         seg.p1 = tSnapPt(seg.p1, i, seg.p2);
         seg.p2 = tSnapPt(seg.p2, i, seg.p1);
       }
+
+      // 共線重疊牆段合併去重：消除平行距離過近的雙重重複牆
+      const mergedWalls: typeof wallSegments = [];
+      for (const seg of wallSegments) {
+        const len = dist(seg.p1, seg.p2);
+        if (len < Math.max(0.08, minWallM * 0.8)) continue;
+        const isHoriz = Math.abs(seg.p2.y - seg.p1.y) <= Math.abs(seg.p2.x - seg.p1.x);
+        const dupIdx = mergedWalls.findIndex((m) => {
+          const mHoriz = Math.abs(m.p2.y - m.p1.y) <= Math.abs(m.p2.x - m.p1.x);
+          if (isHoriz !== mHoriz) return false;
+          if (isHoriz) {
+            const perpDist = Math.abs((seg.p1.y + seg.p2.y) / 2 - (m.p1.y + m.p2.y) / 2);
+            if (perpDist > 0.22) return false;
+            const aMin = Math.min(seg.p1.x, seg.p2.x);
+            const aMax = Math.max(seg.p1.x, seg.p2.x);
+            const bMin = Math.min(m.p1.x, m.p2.x);
+            const bMax = Math.max(m.p1.x, m.p2.x);
+            const overlap = Math.min(aMax, bMax) - Math.max(aMin, bMin);
+            return overlap > Math.min(aMax - aMin, bMax - bMin) * 0.6;
+          } else {
+            const perpDist = Math.abs((seg.p1.x + seg.p2.x) / 2 - (m.p1.x + m.p2.x) / 2);
+            if (perpDist > 0.22) return false;
+            const aMin = Math.min(seg.p1.y, seg.p2.y);
+            const aMax = Math.max(seg.p1.y, seg.p2.y);
+            const bMin = Math.min(m.p1.y, m.p2.y);
+            const bMax = Math.max(m.p1.y, m.p2.y);
+            const overlap = Math.min(aMax, bMax) - Math.max(aMin, bMin);
+            return overlap > Math.min(aMax - aMin, bMax - bMin) * 0.6;
+          }
+        });
+
+        if (dupIdx >= 0) {
+          const m = mergedWalls[dupIdx];
+          if (isHoriz) {
+            const avgY = (m.p1.y + m.p2.y + seg.p1.y + seg.p2.y) / 4;
+            m.p1 = { x: Math.min(m.p1.x, m.p2.x, seg.p1.x, seg.p2.x), y: avgY };
+            m.p2 = { x: Math.max(m.p1.x, m.p2.x, seg.p1.x, seg.p2.x), y: avgY };
+          } else {
+            const avgX = (m.p1.x + m.p2.x + seg.p1.x + seg.p2.x) / 4;
+            m.p1 = { x: avgX, y: Math.min(m.p1.y, m.p2.y, seg.p1.y, seg.p2.y) };
+            m.p2 = { x: avgX, y: Math.max(m.p1.y, m.p2.y, seg.p1.y, seg.p2.y) };
+          }
+          m.thicknessM = Math.max(m.thicknessM, seg.thicknessM);
+        } else {
+          mergedWalls.push({ ...seg });
+        }
+      }
+      wallSegments.length = 0;
+      wallSegments.push(...mergedWalls);
     }
 
     const wallDepthM = Math.max(0.5, Math.min(6, opts.wallHeightCm / 100));
@@ -769,6 +818,14 @@ export function buildFloorplanEntities(
         if (loX <= hiX) pos.x = Math.max(loX, Math.min(hiX, pos.x));
         if (loY <= hiY) pos.y = Math.max(loY, Math.min(hiY, pos.y));
       }
+
+      // 去重：避免 AI 在同一位置重複輸出兩件相同類型（或距離過近的同類）家具
+      const isDuplicate = furnitures.some(
+        (existing) =>
+          existing.type === preset.type &&
+          dist(existing.position, pos) < 0.65
+      );
+      if (isDuplicate) return;
 
       furnitures.push({
         id: `fp_furn_${ts}_${idx}`,

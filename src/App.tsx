@@ -318,6 +318,13 @@ export function App() {
   const [isWebAROpen, setIsWebAROpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
+  const [traceUnderlay, setTraceUnderlay] = useState<{
+    dataUrl: string;
+    widthM: number;
+    heightM: number;
+    opacity: number;
+    visible: boolean;
+  } | null>(null);
   const [arViewerActive, setArViewerActive] = useState<{
     open: boolean;
     direct: boolean;
@@ -2572,6 +2579,11 @@ export function App() {
             activeFloorId={activeFloorId}
             hideToolbar={viewMode === '3d'}
             forceShowDimensions={viewMode === '2d'}
+            traceUnderlay={traceUnderlay}
+            onUpdateTraceUnderlay={(patch) =>
+              setTraceUnderlay((prev) => (prev ? { ...prev, ...patch } : prev))
+            }
+            onClearTraceUnderlay={() => setTraceUnderlay(null)}
             wallSettings={wallSettings}
             shapes={shapes}
             openings={openings}
@@ -3199,7 +3211,7 @@ export function App() {
         hasAiKey={hasAiKey}
         onClose={() => setIsFloorplanImportOpen(false)}
         onOpenApiSettings={() => setIsApiSettingsOpen(true)}
-        onApply={(result, replaceCurrentFloor) => {
+        onApply={(result, replaceCurrentFloor, underlay) => {
           commitEntryUpdater((curr) => {
             const keepShapes = replaceCurrentFloor
               ? curr.shapes.filter((s) => (s.floorId || 'floor-1') !== activeFloorId)
@@ -3224,10 +3236,34 @@ export function App() {
               furnitures: [...keepFurnitures, ...result.furnitures],
             };
           });
+          if (underlay) {
+            setTraceUnderlay({
+              dataUrl: underlay.dataUrl,
+              widthM: underlay.widthM,
+              heightM: underlay.heightM,
+              opacity: 0.42,
+              visible: true,
+            });
+          }
           setAppMode('architecture');
           if (viewMode === '2d') setViewMode('split');
           setStatusMessage(
             `已從平面墨線圖生成 ${result.shapes.length} 道牆體、${result.openings.length} 個門窗、${result.furnitures.length} 件家具（可用 Ctrl+Z 復原）`
+          );
+        }}
+        onApplyUnderlayOnly={(underlay) => {
+          setTraceUnderlay({
+            dataUrl: underlay.dataUrl,
+            widthM: underlay.widthM,
+            heightM: underlay.heightM,
+            opacity: 0.45,
+            visible: true,
+          });
+          setAppMode('architecture');
+          setStatusMessage(
+            isEnRef.current
+              ? `Loaded 2D tracing underlay (${underlay.widthM.toFixed(1)}m × ${underlay.heightM.toFixed(1)}m)`
+              : `已載入 2D 描圖底圖（${underlay.widthM.toFixed(1)}m × ${underlay.heightM.toFixed(1)}m），可直接對照原稿繪製牆體`
           );
         }}
       />

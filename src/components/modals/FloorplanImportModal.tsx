@@ -24,6 +24,12 @@ import {
   type FloorplanScanMode,
 } from '../../utils/floorplanTo3d';
 
+export interface FloorplanUnderlayPayload {
+  dataUrl: string;
+  widthM: number;
+  heightM: number;
+}
+
 interface FloorplanImportModalProps {
   isOpen: boolean;
   activeFloorId: string;
@@ -32,7 +38,12 @@ interface FloorplanImportModalProps {
   hasAiKey: boolean;
   onClose: () => void;
   onOpenApiSettings: () => void;
-  onApply: (result: FloorplanBuildResult, replaceCurrentFloor: boolean) => void;
+  onApply: (
+    result: FloorplanBuildResult,
+    replaceCurrentFloor: boolean,
+    underlay?: FloorplanUnderlayPayload
+  ) => void;
+  onApplyUnderlayOnly?: (underlay: FloorplanUnderlayPayload) => void;
 }
 
 interface CropRect {
@@ -82,6 +93,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   onClose,
   onOpenApiSettings,
   onApply,
+  onApplyUnderlayOnly,
 }) => {
   const { isEn, tr } = useLanguage();
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -130,6 +142,10 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [rawResult, setRawResult] = useState<FloorplanRecognitionRaw | null>(null);
+  const [croppedDataUrl, setCroppedDataUrl] = useState<string>('');
+  const [isCalibrating, setIsCalibrating] = useState<boolean>(false);
+  const [calPts, setCalPts] = useState<{ x: number; y: number }[]>([]);
+  const [calKnownM, setCalKnownM] = useState<number>(12.5);
 
   useEffect(() => {
     if (!isAnalyzing) {
@@ -395,6 +411,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       });
       setResultCropRect(activeCrop);
       setRawResult(result);
+      setCroppedDataUrl(`data:${payload.mimeType};base64,${payload.base64}`);
       // 若 AI 從圖面尺寸線讀出真實比例尺，自動套用圖面總寬（避免大格局擠成小方塊）
       if (
         typeof result.estimatedImageWidthM === 'number' &&
@@ -467,10 +484,82 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     Math.abs(cropRect.w - 1) > 0.01 ||
     Math.abs(cropRect.h - 1) > 0.01;
 
-  const handleConfirmApply = () => {
+  const buildUnderlayPayload = async (
+    targetCrop: CropRect,
+    targetWidthM: number
+  ): Promise<FloorplanUnderlayPayload | undefined> => {
+    if (!imageDataUrl) return undefined;
+    const isFull =
+      Math.abs(targetCrop.x) <= 0.002 &&
+      Math.abs(targetCrop.y) <= 0.002 &&
+      Math.abs(targetCrop.w - 1) <= 0.004 &&
+      Math.abs(targetCrop.h - 1) <= 0.004;
+    const cw = Math.max(1, naturalSize.w * targetCrop.w);
+    const ch = Math.max(1, naturalSize.h * targetCrop.h);
+    const hM = targetWidthM * (ch / cw || aspectRatio);
+
+    if (isFull) {
+      return { dataUrl: imageDataUrl, widthM: targetWidthM, heightM: hM };
+    }
+    if (
+      croppedDataUrl &&
+      Math.abs(targetCrop.x - resultCropRect.x) < 0.002 &&
+      Math.abs(targetCrop.y - resultCropRect.y) < 0.002 &&
+      Math.abs(targetCrop.w - resultCropRect.w) < 0.002 &&
+      Math.abs(targetCrop.h - resultCropRect.h) < 0.002
+    ) {
+      return { dataUrl: croppedDataUrl, widthM: targetWidthM, heightM: hM };
+    }
+    const payload = await buildCroppedPayload();
+    return {
+      dataUrl: `data:${payload.mimeType};base64,${payload.base64}`,
+      widthM: targetWidthM,
+      heightM: hM,
+    };
+  };
+
+  const handleConfirmApply = async () => {
     if (!builtPreview) return;
-    onApply(builtPreview, replaceFloor);
+    const underlay = await buildUnderlayPayload(resultCropRect, realWidthM);
+    onApply(builtPreview, replaceFloor, underlay);
     onClose();
+  };
+
+  const handleUnderlayOnly = async () => {
+    if (!imageDataUrl || !onApplyUnderlayOnly) return;
+    const underlay = await buildUnderlayPayload(cropRect, realWidthM);
+    if (underlay) {
+      onApplyUnderlayOnly(underlay);
+      onClose();
+    }
+  };
+
+  const handleCalibrationClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!isCalibrating || !previewFrameRef.current) return;
+    e.stopPropagation();
+    const rect = previewFrameRef.current.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) return;
+    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height));
+    setCalPts((prev) => {
+      if (prev.length >= 2) return [{ x: nx, y: ny }];
+      return [...prev, { x: nx, y: ny }];
+    });
+  };
+
+  const applyCalibration = () => {
+    if (calPts.length < 2) return;
+    const [a, b] = calPts;
+    const dxPx = (b.x - a.x) * naturalSize.w;
+    const dyPx = (b.y - a.y) * naturalSize.h;
+    const distPx = Math.hypot(dxPx, dyPx);
+    if (distPx < 8 || calKnownM <= 0) return;
+    const metersPerPx = calKnownM / distPx;
+    const cropWidthPx = naturalSize.w * Math.max(0.08, cropRect.w);
+    const exactWidthM = Math.max(2, Math.min(80, Math.round(cropWidthPx * metersPerPx * 10) / 10));
+    setRealWidthM(exactWidthM);
+    setIsCalibrating(false);
+    setCalPts([]);
   };
 
   const hasAnyEntity =
@@ -568,7 +657,10 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                       width: `${Math.round(previewZoom * 100)}%`,
                       maxWidth: previewZoom > 1 ? 'none' : '100%',
                     }}
-                    className="relative inline-block shrink-0 select-none rounded-lg bg-white shadow transition-[width] duration-100"
+                    className={`relative inline-block shrink-0 select-none rounded-lg bg-white shadow transition-[width] duration-100 ${
+                      isCalibrating ? 'cursor-crosshair' : ''
+                    }`}
+                    onClick={handleCalibrationClick}
                     onPointerMove={onCropDragMove}
                     onPointerUp={endCropDrag}
                     onPointerCancel={endCropDrag}
@@ -674,7 +766,40 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                       </svg>
                     )}
 
-                    {/* 可拖曳調整大小的掃描框 */}
+                    {/* 兩點比例尺校正參考線 */}
+                    {isCalibrating && calPts.length > 0 && (
+                      <svg
+                        viewBox="0 0 100 100"
+                        preserveAspectRatio="none"
+                        className="pointer-events-none absolute inset-0 h-full w-full"
+                      >
+                        {calPts.length === 2 && (
+                          <line
+                            x1={calPts[0].x * 100}
+                            y1={calPts[0].y * 100}
+                            x2={calPts[1].x * 100}
+                            y2={calPts[1].y * 100}
+                            stroke="#ef4444"
+                            strokeWidth="0.9"
+                            strokeDasharray="2 1"
+                          />
+                        )}
+                        {calPts.map((pt, i) => (
+                          <circle
+                            key={i}
+                            cx={pt.x * 100}
+                            cy={pt.y * 100}
+                            r="1.6"
+                            fill="#ef4444"
+                            stroke="#ffffff"
+                            strokeWidth="0.45"
+                          />
+                        ))}
+                      </svg>
+                    )}
+
+                    {/* 可拖曳調整大小的掃描框（兩點校正比例尺時暫時隱藏以免擋住點擊） */}
+                    {!isCalibrating && (
                     <div
                       onPointerDown={(e) => startCropDrag('move', e)}
                       style={{
@@ -717,6 +842,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                         />
                       ))}
                     </div>
+                    )}
                   </div>
                 </div>
               )}
@@ -841,10 +967,62 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
 
             {/* 比例尺與牆體設定 */}
             <div className="space-y-2.5 rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
-              <div className="flex items-center gap-1.5 font-semibold text-slate-200">
-                <Ruler className="h-3.5 w-3.5 text-sky-400" />
-                {tr('圖面比例尺與牆體規格', 'Scale & Wall Defaults')}
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-1.5 font-semibold text-slate-200">
+                  <Ruler className="h-3.5 w-3.5 text-sky-400" />
+                  {tr('圖面比例尺與牆體規格', 'Scale & Wall Defaults')}
+                </div>
+                {imageDataUrl && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setIsCalibrating((v) => !v);
+                      setCalPts([]);
+                    }}
+                    className={`rounded-md border px-2 py-0.5 text-[10px] font-medium transition ${
+                      isCalibrating
+                        ? 'border-rose-500 bg-rose-500/20 text-rose-400'
+                        : 'border-sky-500/50 bg-sky-500/10 text-sky-400 hover:bg-sky-500/20'
+                    }`}
+                  >
+                    {isCalibrating
+                      ? tr('取消校正', 'Cancel')
+                      : tr('兩點校正比例尺', '2-Pt Calibrate')}
+                  </button>
+                )}
               </div>
+              {isCalibrating && (
+                <div className="space-y-1.5 rounded-lg border border-rose-500/40 bg-rose-500/10 p-2 text-[10px] text-rose-300">
+                  <p>
+                    {calPts.length === 0
+                      ? tr('① 請在左側圖上點選已知長度的起點（例如 12.5m 外牆左端）', '1. Click start point of a known length on the image')
+                      : calPts.length === 1
+                        ? tr('② 再點選終點（例如外牆右端）', '2. Click end point of that length')
+                        : tr('③ 輸入實際公尺數並套用校正：', '3. Enter actual meters and apply:')}
+                  </p>
+                  {calPts.length === 2 && (
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="number"
+                        min={0.5}
+                        max={80}
+                        step={0.1}
+                        value={calKnownM}
+                        onChange={(e) => setCalKnownM(Math.max(0.5, Number(e.target.value) || 1))}
+                        className="w-20 rounded border border-rose-500/50 bg-slate-900 px-1.5 py-0.5 text-slate-100"
+                      />
+                      <span>m</span>
+                      <button
+                        type="button"
+                        onClick={applyCalibration}
+                        className="ml-auto rounded bg-rose-600 px-2 py-0.5 font-medium text-white hover:bg-rose-500"
+                      >
+                        {tr('套用比例', 'Apply')}
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
               <div className="grid grid-cols-3 gap-2">
                 <label className="space-y-1">
                   <span className="block text-[10px] text-slate-400">
@@ -1195,8 +1373,20 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-xs font-semibold text-white transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-40"
               >
                 <Check className="h-4 w-4" />
-                {tr('生成 3D 透視空間', 'Generate 3D Perspective')}
+                {tr('生成 3D 透視空間（含 2D 描圖底圖）', 'Generate 3D + 2D Tracing Underlay')}
               </button>
+
+              {onApplyUnderlayOnly && (
+                <button
+                  type="button"
+                  disabled={!imageDataUrl || isAnalyzing}
+                  onClick={handleUnderlayOnly}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-slate-600 bg-transparent py-2 text-[11px] font-medium text-slate-300 transition hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+                >
+                  <ImagePlus className="h-3.5 w-3.5 text-sky-400" />
+                  {tr('不跑 AI，僅墊入為 2D 描圖底圖', 'Load as 2D Tracing Underlay Only')}
+                </button>
+              )}
             </div>
           </div>
         </div>

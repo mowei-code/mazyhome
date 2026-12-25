@@ -9,6 +9,8 @@ import {
   Loader2,
   RefreshCw,
   Ruler,
+  SlidersHorizontal,
+  Upload,
   X,
   ZoomIn,
   ZoomOut,
@@ -19,6 +21,7 @@ import {
   recognizeFloorplanImage,
   type FloorplanBuildResult,
   type FloorplanRecognitionRaw,
+  type FloorplanScanMode,
 } from '../../utils/floorplanTo3d';
 
 interface FloorplanImportModalProps {
@@ -111,12 +114,19 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     defaultWallThicknessCm || 15
   );
   const [orthogonalSnap, setOrthogonalSnap] = useState<boolean>(true);
+  const [scanMode, setScanMode] = useState<FloorplanScanMode>('precision');
+  const [inkBoost, setInkBoost] = useState<number>(1.3);
+  const [minWallLengthCm, setMinWallLengthCm] = useState<number>(15);
+  const [orthoToleranceDeg, setOrthoToleranceDeg] = useState<number>(6);
+  const [cornerSnapCm, setCornerSnapCm] = useState<number>(24);
+  const [showAdvancedParams, setShowAdvancedParams] = useState<boolean>(false);
   const [includeWalls, setIncludeWalls] = useState<boolean>(true);
   const [includeOpenings, setIncludeOpenings] = useState<boolean>(true);
   const [includeFurniture, setIncludeFurniture] = useState<boolean>(true);
   const [replaceFloor, setReplaceFloor] = useState<boolean>(false);
 
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
+  const [scanStage, setScanStage] = useState<'idle' | 'walls' | 'furniture' | 'done'>('idle');
   const [elapsedSec, setElapsedSec] = useState<number>(0);
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [rawResult, setRawResult] = useState<FloorplanRecognitionRaw | null>(null);
@@ -147,6 +157,9 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       wallHeightCm,
       defaultWallThicknessCm: wallThicknessCm,
       orthogonalSnap,
+      minWallLengthCm,
+      orthoToleranceDeg,
+      cornerSnapCm,
       includeWalls,
       includeOpenings,
       includeFurniture,
@@ -159,6 +172,9 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     wallHeightCm,
     wallThicknessCm,
     orthogonalSnap,
+    minWallLengthCm,
+    orthoToleranceDeg,
+    cornerSnapCm,
     includeWalls,
     includeOpenings,
     includeFurniture,
@@ -258,7 +274,10 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       Math.abs(cropRect.y) <= 0.002 &&
       Math.abs(cropRect.w - 1) <= 0.004 &&
       Math.abs(cropRect.h - 1) <= 0.004;
-    if (isFull || !imageDataUrl) {
+    if (isFull && inkBoost <= 1.01) {
+      return { base64: imageBase64, mimeType: imageMime };
+    }
+    if (!imageDataUrl) {
       return { base64: imageBase64, mimeType: imageMime };
     }
 
@@ -294,6 +313,28 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
               iw * scale,
               ih * scale
             );
+            // 墨線對比強化：將淺灰／細黑牆線加深為清晰黑色墨線，降低誤漏率
+            if (inkBoost > 1.01) {
+              const imgData = ctx.getImageData(0, 0, tw, th);
+              const d = imgData.data;
+              const contrast = inkBoost;
+              const darkenThreshold = contrast >= 1.5 ? 165 : 135;
+              for (let i = 0; i < d.length; i += 4) {
+                const lum = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+                if (lum < darkenThreshold) {
+                  const boosted = Math.max(0, (lum - 128) * contrast + 110);
+                  const factor = lum > 0 ? boosted / lum : 0;
+                  d[i] = Math.min(255, Math.max(0, Math.round(d[i] * factor)));
+                  d[i + 1] = Math.min(255, Math.max(0, Math.round(d[i + 1] * factor)));
+                  d[i + 2] = Math.min(255, Math.max(0, Math.round(d[i + 2] * factor)));
+                } else if (lum > 232) {
+                  d[i] = 255;
+                  d[i + 1] = 255;
+                  d[i + 2] = 255;
+                }
+              }
+              ctx.putImageData(imgData, 0, 0);
+            }
             const url = canvas.toDataURL('image/jpeg', 0.92);
             const commaIdx = url.indexOf(',');
             resolve({
@@ -303,7 +344,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
             return;
           }
         } catch {
-          // 裁切失敗則退回全圖
+          // 裁切或濾鏡失敗則退回全圖
         }
         resolve({ base64: imageBase64, mimeType: imageMime });
       };
@@ -317,6 +358,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       return;
     }
     setIsAnalyzing(true);
+    setScanStage('walls');
     setErrorMsg('');
     const wasShowingResult = Boolean(rawResult);
     setRawResult(null);
@@ -325,6 +367,9 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       const payload = await buildCroppedPayload();
       const result = await recognizeFloorplanImage(payload.base64, payload.mimeType, {
         forceRefresh: wasShowingResult,
+        scanMode,
+        inkBoost,
+        onProgress: (stage) => setScanStage(stage),
       });
       setResultCropRect(activeCrop);
       setRawResult(result);
@@ -332,6 +377,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       setErrorMsg(err instanceof Error ? err.message : String(err));
     } finally {
       setIsAnalyzing(false);
+      setScanStage('idle');
     }
   };
 
@@ -712,10 +758,20 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="text-sky-400 hover:text-sky-300"
+                    className="flex items-center gap-1.5 rounded-lg border border-sky-500/60 bg-sky-500/15 px-2.5 py-1 text-[11px] font-medium text-sky-400 transition hover:bg-sky-500/25"
+                    title={fileName}
                   >
-                    {tr(`更換圖片 (${fileName})`, `Replace (${fileName})`)}
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>{tr('更換墨線圖', 'Replace Image')}</span>
                   </button>
+                  {fileName && (
+                    <span
+                      className="max-w-[160px] truncate text-[10px] text-slate-400"
+                      title={fileName}
+                    >
+                      {fileName}
+                    </span>
+                  )}
                 </div>
               )}
             </div>
@@ -808,6 +864,127 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 />
                 {tr('自動正交拉直與牆角端點吸附', 'Orthogonal straighten & corner snap')}
               </label>
+
+              {/* 掃描精度與墨線強化參數 */}
+              <div className="space-y-2 border-t border-slate-800/80 pt-2.5">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold text-slate-300">
+                    {tr('掃描精度模式', 'Scan Precision')}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setShowAdvancedParams((v) => !v)}
+                    className="flex items-center gap-1 text-[10px] text-sky-400 hover:text-sky-300"
+                  >
+                    <SlidersHorizontal className="h-3 w-3" />
+                    {tr('進階參數', 'Advanced')}
+                  </button>
+                </div>
+                <div className="grid grid-cols-2 gap-1.5 text-[10px]">
+                  <button
+                    type="button"
+                    onClick={() => setScanMode('precision')}
+                    className={`rounded-lg border px-2 py-1.5 font-medium transition ${
+                      scanMode === 'precision'
+                        ? 'border-sky-500 bg-sky-500/20 text-sky-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                    }`}
+                  >
+                    {tr('高精度雙階段 (推薦)', 'High Precision (2-Pass)')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setScanMode('fast')}
+                    className={`rounded-lg border px-2 py-1.5 font-medium transition ${
+                      scanMode === 'fast'
+                        ? 'border-sky-500 bg-sky-500/20 text-sky-300'
+                        : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                    }`}
+                  >
+                    {tr('快速單階段', 'Fast (1-Pass)')}
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 text-[10px]">
+                  {[
+                    { val: 1.0, label: tr('原圖對比', 'Normal') },
+                    { val: 1.3, label: tr('墨線強化', 'Boost') },
+                    { val: 1.6, label: tr('超黑去灰', 'Strong Ink') },
+                  ].map((opt) => (
+                    <button
+                      key={opt.val}
+                      type="button"
+                      onClick={() => setInkBoost(opt.val)}
+                      className={`rounded-md border px-1.5 py-1 transition ${
+                        Math.abs(inkBoost - opt.val) < 0.05
+                          ? 'border-emerald-500/70 bg-emerald-500/15 font-medium text-emerald-300'
+                          : 'border-slate-700 bg-slate-900 text-slate-400 hover:bg-slate-800'
+                      }`}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+
+                {showAdvancedParams && (
+                  <div className="grid grid-cols-3 gap-2 pt-1">
+                    <label className="space-y-1">
+                      <span className="block text-[10px] text-slate-400">
+                        {tr('最短牆 (cm)', 'Min Wall')}
+                      </span>
+                      <input
+                        type="number"
+                        min={8}
+                        max={60}
+                        step={1}
+                        value={minWallLengthCm}
+                        onChange={(e) =>
+                          setMinWallLengthCm(
+                            Math.max(8, Math.min(60, Number(e.target.value) || 15))
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[10px] text-slate-400">
+                        {tr('拉直角 (°)', 'Ortho (°)')}
+                      </span>
+                      <input
+                        type="number"
+                        min={2}
+                        max={15}
+                        step={1}
+                        value={orthoToleranceDeg}
+                        onChange={(e) =>
+                          setOrthoToleranceDeg(
+                            Math.max(2, Math.min(15, Number(e.target.value) || 6))
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100"
+                      />
+                    </label>
+                    <label className="space-y-1">
+                      <span className="block text-[10px] text-slate-400">
+                        {tr('吸附 (cm)', 'Snap (cm)')}
+                      </span>
+                      <input
+                        type="number"
+                        min={8}
+                        max={45}
+                        step={2}
+                        value={cornerSnapCm}
+                        onChange={(e) =>
+                          setCornerSnapCm(
+                            Math.max(8, Math.min(45, Number(e.target.value) || 24))
+                          )
+                        }
+                        className="w-full rounded-lg border border-slate-700 bg-slate-900 px-2 py-1 text-[11px] text-slate-100"
+                      />
+                    </label>
+                  </div>
+                )}
+              </div>
             </div>
 
             {/* 生成圖層勾選 */}
@@ -883,13 +1060,13 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
 
             {/* 辨識結果摘要 */}
             {rawResult && (
-              <div className="rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-3 text-[11px] text-emerald-200">
-                <div className="mb-1 flex items-center gap-1.5 font-semibold text-emerald-300">
+              <div className="rounded-xl border border-emerald-600/40 bg-emerald-500/15 p-3 text-[11px] text-emerald-700 dark:text-emerald-200">
+                <div className="mb-1 flex items-center gap-1.5 font-semibold text-emerald-800 dark:text-emerald-300">
                   <Check className="h-3.5 w-3.5" />
                   {tr('辨識完成，可核對左側疊圖後套用', 'Recognition complete — review overlay and apply')}
                 </div>
                 {rawResult.summary && (
-                  <p className="text-emerald-100/90">
+                  <p className="font-medium text-emerald-900/90 dark:text-emerald-100/90">
                     {isEn && /[\u4e00-\u9fff]/.test(rawResult.summary)
                       ? `Detected ${builtPreview?.shapes.length ?? 0} walls, ${builtPreview?.openings.length ?? 0} openings, and ${builtPreview?.furnitures.length ?? 0} furniture items.`
                       : rawResult.summary}
@@ -909,10 +1086,20 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 {isAnalyzing ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin text-sky-400" />
-                    {tr(
-                      `正在分析墨線圖結構... (${elapsedSec}s)`,
-                      `Analyzing floor plan linework... (${elapsedSec}s)`
-                    )}
+                    {scanMode === 'precision' && scanStage === 'furniture'
+                      ? tr(
+                          `步驟 2/2：對照內建家具元件... (${elapsedSec}s)`,
+                          `Step 2/2: Matching furniture items... (${elapsedSec}s)`
+                        )
+                      : scanMode === 'precision'
+                        ? tr(
+                            `步驟 1/2：高精度掃描牆體與門窗... (${elapsedSec}s)`,
+                            `Step 1/2: Scanning walls & openings... (${elapsedSec}s)`
+                          )
+                        : tr(
+                            `正在分析墨線圖結構... (${elapsedSec}s)`,
+                            `Analyzing floor plan linework... (${elapsedSec}s)`
+                          )}
                   </>
                 ) : rawResult ? (
                   <>

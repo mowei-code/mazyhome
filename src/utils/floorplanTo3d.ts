@@ -52,6 +52,15 @@ export interface FloorplanRecognitionRaw {
   furnitures: FloorplanRawFurniture[];
 }
 
+export type FloorplanScanMode = 'precision' | 'fast';
+
+export interface FloorplanRecognizeOptions {
+  forceRefresh?: boolean;
+  scanMode?: FloorplanScanMode;
+  inkBoost?: number; // 1.0 = normal, 1.3 = medium, 1.6 = high
+  onProgress?: (stage: 'walls' | 'furniture' | 'done') => void;
+}
+
 export interface FloorplanBuildOptions {
   /** 圖片實際寬度對應的真實世界公尺數（例如 10m） */
   realWidthM: number;
@@ -65,6 +74,12 @@ export interface FloorplanBuildOptions {
   defaultWallThicknessCm: number;
   /** 是否套用正交拉直與端點吸附 */
   orthogonalSnap?: boolean;
+  /** 最短保留牆段長度（公分，預設 15） */
+  minWallLengthCm?: number;
+  /** 正交拉直容許角度（度，預設 6） */
+  orthoToleranceDeg?: number;
+  /** 牆角端點吸附距離（公分，預設 24） */
+  cornerSnapCm?: number;
   includeWalls: boolean;
   includeOpenings: boolean;
   includeFurniture: boolean;
@@ -93,20 +108,87 @@ const VALID_FURNITURE_TYPES: FurnitureType[] = FURNITURE_PRESETS.map(
   (p) => p.type
 );
 
-function buildRecognitionPrompt(): string {
-  const openingCatalog = OPENING_PRESETS.map(
+function getOpeningCatalogText(): string {
+  return OPENING_PRESETS.map(
     (p) => `${p.type}(${p.label}, 預設寬${p.widthCm}cm)`
   ).join('、');
+}
 
-  const furnitureCatalog = FURNITURE_PRESETS.map(
+function getFurnitureCatalogText(): string {
+  return FURNITURE_PRESETS.map(
     (p) => `${p.type}(${p.label}, ${p.widthCm}x${p.depthCm}cm)`
   ).join('、');
+}
+
+function buildWallsAndOpeningsPrompt(): string {
+  const openingCatalog = getOpeningCatalogText();
+  return `你是一位資深建築 CAD 結構識圖專家。這次任務**只辨識「所有牆體」與「所有門窗」**，請忽略所有家具、尺寸線與文字標註。
+
+### 關鍵座標規則（非常重要）
+- 所有座標均使用「圖片正規化座標」（左上角為 0,0，右下角為 1,1）。
+- 務必精準對應圖片上實際黑色實心牆的**中心線**位置，不要憑空偏移或省略。
+
+### walls（不可遺漏任何一道黑色牆體！）
+- 格式：{ x1, y1, x2, y2, thicknessCm, label }
+- 請依序逐區掃描，**每一條黑色粗線或深色實心長條都是牆體**：
+  1. 最外圈 4 面外牆（上、下、左、右，thicknessCm 約 18~20）
+  2. 所有室內隔間牆（主臥／客廳、主衛／公衛之間、衛浴與走道、次臥 A 與次臥 B、走道與次臥、廚房與走道、**廚房與陽台之間**、**玄關左右短牆／柱體牆**、衣櫃旁短牆，thicknessCm 約 10~15）
+  3. 遇到轉角或 T 字交會處，請讓牆段端點準確對齊交會點。
+
+### openings（所有門與窗皆須列出）
+- 只允許使用以下 9 種內建類型：${openingCatalog}。
+- 格式：{ x, y, type, widthCm, swingHinge("left"|"right"), swingSide("inward"|"outward"), label }
+- 辨識準則：
+  - 單扇弧線開門 → single-door
+  - 對稱雙弧雙開門 → double-door
+  - 雙軌平行拉門（廚房/陽台/更衣室）→ sliding-door
+  - 手風琴折線門 → folding-door
+  - 外牆上的雙層平行窗框線 → standard-window（大面落地採光 → floor-window；外凸飄窗 → bay-window；無開扇大片玻璃 → fixed-window）
+  - 無門扇純通道開口 → wall-opening
+- (x, y) 務必精確落在該門窗所在的牆中心線上。
+- summary：以一句正體中文簡述空間格局（例如：三房兩廳兩衛含玄關廚房與陽台）。
+
+請只回傳純 JSON（不要 Markdown、不要程式碼圍欄、不要額外說明）：
+{
+  "summary": "...",
+  "walls": [],
+  "openings": []
+}`;
+}
+
+function buildFurnitureOnlyPrompt(): string {
+  const furnitureCatalog = getFurnitureCatalogText();
+  return `你是一位資深室內設計平面配置識圖專家。這次任務**只辨識「室內家具與設備」**，請忽略牆體、尺寸線與文字。
+
+### 關鍵座標規則（非常重要）
+- 所有座標均使用「圖片正規化座標」（左上角為 0,0，右下角為 1,1）。
+- 只允許使用以下內建家具類型（嚴格禁止編造清單外的 type）：${furnitureCatalog}。
+- 格式：{ x, y, type, rotationDeg, widthCm, depthCm, label }。
+- 請逐房掃描，不要漏掉也不要重複多算：
+  - 客廳／玄關：沙發（L型用 l-sofa）、扶手椅、茶幾、電視櫃、鞋櫃、盆栽（plant-pot）、立燈（floor-lamp）
+  - 臥室：雙人床／單人床、床頭櫃、衣櫃（畫有斜線或吊衣桿的長條櫃體）、梳妝台
+  - 餐廳／廚房／陽台：餐桌椅組、中島、流理台（含水槽/爐台）、冰箱、洗衣機（陽台方形含圓圈）
+  - 衛浴：馬桶、洗手台浴櫃、淋浴間（含花灑斜線）、浴缸
+  - 書房／辦公：書桌（desk）、L型辦公桌（l-desk）、書椅/辦公椅（office-chair）、書櫃、會議桌、檔案櫃、接待櫃台
+- rotationDeg（順時針角度）：0=背靠上方牆/正面朝下；90=背靠右牆/正面朝左；180=背靠下方牆/正面朝上；270=背靠左牆/正面朝右。
+- 中心點 (x, y) 務必準確落在圖面家具符號的正中心。
+
+請只回傳純 JSON（不要 Markdown、不要程式碼圍欄、不要額外說明）：
+{
+  "furnitures": []
+}`;
+}
+
+function buildRecognitionPrompt(): string {
+  const openingCatalog = getOpeningCatalogText();
+  const furnitureCatalog = getFurnitureCatalogText();
 
   return `你是一位資深建築與室內設計 CAD 識圖專家。請仔細辨識這張「平面墨線圖（Floor Plan）」，並以嚴格 JSON 格式輸出其中的牆體、門窗與家具布置。
 
 ### 輸出座標規範
 - 所有座標均使用「圖片正規化座標」（左上角為 0,0，右下角為 1,1）。
 - walls：每一道實牆或隔間牆以中心線線段表示 { x1, y1, x2, y2, thicknessCm, label }。
+  - 所有黑色粗線與深色實心長條皆為牆體（包含外牆、浴室/廚房/陽台隔間牆與玄關短牆）。
   - 外牆厚度約 15~20cm，室內隔間牆約 10~15cm。
   - 務必將牆體端點盡量對齊在轉角交會處。
   - 忽略尺寸標註線、文字引線、指北針、圖框邊線。
@@ -184,16 +266,124 @@ function saveCachedRecognition(fingerprint: string, result: FloorplanRecognition
   }
 }
 
-/** 呼叫 Gemini Vision 辨識平面墨線圖（支援確定性輸出、同圖快取與自動模型備援） */
+async function callGeminiJson(
+  apiKey: string,
+  fallbackModels: string[],
+  prompt: string,
+  base64Data: string,
+  mimeType: string,
+  thinkingBudget: number
+): Promise<Record<string, any>> {
+  let lastErrorMsg = '';
+
+  for (const modelId of fallbackModels) {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
+      modelId
+    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(() => controller.abort(), 45000);
+
+    try {
+      const generationConfig: Record<string, unknown> = {
+        temperature: 0,
+        topK: 1,
+        seed: 42,
+        maxOutputTokens: 8192,
+        responseMimeType: 'application/json',
+      };
+      if (modelId.startsWith('gemini-2.5')) {
+        generationConfig.thinkingConfig = { thinkingBudget };
+      }
+
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        signal: controller.signal,
+        body: JSON.stringify({
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: prompt },
+                {
+                  inline_data: {
+                    mime_type: mimeType || 'image/jpeg',
+                    data: base64Data,
+                  },
+                },
+              ],
+            },
+          ],
+          generationConfig,
+        }),
+      });
+
+      const json = await res.json().catch(() => ({}));
+      if (res.ok) {
+        const rawText: string =
+          json?.candidates?.[0]?.content?.parts
+            ?.map((p: { text?: string }) => p.text || '')
+            .join('') || '';
+        if (!rawText) {
+          throw new Error('AI 未回傳任何辨識結果，請確認圖片清晰度後重試。');
+        }
+        try {
+          return JSON.parse(extractJsonObject(rawText)) as Record<string, any>;
+        } catch (parseErr) {
+          console.warn(
+            '[floorplanTo3d] Raw AI response parse error:',
+            parseErr,
+            rawText.slice(0, 500)
+          );
+          throw new Error(
+            'AI 回傳格式不完整（可能圖面線條過於複雜），請縮小掃描框或改用高精度雙階段模式重試。'
+          );
+        }
+      }
+
+      lastErrorMsg =
+        json?.error?.message || `平面圖辨識失敗（HTTP ${res.status}）`;
+      if (
+        res.status === 404 ||
+        res.status === 429 ||
+        res.status === 503 ||
+        res.status === 500 ||
+        /not found|unsupported|deprecated|thinkingConfig|high demand|overloaded|quota|unavailable/i.test(
+          lastErrorMsg
+        )
+      ) {
+        continue;
+      }
+      throw new Error(lastErrorMsg);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        lastErrorMsg = '辨識逾時（超過 45 秒），請稍後再試或改用較清晰的截圖。';
+        continue;
+      }
+      throw err;
+    } finally {
+      window.clearTimeout(timer);
+    }
+  }
+
+  throw new Error(lastErrorMsg || '平面圖辨識失敗。');
+}
+
+/** 呼叫 Gemini Vision 辨識平面墨線圖（支援高精度雙階段、確定性輸出、同圖快取與自動模型備援） */
 export async function recognizeFloorplanImage(
   base64Data: string,
   mimeType: string,
-  options?: { forceRefresh?: boolean }
+  options?: FloorplanRecognizeOptions
 ): Promise<FloorplanRecognitionRaw> {
-  const fingerprint = computeImageFingerprint(base64Data);
+  const scanMode: FloorplanScanMode = options?.scanMode ?? 'precision';
+  const inkBoostTag = Math.round((options?.inkBoost ?? 1) * 100);
+  const fingerprint = `${computeImageFingerprint(base64Data)}_${scanMode}_${inkBoostTag}`;
+
   if (!options?.forceRefresh) {
     const cached = readCachedRecognition(fingerprint);
     if (cached && (cached.walls.length > 0 || cached.furnitures.length > 0)) {
+      options?.onProgress?.('done');
       return cached;
     }
   }
@@ -217,113 +407,54 @@ export async function recognizeFloorplanImage(
     ])
   );
 
-  let data: Record<string, any> = {};
-  let lastErrorMsg = '';
+  let normalized: FloorplanRecognitionRaw;
 
-  for (const modelId of fallbackModels) {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(
-      modelId
-    )}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  if (scanMode === 'precision') {
+    options?.onProgress?.('walls');
+    const wallPart = await callGeminiJson(
+      apiKey,
+      fallbackModels,
+      buildWallsAndOpeningsPrompt(),
+      base64Data,
+      mimeType,
+      512
+    );
 
-    const controller = new AbortController();
-    const timer = window.setTimeout(() => controller.abort(), 35000);
+    options?.onProgress?.('furniture');
+    const furnPart = await callGeminiJson(
+      apiKey,
+      fallbackModels,
+      buildFurnitureOnlyPrompt(),
+      base64Data,
+      mimeType,
+      0
+    );
 
-    try {
-      const generationConfig: Record<string, unknown> = {
-        temperature: 0,
-        topK: 1,
-        seed: 42,
-        maxOutputTokens: 8192,
-        responseMimeType: 'application/json',
-      };
-      // Gemini 2.5 關閉冗長 thinking，平面圖 JSON 擷取速度提升 4~6 倍
-      if (modelId.startsWith('gemini-2.5')) {
-        generationConfig.thinkingConfig = { thinkingBudget: 0 };
-      }
-
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        signal: controller.signal,
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: buildRecognitionPrompt() },
-                {
-                  inline_data: {
-                    mime_type: mimeType || 'image/jpeg',
-                    data: base64Data,
-                  },
-                },
-              ],
-            },
-          ],
-          generationConfig,
-        }),
-      });
-
-      const json = await res.json().catch(() => ({}));
-      if (res.ok) {
-        data = json;
-        lastErrorMsg = '';
-        break;
-      }
-
-      lastErrorMsg =
-        json?.error?.message || `平面圖辨識失敗（HTTP ${res.status}）`;
-      if (
-        res.status === 404 ||
-        res.status === 429 ||
-        res.status === 503 ||
-        res.status === 500 ||
-        /not found|unsupported|deprecated|thinkingConfig|high demand|overloaded|quota|unavailable/i.test(
-          lastErrorMsg
-        )
-      ) {
-        continue;
-      }
-      throw new Error(lastErrorMsg);
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        lastErrorMsg = '辨識逾時（超過 35 秒），請稍後再試或改用較清晰的截圖。';
-        continue;
-      }
-      throw err;
-    } finally {
-      window.clearTimeout(timer);
-    }
+    normalized = {
+      summary: typeof wallPart.summary === 'string' ? wallPart.summary : '',
+      walls: Array.isArray(wallPart.walls) ? wallPart.walls : [],
+      openings: Array.isArray(wallPart.openings) ? wallPart.openings : [],
+      furnitures: Array.isArray(furnPart.furnitures) ? furnPart.furnitures : [],
+    };
+  } else {
+    options?.onProgress?.('walls');
+    const parsed = await callGeminiJson(
+      apiKey,
+      fallbackModels,
+      buildRecognitionPrompt(),
+      base64Data,
+      mimeType,
+      0
+    );
+    normalized = {
+      summary: typeof parsed.summary === 'string' ? parsed.summary : '',
+      walls: Array.isArray(parsed.walls) ? parsed.walls : [],
+      openings: Array.isArray(parsed.openings) ? parsed.openings : [],
+      furnitures: Array.isArray(parsed.furnitures) ? parsed.furnitures : [],
+    };
   }
 
-  if (lastErrorMsg) {
-    throw new Error(lastErrorMsg);
-  }
-
-  const rawText: string =
-    data?.candidates?.[0]?.content?.parts
-      ?.map((p: { text?: string }) => p.text || '')
-      .join('') || '';
-
-  if (!rawText) {
-    throw new Error('AI 未回傳任何辨識結果，請確認圖片清晰度後重試。');
-  }
-
-  let parsed: Partial<FloorplanRecognitionRaw>;
-  try {
-    parsed = JSON.parse(extractJsonObject(rawText)) as Partial<FloorplanRecognitionRaw>;
-  } catch (parseErr) {
-    console.warn('[floorplanTo3d] Raw AI response parse error:', parseErr, rawText.slice(0, 500));
-    throw new Error('AI 回傳格式不完整（可能圖面線條過於複雜），請裁剪或降低細節後再試一次。');
-  }
-
-  const normalized: FloorplanRecognitionRaw = {
-    summary: typeof parsed.summary === 'string' ? parsed.summary : '',
-    walls: Array.isArray(parsed.walls) ? parsed.walls : [],
-    openings: Array.isArray(parsed.openings) ? parsed.openings : [],
-    furnitures: Array.isArray(parsed.furnitures) ? parsed.furnitures : [],
-  };
-
+  options?.onProgress?.('done');
   if (normalized.walls.length > 0 || normalized.furnitures.length > 0) {
     saveCachedRecognition(fingerprint, normalized);
   }
@@ -371,6 +502,9 @@ export function buildFloorplanEntities(
 
   // 1. 建立牆體（含正交拉直 + 端點吸附合併）
   const wallSegments: { p1: Point2D; p2: Point2D; thicknessM: number; label: string }[] = [];
+  const minWallM = Math.max(0.08, (opts.minWallLengthCm ?? 15) / 100);
+  const orthoTolDeg = Math.max(1, Math.min(20, opts.orthoToleranceDeg ?? 6));
+  const snapDistM = Math.max(0.05, (opts.cornerSnapCm ?? 24) / 100);
 
   if (opts.includeWalls) {
     for (const w of raw.walls || []) {
@@ -384,18 +518,18 @@ export function buildFloorplanEntities(
       }
       const p1 = toWorld(w.x1, w.y1);
       const p2 = toWorld(w.x2, w.y2);
-      if (dist(p1, p2) < 0.15) continue;
+      if (dist(p1, p2) < minWallM) continue;
 
       if (opts.orthogonalSnap !== false) {
         const dx = Math.abs(p2.x - p1.x);
         const dy = Math.abs(p2.y - p1.y);
         const angleRad = Math.atan2(dy, dx);
         const deg = (angleRad * 180) / Math.PI;
-        if (deg < 6) {
+        if (deg < orthoTolDeg) {
           const avgY = (p1.y + p2.y) / 2;
           p1.y = avgY;
           p2.y = avgY;
-        } else if (deg > 84) {
+        } else if (deg > 90 - orthoTolDeg) {
           const avgX = (p1.x + p2.x) / 2;
           p1.x = avgX;
           p2.x = avgX;
@@ -416,12 +550,12 @@ export function buildFloorplanEntities(
       });
     }
 
-    // 端點群聚吸附（0.24m 內合併為同一牆角點）
+    // 端點群聚吸附（依參數合併為同一牆角點）
     if (opts.orthogonalSnap !== false) {
       const anchors: Point2D[] = [];
       const snapPoint = (pt: Point2D): Point2D => {
         for (const a of anchors) {
-          if (dist(pt, a) <= 0.24) {
+          if (dist(pt, a) <= snapDistM) {
             return { x: a.x, y: a.y };
           }
         }
@@ -432,11 +566,58 @@ export function buildFloorplanEntities(
         seg.p1 = snapPoint(seg.p1);
         seg.p2 = snapPoint(seg.p2);
       }
+
+      // T 字交會吸附：若某牆端點距離另一道垂直牆的線段中心線很近，自動延伸貼齊該中心線
+      const tSnapPt = (
+        pt: Point2D,
+        selfIdx: number,
+        otherEnd: Point2D
+      ): Point2D => {
+        const sDx = pt.x - otherEnd.x;
+        const sDy = pt.y - otherEnd.y;
+        const sLen = Math.hypot(sDx, sDy);
+        if (sLen < 1e-4) return pt;
+
+        let best: Point2D | null = null;
+        let bestDist = snapDistM;
+
+        for (let j = 0; j < wallSegments.length; j++) {
+          if (j === selfIdx) continue;
+          const o = wallSegments[j];
+          const oDx = o.p2.x - o.p1.x;
+          const oDy = o.p2.y - o.p1.y;
+          const oLenSq = oDx * oDx + oDy * oDy;
+          if (oLenSq < 1e-4) continue;
+          const oLen = Math.sqrt(oLenSq);
+
+          // 僅對近似垂直（或交角 > 35°）的牆做 T 字吸附
+          const cos = Math.abs((sDx * oDx + sDy * oDy) / (sLen * oLen));
+          if (cos > 0.8) continue;
+
+          const t = ((pt.x - o.p1.x) * oDx + (pt.y - o.p1.y) * oDy) / oLenSq;
+          if (t < -0.05 || t > 1.05) continue;
+          const tc = Math.max(0, Math.min(1, t));
+          const px = o.p1.x + oDx * tc;
+          const py = o.p1.y + oDy * tc;
+          const d = Math.hypot(pt.x - px, pt.y - py);
+          if (d < bestDist) {
+            bestDist = d;
+            best = { x: px, y: py };
+          }
+        }
+        return best ?? pt;
+      };
+
+      for (let i = 0; i < wallSegments.length; i++) {
+        const seg = wallSegments[i];
+        seg.p1 = tSnapPt(seg.p1, i, seg.p2);
+        seg.p2 = tSnapPt(seg.p2, i, seg.p1);
+      }
     }
 
     const wallDepthM = Math.max(0.5, Math.min(6, opts.wallHeightCm / 100));
     wallSegments.forEach((seg, idx) => {
-      if (dist(seg.p1, seg.p2) < 0.12) return;
+      if (dist(seg.p1, seg.p2) < Math.max(0.08, minWallM * 0.8)) return;
       shapes.push({
         id: `fp_wall_${ts}_${idx}`,
         name: seg.label ? `牆體-${seg.label}` : `辨識牆體 ${idx + 1}`,

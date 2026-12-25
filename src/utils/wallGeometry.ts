@@ -50,24 +50,29 @@ export function computeOpenWallOutline(
     if (i === 0) {
       const seg = getSegmentNormal(pts[0], pts[1]);
       if (!seg) continue;
+      // 端點方頭延伸半個牆厚（square cap），確保 L 型轉角與 T 字接合不缺角
+      const extX = pts[0].x - seg.dx * half;
+      const extY = pts[0].y - seg.dy * half;
       leftSide.push({
-        x: round4(pts[0].x + seg.nx * half),
-        y: round4(pts[0].y + seg.ny * half),
+        x: round4(extX + seg.nx * half),
+        y: round4(extY + seg.ny * half),
       });
       rightSide.push({
-        x: round4(pts[0].x - seg.nx * half),
-        y: round4(pts[0].y - seg.ny * half),
+        x: round4(extX - seg.nx * half),
+        y: round4(extY - seg.ny * half),
       });
     } else if (i === pts.length - 1) {
       const seg = getSegmentNormal(pts[i - 1], pts[i]);
       if (!seg) continue;
+      const extX = pts[i].x + seg.dx * half;
+      const extY = pts[i].y + seg.dy * half;
       leftSide.push({
-        x: round4(pts[i].x + seg.nx * half),
-        y: round4(pts[i].y + seg.ny * half),
+        x: round4(extX + seg.nx * half),
+        y: round4(extY + seg.ny * half),
       });
       rightSide.push({
-        x: round4(pts[i].x - seg.nx * half),
-        y: round4(pts[i].y - seg.ny * half),
+        x: round4(extX - seg.nx * half),
+        y: round4(extY - seg.ny * half),
       });
     } else {
       const segPrev = getSegmentNormal(pts[i - 1], pts[i]);

@@ -16,6 +16,7 @@ interface SupabaseAuthUser {
   confirmed_at?: string | null;
   app_metadata?: { provider?: string };
   user_metadata?: {
+    app?: string;
     display_name?: string;
     full_name?: string;
     name?: string;
@@ -95,7 +96,12 @@ export default async function handler(req: any, res: any) {
         // ignore profile lookup failures
       }
 
-      const users = rawUsers.map((u) => {
+      // 僅列出「曾登入／註冊 MazyHome」或帶有 app:'mazyhome' 標籤的會員，避免暴露或誤刪共用資料庫中其他專案的帳號
+      const mazyUsers = rawUsers.filter(
+        (u) => profileMap.has(u.id) || u.user_metadata?.app === 'mazyhome'
+      );
+
+      const users = mazyUsers.map((u) => {
         const prof = profileMap.get(u.id);
         const email = String(u.email || '').toLowerCase();
         const displayName =
@@ -142,23 +148,24 @@ export default async function handler(req: any, res: any) {
     }
 
     try {
-      // 1. 先刪除 Auth 帳號（非純本地 usr_ 開頭 ID 才呼叫 Supabase）
+      // 1. 非純本地 usr_ 開頭 ID 才呼叫 Supabase
       if (!userId.startsWith('usr_')) {
-        const delRes = await fetch(
-          `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
-          {
-            method: 'DELETE',
-            headers: adminHeaders,
+        // 先查詢使用者是否原本從 MazyHome 註冊；若是共用其他專案的帳號，只移除 mazyhome_profiles 權限而不刪除共用 Auth
+        let isMazyOrigin = false;
+        try {
+          const checkRes = await fetch(
+            `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+            { headers: adminHeaders }
+          );
+          if (checkRes.ok) {
+            const uData = await checkRes.json().catch(() => null);
+            isMazyOrigin = uData?.user_metadata?.app === 'mazyhome';
           }
-        );
-        if (!delRes.ok && delRes.status !== 404) {
-          const errData = await delRes.json().catch(() => ({}));
-          return res.status(delRes.status).json({
-            deleted: false,
-            message: errData?.msg || errData?.message || `刪除 Supabase 帳號失敗 (${delRes.status})`,
-          });
+        } catch {
+          // ignore
         }
-        // 2. 一併清理 mazyhome_profiles
+
+        // 先移除 MazyHome 專屬會員檔
         await fetch(
           `${supabaseUrl}/rest/v1/mazyhome_profiles?id=eq.${encodeURIComponent(userId)}`,
           {
@@ -166,6 +173,32 @@ export default async function handler(req: any, res: any) {
             headers: adminHeaders,
           }
         ).catch(() => {});
+
+        if (isMazyOrigin) {
+          const delRes = await fetch(
+            `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
+            {
+              method: 'DELETE',
+              headers: adminHeaders,
+            }
+          );
+          if (!delRes.ok && delRes.status !== 404) {
+            const errData = await delRes.json().catch(() => ({}));
+            return res.status(delRes.status).json({
+              deleted: false,
+              message: errData?.msg || errData?.message || `刪除 Supabase 帳號失敗 (${delRes.status})`,
+            });
+          }
+        }
+
+        return res.status(200).json({
+          deleted: true,
+          userId,
+          preservedSharedAuth: !isMazyOrigin,
+          message: isMazyOrigin
+            ? '已永久刪除 MazyHome 會員帳號'
+            : '已移除該帳號的 MazyHome 權限（保留其他共用專案的原始帳號）',
+        });
       }
 
       return res.status(200).json({ deleted: true, userId });

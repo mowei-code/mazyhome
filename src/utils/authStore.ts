@@ -601,6 +601,7 @@ export async function registerMemberWithVerification(
           email,
           password: input.password,
           data: {
+            app: 'mazyhome',
             display_name: displayName,
             profession: input.profession || '',
             company: input.company || '',
@@ -612,36 +613,72 @@ export async function registerMemberWithVerification(
       if (!res.ok) {
         const rawMsg =
           data?.msg || data?.error_description || data?.message || `註冊失敗 (${res.status})`;
-        const msg = /already registered/i.test(rawMsg)
-          ? `此 Email（${email}）先前已註冊過。若為舊測試帳號尚未驗證導致無法登入，請先至 Supabase 後台 Authentication → Users 刪除該筆舊帳號後再重新註冊，或改用其他 Email 測試。`
-          : rawMsg;
-        const emailLog = buildRegistrationEmail(email, displayName, flags, false, msg);
-        return { error: msg, emailLog };
-      }
+        if (/already registered/i.test(rawMsg)) {
+          // 共用帳號機制：若該 Email 已存在於另一個共用專案，嘗試以目前輸入的密碼直接驗證並開通 MazyHome 試用
+          const loginRes = await fetch(`${url}/auth/v1/token?grant_type=password`, {
+            method: 'POST',
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${key}`,
+              'Content-Type': 'application/json',
+            },
+            body: JSON.stringify({ email, password: input.password }),
+          });
+          const loginData = await loginRes.json().catch(() => ({}));
+          if (loginRes.ok && loginData?.user?.id && loginData?.access_token) {
+            remoteUserId = String(loginData.user.id);
+            needsEmailConfirm = false;
+            await fetch(`${url}/rest/v1/mazyhome_profiles`, {
+              method: 'POST',
+              headers: {
+                apikey: key,
+                Authorization: `Bearer ${loginData.access_token}`,
+                'Content-Type': 'application/json',
+                Prefer: 'resolution=merge-duplicates',
+              },
+              body: JSON.stringify({
+                id: loginData.user.id,
+                email,
+                display_name: displayName,
+                role: 'member',
+                tier: 'trial',
+                provider: 'email',
+              }),
+            }).catch(() => {});
+          } else {
+            const sharedMsg = `此 Email（${email}）已存在於共用會員系統中。請使用您原本帳號的密碼直接從「登入」進入 MazyHome，系統將自動為您開通試用權限。`;
+            const emailLog = buildRegistrationEmail(email, displayName, flags, false, sharedMsg);
+            return { error: sharedMsg, emailLog };
+          }
+        } else {
+          const emailLog = buildRegistrationEmail(email, displayName, flags, false, rawMsg);
+          return { error: rawMsg, emailLog };
+        }
+      } else {
+        const supaUser = data?.user || data;
+        if (supaUser?.id) remoteUserId = String(supaUser.id);
+        needsEmailConfirm = !data?.access_token;
 
-      const supaUser = data?.user || data;
-      if (supaUser?.id) remoteUserId = String(supaUser.id);
-      needsEmailConfirm = !data?.access_token;
-
-      // 若 Supabase 回傳 access_token，立即同步建立 mazyhome_profiles 紀錄
-      if (data?.access_token && supaUser?.id) {
-        await fetch(`${url}/rest/v1/mazyhome_profiles`, {
-          method: 'POST',
-          headers: {
-            apikey: key,
-            Authorization: `Bearer ${data.access_token}`,
-            'Content-Type': 'application/json',
-            Prefer: 'resolution=merge-duplicates',
-          },
-          body: JSON.stringify({
-            id: supaUser.id,
-            email,
-            display_name: displayName,
-            role: 'member',
-            tier: 'free',
-            provider: 'email',
-          }),
-        }).catch(() => {});
+        // 若 Supabase 回傳 access_token，立即同步建立 mazyhome_profiles 紀錄
+        if (data?.access_token && supaUser?.id) {
+          await fetch(`${url}/rest/v1/mazyhome_profiles`, {
+            method: 'POST',
+            headers: {
+              apikey: key,
+              Authorization: `Bearer ${data.access_token}`,
+              'Content-Type': 'application/json',
+              Prefer: 'resolution=merge-duplicates',
+            },
+            body: JSON.stringify({
+              id: supaUser.id,
+              email,
+              display_name: displayName,
+              role: 'member',
+              tier: 'trial',
+              provider: 'email',
+            }),
+          }).catch(() => {});
+        }
       }
     } catch (err) {
       const msg = err instanceof Error ? err.message : '無法連線至驗證伺服器';
@@ -881,6 +918,31 @@ export async function loginWithEmailOrAdminAsync(
           if (profs?.[0]?.role === 'admin') role = 'admin';
           if (profs?.[0]?.tier === 'pro') tier = 'pro';
           else if (profs?.[0]?.tier === 'free') tier = 'free';
+
+          // 若是共用認證系統的既有帳號首次登入 MazyHome，自動補寫一筆 mazyhome_profiles
+          if (!profs?.length && data.access_token && data.user?.id) {
+            await fetch(`${url}/rest/v1/mazyhome_profiles`, {
+              method: 'POST',
+              headers: {
+                apikey: key,
+                Authorization: `Bearer ${data.access_token}`,
+                'Content-Type': 'application/json',
+                Prefer: 'resolution=merge-duplicates',
+              },
+              body: JSON.stringify({
+                id: data.user.id,
+                email,
+                display_name:
+                  data.user.user_metadata?.display_name ||
+                  data.user.user_metadata?.name ||
+                  email.split('@')[0] ||
+                  'Member',
+                role: 'member',
+                tier: 'trial',
+                provider: 'email',
+              }),
+            }).catch(() => {});
+          }
         } catch {
           // ignore
         }

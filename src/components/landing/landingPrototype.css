@@ -57,7 +57,8 @@
   min-width: 0;
 }
 
-.mazy-landing-root .ml-brand svg {
+.mazy-landing-root .ml-brand svg,
+.mazy-landing-root .ml-brand img {
   flex: 0 0 auto;
 }
 
@@ -727,7 +728,8 @@
   .mazy-landing-root .ml-brand {
     gap: 7px;
   }
-  .mazy-landing-root .ml-brand svg {
+  .mazy-landing-root .ml-brand svg,
+  .mazy-landing-root .ml-brand img {
     width: 30px;
     height: 30px;
   }

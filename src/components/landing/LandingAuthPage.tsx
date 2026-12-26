@@ -159,18 +159,14 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
 
   return (
     <div className="mazy-landing-root">
-      {/* 頂部淺灰毛玻璃導覽列（迷宮 Logo + MazyHome + v0.0.34 + EN + 登入） */}
+      {/* 頂部淺灰毛玻璃導覽列（原版 imazylab Logo + MazyHome + 版本號 + EN + 登入） */}
       <header className="ml-header">
         <div className="ml-brand">
-          <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true">
-            <g fill="none" stroke="#14161a" strokeWidth="3" strokeLinecap="square">
-              <path d="M6 42 V6 H42 V30 H20 V20 H32" />
-              <path d="M6 30 H14 V42" />
-            </g>
-            <circle cx="6" cy="6" r="3.4" fill="#1f4fd8" />
-            <circle cx="42" cy="30" r="3.4" fill="#1f4fd8" />
-            <circle cx="20" cy="20" r="3.4" fill="#1f4fd8" />
-          </svg>
+          <img
+            src="/mazylab-logo.png"
+            alt="imazylab"
+            className="h-10 w-10 rounded-lg object-contain"
+          />
           <span className="ml-brand-name">MazyHome</span>
           <span className="ml-version">v{versionInfo.version}</span>
         </div>

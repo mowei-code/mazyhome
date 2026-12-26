@@ -281,6 +281,144 @@ export function saveUsers(users: UserAccount[]): void {
   safeWrite(STORAGE_KEYS.users, users);
 }
 
+/**
+ * 從後端 /api/admin-users 同步 Supabase Auth 全部已註冊會員（含歷史測試帳號），並與本機設定（試用期限、停用狀態）合併
+ */
+export async function fetchCloudMembers(): Promise<{
+  configured: boolean;
+  users: UserAccount[];
+  message?: string;
+}> {
+  const localUsers = loadUsers();
+  try {
+    const res = await fetch('/api/admin-users');
+    if (!res.ok) {
+      return {
+        configured: false,
+        users: localUsers,
+        message: `無法連線至會員同步服務 (HTTP ${res.status})`,
+      };
+    }
+    const data = await res.json().catch(() => ({}));
+    if (!data?.configured) {
+      return {
+        configured: false,
+        users: localUsers,
+        message: data?.message,
+      };
+    }
+
+    const remoteList: any[] = Array.isArray(data?.users) ? data.users : [];
+    const defaultDays = loadFeatureFlags().defaultTrialDays || 7;
+    const localByEmail = new Map(localUsers.map((u) => [u.email.toLowerCase(), u]));
+    const mergedMap = new Map<string, UserAccount>();
+
+    for (const r of remoteList) {
+      const email = String(r.email || '').toLowerCase();
+      if (!email) continue;
+      const local = localByEmail.get(email);
+      const createdAt = local?.createdAt || r.createdAt || new Date().toISOString();
+      const tier: MemberTier = local?.tier || (r.tier === 'pro' ? 'pro' : r.tier === 'free' ? 'free' : 'trial');
+      const expiresAt =
+        local?.expiresAt !== undefined
+          ? local.expiresAt
+          : tier === 'pro'
+          ? null
+          : computeTrialExpiresAt(defaultDays, new Date(createdAt));
+
+      mergedMap.set(email, {
+        id: String(r.id),
+        email,
+        displayName: local?.displayName || r.displayName || email.split('@')[0],
+        provider: r.provider === 'google' ? 'google' : r.provider === 'apple' ? 'apple' : 'email',
+        role: r.role === 'admin' ? 'admin' : 'member',
+        tier,
+        createdAt,
+        expiresAt,
+        suspended: Boolean(local?.suspended),
+        emailNotified: local?.emailNotified ?? true,
+        emailVerified: Boolean(r.emailVerified),
+        profession: local?.profession || r.profession || '',
+        company: local?.company || r.company || '',
+        phone: local?.phone || r.phone || '',
+      });
+    }
+
+    // 保留尚未上雲的本機會員
+    for (const l of localUsers) {
+      const email = l.email.toLowerCase();
+      if (!mergedMap.has(email)) {
+        mergedMap.set(email, l);
+      }
+    }
+
+    const merged = Array.from(mergedMap.values()).sort((a, b) =>
+      b.createdAt.localeCompare(a.createdAt)
+    );
+    saveUsers(merged);
+    return { configured: true, users: merged };
+  } catch {
+    return {
+      configured: false,
+      users: localUsers,
+      message: '連線至雲端會員管理 API 時發生錯誤',
+    };
+  }
+}
+
+/**
+ * 刪除指定會員帳號（同步刪除 Supabase Auth + mazyhome_profiles + 本機紀錄）
+ */
+export async function deleteMemberAccount(
+  userId: string,
+  email: string
+): Promise<{ deleted: boolean; users: UserAccount[]; error?: string }> {
+  const normalizedEmail = email.trim().toLowerCase();
+  const isRemoteId = userId && !userId.startsWith('usr_');
+
+  if (isRemoteId) {
+    try {
+      const res = await fetch('/api/admin-users', {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ userId }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data?.deleted) {
+        return {
+          deleted: false,
+          users: loadUsers(),
+          error: data?.message || `刪除雲端帳號失敗 (HTTP ${res.status})`,
+        };
+      }
+    } catch {
+      return {
+        deleted: false,
+        users: loadUsers(),
+        error: '無法連線至後端刪除服務，請稍後再試。',
+      };
+    }
+  }
+
+  const nextUsers = loadUsers().filter(
+    (u) => u.id !== userId && u.email.toLowerCase() !== normalizedEmail
+  );
+  saveUsers(nextUsers);
+
+  const pwStore = safeRead<Record<string, string>>('mazyhome_auth_pw_v1', {});
+  if (pwStore[normalizedEmail]) {
+    delete pwStore[normalizedEmail];
+    safeWrite('mazyhome_auth_pw_v1', pwStore);
+  }
+
+  const session = loadCurrentSession();
+  if (session && (session.id === userId || session.email.toLowerCase() === normalizedEmail)) {
+    saveCurrentSession(null);
+  }
+
+  return { deleted: true, users: nextUsers };
+}
+
 export function loadCurrentSession(): UserAccount | null {
   return safeRead<UserAccount | null>(STORAGE_KEYS.session, null);
 }

@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   Mail,
   Plus,
+  RefreshCw,
   Save,
   Shield,
   Sliders,
@@ -12,6 +13,8 @@ import {
 import {
   addAdminAccount,
   computeTrialExpiresAt,
+  deleteMemberAccount,
+  fetchCloudMembers,
   isAccountAccessExpired,
   loadAdmins,
   loadEmailLogs,
@@ -67,6 +70,21 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [editPass, setEditPass] = useState('');
 
   const [notice, setNotice] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
+  const [cloudLoading, setCloudLoading] = useState(false);
+  const [cloudConfigured, setCloudConfigured] = useState(true);
+  const [cloudHint, setCloudHint] = useState('');
+
+  const syncCloudMembers = async () => {
+    setCloudLoading(true);
+    try {
+      const res = await fetchCloudMembers();
+      setUsers(res.users);
+      setCloudConfigured(res.configured);
+      setCloudHint(res.message || '');
+    } finally {
+      setCloudLoading(false);
+    }
+  };
 
   useEffect(() => {
     if (!isOpen) return;
@@ -75,6 +93,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     setEmailLogs(loadEmailLogs());
     setNotice(null);
     setEditId(null);
+    void syncCloudMembers();
   }, [isOpen]);
 
   if (!isOpen) return null;
@@ -98,6 +117,34 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     const nextUsers = updateMemberAccount(userId, patch);
     setUsers(nextUsers);
     setNotice({ type: 'ok', text: msg });
+  };
+
+  const handleDeleteMember = async (user: UserAccount) => {
+    if (
+      !window.confirm(
+        tr(
+          `確定要永久刪除會員「${user.displayName} (${user.email})」？刪除後該帳號可重新註冊。`,
+          `Permanently delete member "${user.displayName} (${user.email})"?`
+        )
+      )
+    ) {
+      return;
+    }
+    setCloudLoading(true);
+    try {
+      const res = await deleteMemberAccount(user.id, user.email);
+      setUsers(res.users);
+      if (!res.deleted) {
+        setNotice({ type: 'err', text: res.error || tr('刪除會員失敗', 'Delete failed') });
+      } else {
+        setNotice({
+          type: 'ok',
+          text: tr(`已永久刪除會員 ${user.email}`, `Deleted member ${user.email}`),
+        });
+      }
+    } finally {
+      setCloudLoading(false);
+    }
   };
 
   const handleAddAdmin = (e: React.FormEvent) => {
@@ -495,9 +542,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
           {tab === 'members' && (
             <div className="space-y-5">
               <div>
-                <h3 className="mb-2 font-bold text-slate-800">
-                  {tr('已註冊會員清單', 'Registered Members')}
-                </h3>
+                <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-slate-800">
+                    {tr('已註冊會員清單（含雲端 Supabase 帳號）', 'Registered Members (Cloud Synced)')}
+                  </h3>
+                  <button
+                    type="button"
+                    disabled={cloudLoading}
+                    onClick={() => void syncCloudMembers()}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 disabled:opacity-50"
+                  >
+                    <RefreshCw className={`h-3 w-3 ${cloudLoading ? 'animate-spin' : ''}`} />
+                    {cloudLoading ? tr('同步中...', 'Syncing...') : tr('同步雲端會員', 'Sync Cloud')}
+                  </button>
+                </div>
+                {!cloudConfigured && cloudHint && (
+                  <p className="mb-2.5 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800">
+                    {cloudHint}
+                  </p>
+                )}
                 {users.length === 0 ? (
                   <p className="rounded-xl bg-slate-50 p-4 text-slate-400">
                     {tr('尚無會員註冊紀錄。', 'No members registered yet.')}
@@ -623,25 +686,37 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                               </button>
                             </div>
 
-                            <button
-                              type="button"
-                              onClick={() =>
-                                handleUpdateMember(
-                                  u.id,
-                                  { suspended: !u.suspended },
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateMember(
+                                    u.id,
+                                    { suspended: !u.suspended },
+                                    u.suspended
+                                      ? tr(`已重新啟用 ${u.displayName}`, `Reactivated ${u.displayName}`)
+                                      : tr(`已停用 ${u.displayName}`, `Suspended ${u.displayName}`)
+                                  )
+                                }
+                                className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
                                   u.suspended
-                                    ? tr(`已重新啟用 ${u.displayName}`, `Reactivated ${u.displayName}`)
-                                    : tr(`已停用 ${u.displayName}`, `Suspended ${u.displayName}`)
-                                )
-                              }
-                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
-                                u.suspended
-                                  ? 'bg-emerald-600 text-white hover:bg-emerald-500'
-                                  : 'border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
-                              }`}
-                            >
-                              {u.suspended ? tr('重新啟用', 'Reactivate') : tr('停用帳號', 'Suspend')}
-                            </button>
+                                    ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                    : 'border border-amber-200 bg-amber-50 text-amber-700 hover:bg-amber-100'
+                                }`}
+                              >
+                                {u.suspended ? tr('重新啟用', 'Reactivate') : tr('停用帳號', 'Suspend')}
+                              </button>
+                              <button
+                                type="button"
+                                disabled={cloudLoading}
+                                onClick={() => void handleDeleteMember(u)}
+                                className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1 text-[11px] font-semibold text-rose-600 hover:bg-rose-100 disabled:opacity-50"
+                                title={tr('永久刪除此會員帳號', 'Delete member')}
+                              >
+                                <Trash2 className="h-3 w-3" />
+                                {tr('刪除', 'Delete')}
+                              </button>
+                            </div>
                           </div>
                         </div>
                       );

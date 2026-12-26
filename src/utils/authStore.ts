@@ -472,8 +472,11 @@ export async function registerMemberWithVerification(
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        const msg =
+        const rawMsg =
           data?.msg || data?.error_description || data?.message || `註冊失敗 (${res.status})`;
+        const msg = /already registered/i.test(rawMsg)
+          ? `此 Email（${email}）先前已註冊過。若為舊測試帳號尚未驗證導致無法登入，請先至 Supabase 後台 Authentication → Users 刪除該筆舊帳號後再重新註冊，或改用其他 Email 測試。`
+          : rawMsg;
         const emailLog = buildRegistrationEmail(email, displayName, flags, false, msg);
         return { error: msg, emailLog };
       }

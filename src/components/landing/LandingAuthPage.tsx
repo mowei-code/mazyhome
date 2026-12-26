@@ -178,6 +178,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
               setShowAuthModal(true);
             }}
             className="rounded-full bg-[#141619] px-4 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
+            style={{ color: '#ffffff' }}
           >
             {tr('登入', 'Sign In')}
           </button>

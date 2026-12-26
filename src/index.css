@@ -78,6 +78,7 @@ html[data-theme='light'] header .text-white {
   color: #0f172a !important;
 }
 
+html[data-theme='light'] header [class*='bg-[#141619]'].text-white,
 html[data-theme='light'] header [class*='bg-indigo-600'].text-white,
 html[data-theme='light'] header [class*='bg-sky-600'].text-white,
 html[data-theme='light'] header [class*='bg-emerald-600'].text-white,

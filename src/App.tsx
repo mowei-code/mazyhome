@@ -8,6 +8,17 @@ import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
 import { Export3DModal } from './components/modals/Export3DModal';
 import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
+import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
+import { LandingAuthPage } from './components/landing/LandingAuthPage';
+import {
+  fetchRemoteFeatureFlags,
+  loadCurrentSession,
+  loadFeatureFlags,
+  saveCurrentSession,
+  saveFeatureFlags,
+  type FeatureFlags,
+  type UserAccount,
+} from './utils/authStore';
 import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
 import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
@@ -319,6 +330,29 @@ export function App() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
   const [floorplanResetNonce, setFloorplanResetNonce] = useState(0);
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
+    loadCurrentSession()
+  );
+  const [featureFlags, setFeatureFlags] = useState<FeatureFlags>(() =>
+    loadFeatureFlags()
+  );
+  const [showLanding, setShowLanding] = useState<boolean>(
+    () => !isArViewerMode() && !loadCurrentSession()
+  );
+  const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState<boolean>(false);
+  const isAdmin = currentUser?.role === 'admin';
+  const canUseArExport = isAdmin || featureFlags.freeArExport;
+  const canUseFloorplanTo3d = isAdmin || featureFlags.freeFloorplanTo3d;
+
+  useEffect(() => {
+    let active = true;
+    fetchRemoteFeatureFlags().then((remote) => {
+      if (active && remote) setFeatureFlags(remote);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
   const [traceUnderlay, setTraceUnderlay] = useState<{
     dataUrl: string;
     widthM: number;
@@ -2559,6 +2593,18 @@ export function App() {
         isExportModalOpen={isExportModalOpen}
         onOpenFloorplanImport={() => setIsFloorplanImportOpen(true)}
         isFloorplanImportOpen={isFloorplanImportOpen}
+        canUseArExport={canUseArExport}
+        canUseFloorplanTo3d={canUseFloorplanTo3d}
+        isAdmin={isAdmin}
+        currentUserLabel={currentUser?.email}
+        onOpenAdminConsole={() => setIsAdminConsoleOpen(true)}
+        onOpenLanding={() => setShowLanding(true)}
+        onLogout={() => {
+          saveCurrentSession(null);
+          setCurrentUser(null);
+          setIsAdminConsoleOpen(false);
+          setShowLanding(true);
+        }}
       />
 
       {/* 全螢幕左右分割主工作區（嚴禁卸載 Canvas，使用 CSS hidden 保留完整狀態） */}
@@ -3366,6 +3412,43 @@ export function App() {
           );
         }}
       />
+      <AdminConsoleModal
+        isOpen={isAdminConsoleOpen && isAdmin}
+        currentAdminId={currentUser?.id || ''}
+        featureFlags={featureFlags}
+        onChangeFeatureFlags={(next) => {
+          setFeatureFlags(next);
+          saveFeatureFlags(next);
+          setStatusMessage(
+            isEnRef.current
+              ? 'Updated free-tier feature flags'
+              : '已更新免費會員功能權限開關'
+          );
+        }}
+        onClose={() => setIsAdminConsoleOpen(false)}
+      />
+      {showLanding && !arViewerActive.open && (
+        <div className="fixed inset-0 z-[55] overflow-y-auto bg-white">
+          <LandingAuthPage
+            featureFlags={featureFlags}
+            onAuthenticated={(user) => {
+              setCurrentUser(user);
+              setShowLanding(false);
+              setStatusMessage(
+                isEnRef.current
+                  ? `Welcome, ${user.displayName}`
+                  : `歡迎回來，${user.displayName}`
+              );
+            }}
+            onEnterAsGuest={() => {
+              setShowLanding(false);
+            }}
+            onToggleLanguage={() =>
+              setLanguage((l) => (l === 'zh-TW' ? 'en-US' : 'zh-TW'))
+            }
+          />
+        </div>
+      )}
     </div>
     </DimensionUnitContext.Provider>
     </LanguageContext.Provider>

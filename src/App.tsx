@@ -11,6 +11,7 @@ import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
 import {
+  consumeSupabaseOAuthCallback,
   fetchRemoteFeatureFlags,
   isAccountAccessExpired,
   loadCurrentSession,
@@ -368,6 +369,20 @@ export function App() {
     let active = true;
     fetchRemoteFeatureFlags().then((remote) => {
       if (active && remote) setFeatureFlags(remote);
+    });
+    consumeSupabaseOAuthCallback().then((res) => {
+      if (!active) return;
+      if (res.user) {
+        setCurrentUser(res.user);
+        setShowLanding(false);
+        setStatusMessage(
+          isEnRef.current
+            ? `Welcome, ${res.user.displayName}`
+            : `歡迎回來，${res.user.displayName}`
+        );
+      } else if (res.error) {
+        setStatusMessage(res.error);
+      }
     });
     return () => {
       active = false;

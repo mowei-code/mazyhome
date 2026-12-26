@@ -568,6 +568,113 @@ export async function checkAndStartSupabaseOAuth(
   }
 }
 
+/**
+ * 解析 Supabase OAuth（Google / Apple）重新導向回來的 URL Hash（#access_token=...）
+ * 自動取得會員資料、建立 7 天試用期（若為首次登入）並寫入登入狀態
+ */
+export async function consumeSupabaseOAuthCallback(): Promise<{
+  user?: UserAccount;
+  error?: string;
+}> {
+  const hash = window.location.hash || '';
+  if (!hash.includes('access_token=') && !hash.includes('error_description=')) {
+    return {};
+  }
+  const params = new URLSearchParams(hash.replace(/^#/, ''));
+  const oauthErr = params.get('error_description') || params.get('error');
+  if (oauthErr) {
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    return { error: decodeURIComponent(oauthErr) };
+  }
+  const accessToken = params.get('access_token');
+  if (!accessToken) return {};
+
+  const { url, key } = getSupabaseConfig();
+  if (!url || !key) return {};
+
+  try {
+    const userRes = await fetch(`${url}/auth/v1/user`, {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${accessToken}`,
+      },
+    });
+    const supaUser = await userRes.json().catch(() => null);
+    window.history.replaceState(null, '', window.location.pathname + window.location.search);
+
+    if (!userRes.ok || !supaUser?.id) {
+      return { error: 'Google 登入驗證失敗，請再試一次。' };
+    }
+
+    const email = String(supaUser.email || '').trim().toLowerCase();
+    const displayName =
+      supaUser.user_metadata?.full_name ||
+      supaUser.user_metadata?.name ||
+      supaUser.user_metadata?.display_name ||
+      email.split('@')[0] ||
+      'Member';
+    const providerRaw = String(supaUser.app_metadata?.provider || 'google');
+    const provider: AuthProvider =
+      providerRaw === 'apple' ? 'apple' : providerRaw === 'google' ? 'google' : 'email';
+
+    // 同步至 public.mazyhome_profiles
+    await fetch(`${url}/rest/v1/mazyhome_profiles`, {
+      method: 'POST',
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${accessToken}`,
+        'Content-Type': 'application/json',
+        Prefer: 'resolution=merge-duplicates',
+      },
+      body: JSON.stringify({
+        id: supaUser.id,
+        email,
+        display_name: displayName,
+        role: 'member',
+        tier: 'trial',
+        provider,
+      }),
+    }).catch(() => {});
+
+    const localUsers = loadUsers();
+    const existingLocal = localUsers.find((u) => u.email.toLowerCase() === email);
+    const createdAt = existingLocal?.createdAt || supaUser.created_at || new Date().toISOString();
+    const flags = loadFeatureFlags();
+    const resolvedTier: MemberTier = existingLocal?.tier || 'trial';
+    const resolvedExpiresAt =
+      existingLocal?.expiresAt !== undefined
+        ? existingLocal.expiresAt
+        : resolvedTier === 'pro'
+        ? null
+        : computeTrialExpiresAt(flags.defaultTrialDays || 7, new Date(createdAt));
+
+    const user: UserAccount = {
+      id: String(supaUser.id),
+      email,
+      displayName: existingLocal?.displayName || displayName,
+      provider,
+      role: existingLocal?.role || 'member',
+      tier: resolvedTier,
+      createdAt,
+      expiresAt: resolvedExpiresAt,
+      suspended: Boolean(existingLocal?.suspended),
+      emailNotified: existingLocal?.emailNotified ?? true,
+      emailVerified: true,
+    };
+
+    const access = isAccountAccessExpired(user);
+    if (access.blocked) {
+      return { error: access.reason };
+    }
+
+    saveUsers([user, ...localUsers.filter((u) => u.email.toLowerCase() !== email)]);
+    saveCurrentSession(user);
+    return { user };
+  } catch {
+    return { error: '處理 Google 登入回傳資料時發生異常，請重試。' };
+  }
+}
+
 export async function loginWithEmailOrAdminAsync(
   emailRaw: string,
   password: string

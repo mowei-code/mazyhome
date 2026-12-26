@@ -1,0 +1,862 @@
+.mazy-landing-root {
+  --ml-bg: #eceef0;
+  --ml-panel: #e4e9ed;
+  --ml-ink: #14161a;
+  --ml-muted: #545b64;
+  --ml-blue: #1f4fd8;
+  --ml-blue-soft: #dce6fb;
+  --ml-line: #cbd2d9;
+  --ml-card: #e0e6eb;
+  --ml-nav: #dfe4e9;
+  --ml-grey-soft: #f0f2f4;
+  --ml-grey-mid: #e1e6ea;
+  --ml-shadow: 0 18px 45px rgba(35, 45, 60, 0.14);
+
+  font-family: "PingFang TC", "Microsoft JhengHei", "Noto Sans TC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  color: var(--ml-ink);
+  background: var(--ml-bg);
+  background-image:
+    linear-gradient(rgba(31, 79, 216, 0.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(31, 79, 216, 0.04) 1px, transparent 1px),
+    linear-gradient(rgba(31, 79, 216, 0.02) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(31, 79, 216, 0.02) 1px, transparent 1px);
+  background-size: 120px 120px, 120px 120px, 24px 24px, 24px 24px;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.mazy-landing-root button {
+  font: inherit;
+  cursor: pointer;
+}
+
+.mazy-landing-root .ml-header {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 14px max(clamp(20px, 3.5vw, 52px), calc((100% - 1720px) / 2 + 52px));
+  width: 100%;
+  margin: 0;
+  background: rgba(223, 228, 233, 0.92);
+  border-bottom: 1px solid #c3ccd4;
+  box-shadow: 0 6px 22px rgba(35, 45, 60, 0.07);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+}
+
+.mazy-landing-root .ml-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.mazy-landing-root .ml-brand svg {
+  flex: 0 0 auto;
+}
+
+.mazy-landing-root .ml-brand-name {
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.2px;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-version {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ml-blue);
+  background: var(--ml-blue-soft);
+  border: 1px solid #c4d2f7;
+  border-radius: 999px;
+  padding: 3px 10px;
+  white-space: nowrap;
+}
+
+.mazy-landing-root .ml-header-actions {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+}
+
+.mazy-landing-root .ml-btn-en {
+  background: #eef1f3;
+  border: 1px solid var(--ml-line);
+  border-radius: 999px;
+  padding: 8px 20px;
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--ml-ink);
+  min-height: 2.25rem;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.mazy-landing-root .ml-btn-en:hover {
+  border-color: var(--ml-blue);
+  color: var(--ml-blue);
+}
+
+.mazy-landing-root .ml-btn-login {
+  background: var(--ml-ink);
+  border: 1px solid var(--ml-ink);
+  border-radius: 999px;
+  padding: 8px 24px;
+  font-weight: 700;
+  font-size: 15px;
+  color: #ffffff;
+  min-height: 2.25rem;
+  transition: background-color 0.2s;
+}
+
+.mazy-landing-root .ml-btn-login:hover {
+  background: #262a33;
+}
+
+.mazy-landing-root .ml-main {
+  flex: 1;
+  width: 100%;
+  max-width: 1720px;
+  margin: 0 auto;
+  padding: 0 clamp(20px, 3.5vw, 52px);
+  display: flex;
+  flex-direction: column;
+}
+
+.mazy-landing-root .ml-hero {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(400px, 5fr) 8fr;
+  gap: clamp(20px, 3vw, 56px);
+  align-items: center;
+  padding: 14px 0 10px;
+  min-height: 0;
+}
+
+.mazy-landing-root .ml-eyebrow {
+  color: var(--ml-blue);
+  font-weight: 800;
+  font-size: 13px;
+  letter-spacing: 0.32em;
+  margin: 0 0 20px;
+}
+
+.mazy-landing-root .ml-h1 {
+  font-size: clamp(40px, 3.9vw, 58px);
+  line-height: 1.14;
+  margin: 0 0 22px;
+  font-weight: 800;
+  letter-spacing: 0.01em;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-h1 .ml-blue {
+  color: var(--ml-blue);
+  white-space: nowrap;
+}
+
+.mazy-landing-root .ml-subtitle {
+  font-size: clamp(16px, 1.25vw, 19px);
+  line-height: 1.75;
+  color: var(--ml-muted);
+  margin: 0 0 34px;
+  max-width: 34em;
+}
+
+.mazy-landing-root .ml-cta-row {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 40px;
+}
+
+.mazy-landing-root .ml-btn-primary {
+  background: var(--ml-ink);
+  color: #ffffff;
+  border: 1px solid var(--ml-ink);
+  border-radius: 999px;
+  padding: 15px 32px;
+  font-size: 17px;
+  font-weight: 800;
+  transition: background-color 0.2s;
+}
+
+.mazy-landing-root .ml-btn-primary:hover {
+  background: #262a33;
+}
+
+.mazy-landing-root .ml-btn-secondary {
+  background: #e7ebee;
+  color: var(--ml-ink);
+  border: 1.5px solid #bfc9d2;
+  border-radius: 999px;
+  padding: 15px 28px;
+  font-size: 17px;
+  font-weight: 700;
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.mazy-landing-root .ml-btn-secondary:hover {
+  border-color: var(--ml-blue);
+  color: var(--ml-blue);
+}
+
+.mazy-landing-root .ml-stats {
+  display: flex;
+  gap: clamp(22px, 3vw, 52px);
+  flex-wrap: wrap;
+  background: var(--ml-grey-mid);
+  border: 1px solid var(--ml-line);
+  border-radius: 18px;
+  padding: 18px 22px;
+}
+
+.mazy-landing-root .ml-stat b {
+  display: block;
+  font-size: clamp(24px, 2vw, 32px);
+  font-weight: 800;
+  line-height: 1.15;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-stat b .ml-blue {
+  color: var(--ml-blue);
+}
+
+.mazy-landing-root .ml-stat > span {
+  font-size: 14px;
+  color: var(--ml-muted);
+  font-weight: 600;
+}
+
+.mazy-landing-root .ml-mobile-hint {
+  display: none;
+}
+
+/* 3D visual container */
+.mazy-landing-root .ml-visual {
+  position: relative;
+  height: min(60svh, 680px);
+  min-height: 470px;
+  border-radius: 28px;
+  background: linear-gradient(160deg, #e7ecef 0%, #dce3e9 58%, #e4e9ed 100%);
+  border: 1px solid #bfc9d2;
+  box-shadow: var(--ml-shadow);
+  overflow: hidden;
+  touch-action: pan-y;
+  cursor: grab;
+  user-select: none;
+}
+
+.mazy-landing-root .ml-visual.dragging {
+  cursor: grabbing;
+}
+
+.mazy-landing-root .ml-visual canvas {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.mazy-landing-root .ml-hud {
+  position: absolute;
+  left: 18px;
+  bottom: 16px;
+  z-index: 5;
+  pointer-events: none;
+  background: rgba(238, 241, 243, 0.94);
+  border: 1px solid #bfc9d2;
+  border-radius: 999px;
+  padding: 7px 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  backdrop-filter: blur(6px);
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-hud .dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--ml-blue);
+  flex: 0 0 auto;
+}
+
+.mazy-landing-root .ml-hud .bar {
+  width: 74px;
+  height: 4px;
+  border-radius: 2px;
+  background: #cbd2d9;
+  overflow: hidden;
+}
+
+.mazy-landing-root .ml-hud .bar i {
+  display: block;
+  height: 100%;
+  width: 0;
+  background: var(--ml-blue);
+  border-radius: 2px;
+}
+
+.mazy-landing-root .ml-drag-tip {
+  position: absolute;
+  right: 18px;
+  top: 16px;
+  z-index: 5;
+  pointer-events: none;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ml-muted);
+  background: rgba(238, 241, 243, 0.9);
+  border: 1px solid #bfc9d2;
+  border-radius: 999px;
+  padding: 6px 13px;
+}
+
+.mazy-landing-root .ml-ar-phone {
+  position: absolute;
+  right: 26px;
+  bottom: 64px;
+  z-index: 5;
+  width: 118px;
+  height: 212px;
+  pointer-events: none;
+  border: 3px solid var(--ml-ink);
+  border-radius: 22px;
+  background: rgba(255, 255, 255, 0.16);
+  opacity: 0;
+  transform: translateY(14px) rotate(3deg);
+  transition: opacity 0.6s ease, transform 0.6s ease;
+}
+
+.mazy-landing-root .ml-ar-phone::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 38px;
+  height: 6px;
+  border-radius: 3px;
+  background: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-ar-phone .scan {
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  top: 44%;
+  height: 2px;
+  background: var(--ml-blue);
+  box-shadow: 0 0 12px rgba(31, 79, 216, 0.8);
+}
+
+.mazy-landing-root .ml-ar-phone .tag {
+  position: absolute;
+  right: 2px;
+  bottom: 14px;
+  white-space: nowrap;
+  background: var(--ml-blue);
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 800;
+  border-radius: 999px;
+  padding: 4px 9px;
+}
+
+.mazy-landing-root .ml-visual.stage-ar .ml-ar-phone {
+  opacity: 1;
+  transform: translateY(0) rotate(3deg);
+}
+
+.mazy-landing-root .ml-stage-chip {
+  position: absolute;
+  z-index: 6;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(10px);
+  transition: opacity 0.55s ease, transform 0.55s ease;
+}
+
+.mazy-landing-root .ml-tool-chip {
+  left: 18px;
+  top: 16px;
+  background: var(--ml-ink);
+  color: #ffffff;
+  border-radius: 999px;
+  padding: 8px 16px;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-shadow: 0 10px 24px rgba(20, 22, 26, 0.22);
+}
+
+.mazy-landing-root .ml-tool-chip .pen {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: #7ea2ff;
+  flex: 0 0 auto;
+}
+
+.mazy-landing-root .ml-visual.stage-0 .ml-tool-chip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mazy-landing-root .ml-file-cards {
+  right: 18px;
+  top: 52px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  align-items: flex-end;
+}
+
+.mazy-landing-root .ml-file-card {
+  background: rgba(240, 242, 244, 0.96);
+  border: 1.5px solid #b9c8e8;
+  border-radius: 14px;
+  padding: 9px 14px 8px;
+  box-shadow: 0 12px 28px rgba(31, 79, 216, 0.16);
+  text-align: left;
+  transform: translateX(26px);
+  opacity: 0;
+  transition: opacity 0.5s ease, transform 0.5s ease;
+}
+
+.mazy-landing-root .ml-file-card b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 800;
+  line-height: 1.25;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-file-card b .ext {
+  color: var(--ml-blue);
+}
+
+.mazy-landing-root .ml-file-card span {
+  font-size: 11.5px;
+  color: var(--ml-muted);
+  font-weight: 700;
+}
+
+.mazy-landing-root .ml-visual.stage-1 .ml-file-cards {
+  opacity: 1;
+  transform: none;
+}
+
+.mazy-landing-root .ml-visual.stage-1 .ml-file-card {
+  opacity: 1;
+  transform: translateX(0);
+}
+
+.mazy-landing-root .ml-visual.stage-1 .ml-file-card:nth-child(2) {
+  transition-delay: 0.18s;
+}
+
+.mazy-landing-root .ml-visual.stage-1 .ml-file-card:nth-child(3) {
+  transition-delay: 0.36s;
+}
+
+.mazy-landing-root .ml-ai-chip {
+  right: 18px;
+  top: 58px;
+  background: rgba(238, 241, 243, 0.92);
+  border: 1px solid var(--ml-line);
+  border-radius: 999px;
+  padding: 6px 13px;
+  font-size: 12px;
+  font-weight: 800;
+  color: var(--ml-muted);
+}
+
+.mazy-landing-root .ml-visual.stage-2 .ml-ai-chip {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mazy-landing-root .ml-export-badges {
+  left: 18px;
+  top: 16px;
+  display: flex;
+  gap: 7px;
+  flex-wrap: wrap;
+  max-width: 70%;
+}
+
+.mazy-landing-root .ml-export-badges span {
+  background: var(--ml-blue);
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  border-radius: 999px;
+  padding: 6px 12px;
+  box-shadow: 0 8px 20px rgba(31, 79, 216, 0.28);
+}
+
+.mazy-landing-root .ml-export-badges span:first-child {
+  background: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-visual.stage-3 .ml-export-badges {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mazy-landing-root .ml-ink-inset {
+  left: 18px;
+  bottom: 64px;
+  background: rgba(240, 242, 244, 0.95);
+  border: 1.5px solid var(--ml-line);
+  border-radius: 16px;
+  padding: 10px 14px 9px;
+  box-shadow: 0 12px 28px rgba(35, 38, 52, 0.12);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.mazy-landing-root .ml-ink-inset svg {
+  display: block;
+  overflow: visible;
+}
+
+.mazy-landing-root .ml-ink-inset .ink-wall {
+  transform-origin: bottom;
+  transform-box: fill-box;
+}
+
+.mazy-landing-root .ml-visual.stage-0 .ml-ink-inset {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.mazy-landing-root .ml-visual.stage-0 .ml-ink-inset .ink-wall {
+  animation: mlInkRise 2.6s ease-in-out infinite alternate;
+}
+
+.mazy-landing-root .ml-visual.stage-0 .ml-ink-inset .ink-wall.w2 {
+  animation-delay: 0.45s;
+}
+
+@keyframes mlInkRise {
+  from {
+    transform: scaleY(0.12);
+  }
+  to {
+    transform: scaleY(1);
+  }
+}
+
+.mazy-landing-root .ml-ink-inset b {
+  display: block;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-ink-inset span {
+  font-size: 11.5px;
+  color: var(--ml-muted);
+  font-weight: 700;
+}
+
+.mazy-landing-root .ml-fade-veil {
+  position: absolute;
+  inset: 0;
+  background: #e4e9ed;
+  opacity: 0;
+  pointer-events: none;
+  z-index: 4;
+}
+
+.mazy-landing-root .ml-fallback {
+  display: none;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  padding: 28px;
+}
+
+.mazy-landing-root .ml-visual.no-webgl .ml-fallback {
+  display: flex;
+}
+
+.mazy-landing-root .ml-visual.no-webgl canvas {
+  display: none;
+}
+
+/* Feature cards */
+.mazy-landing-root .ml-cards {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 16px;
+  padding: 8px 0 20px;
+  margin-bottom: 58px;
+}
+
+.mazy-landing-root .ml-card {
+  text-align: left;
+  background: var(--ml-card);
+  border: 1.5px solid var(--ml-line);
+  border-radius: 20px;
+  padding: 20px 22px 18px;
+  color: var(--ml-ink);
+  transition: border-color 0.25s, box-shadow 0.25s, transform 0.25s, background-color 0.25s;
+  min-height: 118px;
+}
+
+.mazy-landing-root .ml-card:hover {
+  transform: translateY(-2px);
+  background: #f4f6f7;
+  border-color: #aebbc7;
+}
+
+.mazy-landing-root .ml-card.active {
+  background: #ffffff;
+  border-color: var(--ml-blue);
+  box-shadow: 0 12px 30px rgba(31, 79, 216, 0.18);
+}
+
+.mazy-landing-root .ml-card .no {
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.22em;
+  color: var(--ml-blue);
+}
+
+.mazy-landing-root .ml-card h2 {
+  font-size: 19px;
+  margin: 7px 0 6px;
+  font-weight: 800;
+  line-height: 1.3;
+  color: var(--ml-ink);
+}
+
+.mazy-landing-root .ml-card p {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.6;
+  color: var(--ml-muted);
+}
+
+.mazy-landing-root .ml-footer {
+  max-width: 1720px;
+  width: calc(100% - clamp(40px, 7vw, 104px));
+  margin: 0 auto;
+  background: var(--ml-grey-mid);
+  border: 1px solid var(--ml-line);
+  border-bottom: 0;
+  border-radius: 18px 18px 0 0;
+  padding: 16px clamp(20px, 3.5vw, 52px) 18px calc(clamp(20px, 3.5vw, 52px) + 152px);
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  font-size: 13px;
+  color: var(--ml-muted);
+}
+
+.mazy-landing-root .ml-btn-help {
+  position: fixed;
+  left: 20px;
+  bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  z-index: 40;
+  background: #e7ebee;
+  border: 1px solid var(--ml-line);
+  border-radius: 999px;
+  padding: 11px 22px;
+  font-weight: 800;
+  font-size: 15px;
+  color: var(--ml-ink);
+  box-shadow: 0 10px 26px rgba(35, 38, 52, 0.14);
+  transition: border-color 0.2s, color 0.2s;
+}
+
+.mazy-landing-root .ml-btn-help:hover {
+  border-color: var(--ml-blue);
+  color: var(--ml-blue);
+}
+
+/* iPad portrait / small laptop */
+@media (max-width: 1080px) {
+  .mazy-landing-root .ml-hero {
+    grid-template-columns: 1fr;
+    gap: 26px;
+    padding-top: 20px;
+  }
+  .mazy-landing-root .ml-visual {
+    height: 56svh;
+    min-height: 440px;
+  }
+  .mazy-landing-root .ml-cards {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .mazy-landing-root .ml-h1 {
+    font-size: clamp(38px, 7vw, 56px);
+  }
+  .mazy-landing-root .ml-subtitle {
+    max-width: 42em;
+  }
+}
+
+/* Phone (fallback only) */
+@media (max-width: 640px) {
+  .mazy-landing-root .ml-header {
+    padding: 10px 14px;
+    gap: 8px;
+  }
+  .mazy-landing-root .ml-brand {
+    gap: 7px;
+  }
+  .mazy-landing-root .ml-brand svg {
+    width: 30px;
+    height: 30px;
+  }
+  .mazy-landing-root .ml-brand-name {
+    font-size: 18px;
+  }
+  .mazy-landing-root .ml-version {
+    font-size: 10.5px;
+    padding: 2px 7px;
+  }
+  .mazy-landing-root .ml-header-actions {
+    gap: 6px;
+    flex: 0 0 auto;
+  }
+  .mazy-landing-root .ml-btn-en {
+    padding: 7px 12px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .mazy-landing-root .ml-btn-login {
+    padding: 7px 14px;
+    font-size: 13.5px;
+    white-space: nowrap;
+  }
+  .mazy-landing-root .ml-eyebrow {
+    font-size: 10.5px;
+    letter-spacing: 0.2em;
+  }
+  .mazy-landing-root .ml-main {
+    padding: 0 18px;
+  }
+  .mazy-landing-root .ml-hero {
+    gap: 20px;
+    padding-top: 16px;
+  }
+  .mazy-landing-root .ml-h1 {
+    font-size: 34px;
+  }
+  .mazy-landing-root .ml-subtitle {
+    font-size: 15.5px;
+    margin-bottom: 24px;
+  }
+  .mazy-landing-root .ml-cta-row {
+    margin-bottom: 26px;
+  }
+  .mazy-landing-root .ml-btn-primary,
+  .mazy-landing-root .ml-btn-secondary {
+    padding: 13px 22px;
+    font-size: 15.5px;
+  }
+  .mazy-landing-root .ml-stats {
+    gap: 20px;
+    padding-top: 18px;
+  }
+  .mazy-landing-root .ml-stat b {
+    font-size: 21px;
+  }
+  .mazy-landing-root .ml-mobile-hint {
+    display: block;
+    margin: 18px 0 0;
+    font-size: 13px;
+    color: var(--ml-blue);
+    font-weight: 700;
+  }
+  .mazy-landing-root .ml-visual {
+    height: 400px;
+    min-height: 400px;
+    border-radius: 22px;
+  }
+  .mazy-landing-root .ml-ar-phone {
+    width: 88px;
+    height: 158px;
+    right: 16px;
+    bottom: 56px;
+  }
+  .mazy-landing-root .ml-file-cards {
+    right: 12px;
+    top: 48px;
+  }
+  .mazy-landing-root .ml-file-card {
+    padding: 7px 11px 6px;
+  }
+  .mazy-landing-root .ml-file-card b {
+    font-size: 12.5px;
+  }
+  .mazy-landing-root .ml-tool-chip {
+    left: 12px;
+    top: 12px;
+    font-size: 12px;
+    padding: 7px 12px;
+  }
+  .mazy-landing-root .ml-export-badges {
+    left: 12px;
+    top: 12px;
+  }
+  .mazy-landing-root .ml-ink-inset {
+    left: 12px;
+    bottom: 60px;
+    padding: 8px 11px;
+  }
+  .mazy-landing-root .ml-cards {
+    gap: 11px;
+    padding-bottom: 16px;
+  }
+  .mazy-landing-root .ml-card {
+    padding: 15px 16px 13px;
+    min-height: 104px;
+    border-radius: 16px;
+  }
+  .mazy-landing-root .ml-card h2 {
+    font-size: 15.5px;
+  }
+  .mazy-landing-root .ml-card p {
+    font-size: 12.5px;
+  }
+  .mazy-landing-root .ml-footer {
+    width: calc(100% - 36px);
+    padding: 14px 18px 84px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mazy-landing-root .ml-card,
+  .mazy-landing-root .ml-ar-phone,
+  .mazy-landing-root .ml-stage-chip,
+  .mazy-landing-root .ml-file-card {
+    transition: none;
+  }
+  .mazy-landing-root .ml-visual.stage-0 .ml-ink-inset .ink-wall {
+    animation: none;
+  }
+}

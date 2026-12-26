@@ -1,16 +1,13 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
-  ArrowRight,
-  Box,
   CheckCircle2,
-  HelpCircle,
   Lock,
   Mail,
-  Sparkles,
   User,
   X,
 } from 'lucide-react';
-import { Hero3DScene } from './Hero3DScene';
+import { Hero3DScene, type Hero3DSceneHandle } from './Hero3DScene';
+import './landingPrototype.css';
 import { UserGuideModal } from '../modals/UserGuideModal';
 import versionInfo from '../../version.json';
 import {
@@ -58,8 +55,8 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   const [errorMsg, setErrorMsg] = useState<string>('');
   const [emailNotice, setEmailNotice] = useState<EmailNotificationLog | null>(null);
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
-  const [interactive3D, setInteractive3D] = useState<boolean>(false);
-  const [tilt, setTilt] = useState<{ rx: number; ry: number }>({ rx: 0, ry: 0 });
+  const [activeStage, setActiveStage] = useState<number>(0);
+  const heroSceneRef = useRef<Hero3DSceneHandle>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -120,55 +117,72 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
     }
   };
 
-  const handleHeroMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (interactive3D) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    setTilt({ rx: -ny * 4, ry: nx * 5 });
+  const handleJumpToStage = (stageIdx: number) => {
+    setActiveStage(stageIdx);
+    heroSceneRef.current?.jumpToStage(stageIdx);
   };
 
+  const featureCards = [
+    {
+      no: '01',
+      title: tr('簡單 3D 畫牆體 · 墨線轉3D', 'Easy 3D Walls · Ink Lines to 3D'),
+      desc: tr(
+        '自己拉線畫牆、門窗直接放；或平面墨線輸入，直接變成 3D 空間。',
+        'Draw walls line by line and drop doors and windows on; or feed in a floor-plan ink drawing and turn it straight into a 3D space.'
+      ),
+    },
+    {
+      no: '02',
+      title: tr('整合外部 GLB', 'Integrate External GLB'),
+      desc: tr(
+        'Blender、SketchUp 等軟體匯出的 GLB 模型，匯入後一起配置。',
+        'Import GLB models exported from Blender, SketchUp and other 3D software, then arrange them together.'
+      ),
+    },
+    {
+      no: '03',
+      title: tr('家具配置', 'Furniture Layout'),
+      desc: tr(
+        '32 款內建 GLB 家具，與你自己的模型一起擺；AI 渲染輔助光線。',
+        '32 built-in GLB furniture pieces alongside your own models, with AI rendering for light.'
+      ),
+    },
+    {
+      no: '04',
+      title: tr('AR 預覽 · 模型輸出', 'AR Preview · Model Export'),
+      desc: tr(
+        '手機掃描預覽，匯出 GLB / USDZ / OBJ / FBX / DAE。',
+        'Scan to preview on your phone; export GLB / USDZ / OBJ / FBX / DAE.'
+      ),
+    },
+  ];
+
   return (
-    <div
-      className="flex min-h-screen flex-col bg-[#F9F9F7] text-[#141619]"
-      style={{
-        backgroundImage:
-          'linear-gradient(to right, rgba(20,22,25,0.03) 1px, transparent 1px), linear-gradient(to bottom, rgba(20,22,25,0.03) 1px, transparent 1px)',
-        backgroundSize: '48px 48px',
-      }}
-    >
-      {/* 極簡漂浮頂部導覽 */}
-      <header className="mx-auto flex w-full max-w-[1380px] items-center justify-between px-6 py-5 sm:px-10">
-        <div className="flex items-center gap-3">
-          <img
-            src="/mazylab-logo.png"
-            alt="imazylab"
-            className="h-8 w-8 rounded-lg object-contain"
-          />
-          <div className="flex items-baseline gap-2.5">
-            <span className="text-[17px] font-semibold tracking-tight text-[#141619]">
-              MazyHome
-            </span>
-            <span className="rounded-full border border-[#E6E4DF] bg-white/80 px-2 py-0.5 font-mono text-[10px] font-medium text-zinc-500">
-              v{versionInfo.version}
-            </span>
-          </div>
+    <div className="mazy-landing-root">
+      {/* 頂部淺灰毛玻璃導覽列（迷宮 Logo + MazyHome + v0.0.34 + EN + 登入） */}
+      <header className="ml-header">
+        <div className="ml-brand">
+          <svg width="42" height="42" viewBox="0 0 48 48" aria-hidden="true">
+            <g fill="none" stroke="#14161a" strokeWidth="3" strokeLinecap="square">
+              <path d="M6 42 V6 H42 V30 H20 V20 H32" />
+              <path d="M6 30 H14 V42" />
+            </g>
+            <circle cx="6" cy="6" r="3.4" fill="#1f4fd8" />
+            <circle cx="42" cy="30" r="3.4" fill="#1f4fd8" />
+            <circle cx="20" cy="20" r="3.4" fill="#1f4fd8" />
+          </svg>
+          <span className="ml-brand-name">MazyHome</span>
+          <span className="ml-version">v{versionInfo.version}</span>
         </div>
 
-        <nav className="flex items-center gap-2 sm:gap-5">
-          <button
-            type="button"
-            onClick={() => setShowUserGuide(true)}
-            className="hidden text-xs font-medium text-zinc-500 transition hover:text-[#141619] sm:inline-block"
-          >
-            {tr('使用說明', 'Guide')}
-          </button>
+        <div className="ml-header-actions">
           <button
             type="button"
             onClick={onToggleLanguage}
-            className="rounded-full border border-[#E6E4DF] bg-white/90 px-3 py-1.5 text-[11px] font-medium text-zinc-600 transition hover:border-zinc-400 hover:text-[#141619]"
+            className="ml-btn-en"
+            aria-label="Switch language"
           >
-            {isEn ? '繁中' : 'EN'}
+            {isEn ? '中文' : 'EN'}
           </button>
           <button
             type="button"
@@ -177,178 +191,152 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
               setErrorMsg('');
               setShowAuthModal(true);
             }}
-            className="rounded-full bg-[#141619] px-4 py-1.5 text-xs font-medium text-white shadow-sm transition hover:bg-zinc-800"
+            className="ml-btn-login"
             style={{ color: '#ffffff' }}
           >
-            {tr('登入', 'Sign In')}
+            {tr('登入', 'Log in')}
           </button>
-        </nav>
+        </div>
       </header>
 
-      {/* 不對稱雙欄主視覺（Daylight Studio 風格） */}
-      <main className="mx-auto grid w-full max-w-[1380px] flex-1 grid-cols-1 items-center gap-10 px-6 pb-8 pt-2 sm:px-10 lg:grid-cols-[0.82fr_1.18fr] lg:gap-12">
-        {/* 左欄：精煉建築工作室排版 */}
-        <div className="max-w-lg space-y-7">
-          <div className="inline-flex items-center gap-2 font-mono text-[11px] font-medium uppercase tracking-[0.18em] text-[#2563EB]">
-            <span className="h-1.5 w-1.5 rounded-full bg-[#2563EB]" />
-            <span>
-              {tr('SPATIAL DESIGN STUDIO · IMAZYLAB', 'SPATIAL DESIGN STUDIO · IMAZYLAB')}
-            </span>
-          </div>
+      <main className="ml-main">
+        <section className="ml-hero">
+          <div className="ml-hero-text">
+            <p className="ml-eyebrow">● 3D WALLS · GLB INTEGRATION · AR EXPORT</p>
+            <h1 className="ml-h1">
+              <span>{tr('自己畫牆體，整合你的', 'Draw your own walls, integrate your')}</span>{' '}
+              <span className="ml-blue">{tr('3D 模型', '3D models')}</span>
+            </h1>
+            <p className="ml-subtitle">
+              {tr(
+                '不用學複雜的 3D 軟體，簡單畫出牆體與空間；匯入 Blender、SketchUp 等軟體匯出的 GLB 模型，在 MazyHome 裡整合配置，再輸出 AR 預覽與模型檔。',
+                'No complex 3D software to learn: draw walls and spaces simply, import GLB models exported from Blender, SketchUp and more, arrange everything together in MazyHome, then export AR previews and model files.'
+              )}
+            </p>
 
-          <h1 className="text-[40px] font-semibold leading-[1.08] tracking-[-0.03em] text-[#141619] sm:text-[52px]">
-            {tr('把平面草圖，', 'Turn floor plans')}
-            <br />
-            {tr('化為明亮真實的', 'into living')}
-            <br />
-            <span className="text-[#2563EB]">
-              {tr('3D 空間', '3D spaces.')}
-            </span>
-          </h1>
-
-          <p className="max-w-md text-[15px] leading-relaxed text-zinc-600">
-            {tr(
-              '整合 2D 精確墨線描圖、32 款輕量 GLB 實體家具與手機一掃即開的 WebAR 預覽。直覺、明亮、專為建築與室內設計而生。',
-              'Draft crisp 2D floor plans, place 32 real GLB furniture assets, and launch instant mobile WebAR previews inside one calm, sunlit workspace.'
-            )}
-          </p>
-
-          {/* 俐落雙按鈕 */}
-          <div className="flex flex-wrap items-center gap-3 pt-1">
-            <button
-              type="button"
-              onClick={() => {
-                setAuthMode('register');
-                setErrorMsg('');
-                setShowAuthModal(true);
-              }}
-              className="flex items-center gap-2 rounded-full bg-[#141619] px-6 py-3 text-sm font-medium text-white shadow-[0_8px_24px_-6px_rgba(20,22,25,0.28)] transition hover:bg-zinc-800"
-            >
-              <span>{tr('免費註冊開始', 'Get Started Free')}</span>
-              <ArrowRight className="h-4 w-4" />
-            </button>
-
-            {featureFlags.allowGuestTrial && (
+            <div className="ml-cta-row">
               <button
                 type="button"
-                onClick={onEnterAsGuest}
-                className="rounded-full border border-[#D8D6D0] bg-white/85 px-6 py-3 text-sm font-medium text-[#141619] transition hover:border-zinc-500 hover:bg-white"
+                onClick={() => {
+                  setAuthMode('register');
+                  setErrorMsg('');
+                  setShowAuthModal(true);
+                }}
+                className="ml-btn-primary"
+                style={{ color: '#ffffff' }}
               >
-                {tr('試用工作區', 'Try Workspace')}
+                {tr('免費註冊開始 →', 'Start free →')}
               </button>
-            )}
-          </div>
 
-          {/* 極簡單行數據列（取代厚重方框卡片） */}
-          <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-[#E6E4DF] pt-5 text-xs font-medium text-zinc-500">
-            <span>
-              <strong className="font-mono text-[#141619]">9</strong>{' '}
-              {tr('種建築門窗', 'Openings')}
-            </span>
-            <span className="h-3 w-px bg-[#D8D6D0]" />
-            <span>
-              <strong className="font-mono text-[#141619]">32</strong>{' '}
-              {tr('款 GLB 家具', 'GLB Assets')}
-            </span>
-            <span className="h-3 w-px bg-[#D8D6D0]" />
-            <span>
-              <strong className="font-mono text-[#141619]">AR</strong>{' '}
-              {tr('iOS / Android 即時掃描', 'Instant Preview')}
-            </span>
-          </div>
+              <button
+                type="button"
+                onClick={() => {
+                  heroSceneRef.current?.resetCycle();
+                  heroSceneRef.current?.scrollIntoView();
+                }}
+                className="ml-btn-secondary"
+              >
+                {tr('免登入看互動範例', 'View interactive demo')}
+              </button>
 
-          {/* 註冊通知信預覽提示 */}
-          {emailNotice && (
-            <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-xs text-emerald-900">
-              <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
-              <div>
-                <div className="font-semibold">{emailNotice.subject}</div>
-                <div className="mt-0.5 text-[11px] text-emerald-700">
-                  {tr(
-                    `已由 ${emailNotice.from} 記錄通知至 ${emailNotice.to}`,
-                    `Logged from ${emailNotice.from} to ${emailNotice.to}`
-                  )}
-                </div>
+              {featureFlags.allowGuestTrial && (
+                <button
+                  type="button"
+                  onClick={onEnterAsGuest}
+                  className="ml-btn-secondary"
+                >
+                  {tr('直接試用編輯器', 'Try editor')}
+                </button>
+              )}
+            </div>
+
+            <div className="ml-stats">
+              <div className="ml-stat">
+                <b>
+                  <span className="ml-blue">9</span> {tr('種', 'types')}
+                </b>
+                <span>{tr('建築門窗', 'Architectural doors & windows')}</span>
+              </div>
+              <div className="ml-stat">
+                <b>
+                  <span className="ml-blue">GLB</span>
+                </b>
+                <span>{tr('外部模型匯入整合', 'External model import')}</span>
+              </div>
+              <div className="ml-stat">
+                <b>AR</b>
+                <span>{tr('iOS / Android 即時掃描', 'iOS / Android live scan')}</span>
               </div>
             </div>
-          )}
-        </div>
 
-        {/* 右欄：無框陽光建築 3D 展示（預設 Stitch 渲染主視覺 + 一鍵切換即時 Three.js） */}
-        <div
-          className="relative h-[400px] w-full sm:h-[490px] lg:h-[560px]"
-          onMouseMove={handleHeroMouseMove}
-          onMouseLeave={() => setTilt({ rx: 0, ry: 0 })}
-          style={{ perspective: '1200px' }}
-        >
-          {interactive3D ? (
-            <Hero3DScene />
-          ) : (
-            <div
-              className="relative h-full w-full overflow-hidden rounded-[28px] border border-[#E6E4DF] bg-[#F9F9F7] shadow-[0_24px_60px_-18px_rgba(20,22,25,0.12)] transition-transform duration-300 ease-out"
-              style={{
-                transform: `rotateX(${tilt.rx}deg) rotateY(${tilt.ry}deg)`,
-              }}
-            >
-              <img
-                src="/hero-daylight-studio.jpg"
-                alt="MazyHome sunlit 3D isometric apartment cutaway"
-                draggable={false}
-                className="h-full w-full object-cover object-center"
-              />
-            </div>
-          )}
+            <p className="ml-mobile-hint">
+              {tr(
+                '建議使用電腦或 iPad 開啟編輯，畫面更寬敞。',
+                'For editing, a computer or iPad gives you a much wider canvas.'
+              )}
+            </p>
 
-          {/* 左下角漂浮毛玻璃切換標籤 */}
-          <button
-            type="button"
-            onClick={() => setInteractive3D((v) => !v)}
-            className="absolute bottom-4 left-4 flex items-center gap-2 rounded-full border border-[#E6E4DF]/90 bg-white/88 px-3.5 py-1.5 text-[11px] font-medium text-[#141619] shadow-[0_8px_24px_-4px_rgba(20,22,25,0.08)] backdrop-blur-md transition hover:bg-white"
-          >
-            {interactive3D ? (
-              <>
-                <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
-                <span>{tr('切回建築主視覺', 'Show Studio Render')}</span>
-              </>
-            ) : (
-              <>
-                <Box className="h-3.5 w-3.5 text-[#2563EB]" />
-                <span>
-                  {tr('互動 3D 預覽 · 點擊拖曳旋轉', 'Interactive 3D · Click to orbit')}
-                </span>
-              </>
+            {emailNotice && (
+              <div className="mt-4 flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/90 p-3.5 text-xs text-emerald-900">
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" />
+                <div>
+                  <div className="font-semibold">{emailNotice.subject}</div>
+                  <div className="mt-0.5 text-[11px] text-emerald-700">
+                    {tr(
+                      `已由 ${emailNotice.from} 記錄通知至 ${emailNotice.to}`,
+                      `Logged from ${emailNotice.from} to ${emailNotice.to}`
+                    )}
+                  </div>
+                </div>
+              </div>
             )}
-          </button>
-        </div>
+          </div>
+
+          <Hero3DScene
+            ref={heroSceneRef}
+            activeStage={activeStage}
+            onStageChange={setActiveStage}
+            isEn={isEn}
+          />
+        </section>
+
+        {/* 四張功能卡：點擊或懸停切換對應 3D 動畫階段 */}
+        <section className="ml-cards" aria-label={tr('功能', 'Features')}>
+          {featureCards.map((card, idx) => (
+            <button
+              key={card.no}
+              type="button"
+              onClick={() => handleJumpToStage(idx)}
+              onMouseEnter={() => {
+                if (typeof window !== 'undefined' && window.matchMedia('(hover:hover)').matches) {
+                  handleJumpToStage(idx);
+                }
+              }}
+              onFocus={() => handleJumpToStage(idx)}
+              className={`ml-card ${activeStage === idx ? 'active' : ''}`}
+            >
+              <span className="no">{card.no}</span>
+              <h2>{card.title}</h2>
+              <p>{card.desc}</p>
+            </button>
+          ))}
+        </section>
       </main>
 
-      {/* 極簡版權宣告頁尾（含圓形問號「?」使用說明按鈕） */}
-      <footer className="mx-auto flex w-full max-w-[1380px] flex-wrap items-center justify-between gap-3 border-t border-[#E6E4DF] px-6 py-4 text-xs text-zinc-500 sm:px-10">
-        <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <span>
-            © 2026 <strong className="font-semibold text-[#141619]">imazylab</strong>. All rights reserved.
-          </span>
-          <span className="text-zinc-300">·</span>
-          <a
-            href={`mailto:${getSystemEmailAddress()}`}
-            className="font-mono text-[11px] text-zinc-600 transition hover:text-[#2563EB] hover:underline"
-          >
-            {getSystemEmailAddress()}
-          </a>
-        </div>
-
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={() => setShowUserGuide(true)}
-            className="flex h-7 w-7 items-center justify-center rounded-full border border-[#D8D6D0] bg-white text-zinc-600 shadow-sm transition hover:border-[#2563EB] hover:text-[#2563EB]"
-            title={tr('使用說明', 'User Guide')}
-            aria-label={tr('使用說明', 'User Guide')}
-          >
-            <HelpCircle className="h-3.5 w-3.5" />
-          </button>
-        </div>
+      <footer className="ml-footer">
+        <span>
+          © 2026 <strong>imazylab</strong>. All rights reserved. · {getSystemEmailAddress()}
+        </span>
+        <span>{tr('桌面與 iPad 體驗最佳', 'Best on desktop and iPad')}</span>
       </footer>
+
+      <button
+        type="button"
+        onClick={() => setShowUserGuide(true)}
+        className="ml-btn-help"
+      >
+        {tr('使用說明', 'Guide')}
+      </button>
 
       {/* 登入／註冊彈窗（極簡明亮風） */}
       {showAuthModal && (

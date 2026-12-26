@@ -12,6 +12,7 @@ import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
 import {
   fetchRemoteFeatureFlags,
+  isAccountAccessExpired,
   loadCurrentSession,
   loadFeatureFlags,
   saveCurrentSession,
@@ -330,19 +331,38 @@ export function App() {
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
   const [floorplanResetNonce, setFloorplanResetNonce] = useState(0);
-  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() =>
-    loadCurrentSession()
-  );
+  const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
+    const sess = loadCurrentSession();
+    if (sess && isAccountAccessExpired(sess).blocked) {
+      saveCurrentSession(null);
+      return null;
+    }
+    return sess;
+  });
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags>(() =>
     loadFeatureFlags()
   );
-  const [showLanding, setShowLanding] = useState<boolean>(
-    () => !isArViewerMode() && !loadCurrentSession()
-  );
+  const [showLanding, setShowLanding] = useState<boolean>(() => {
+    if (isArViewerMode()) return false;
+    const sess = loadCurrentSession();
+    return !sess || isAccountAccessExpired(sess).blocked;
+  });
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState<boolean>(false);
   const isAdmin = currentUser?.role === 'admin';
-  const canUseArExport = isAdmin || featureFlags.freeArExport;
-  const canUseFloorplanTo3d = isAdmin || featureFlags.freeFloorplanTo3d;
+  const isProMember = currentUser?.tier === 'pro';
+  const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
+  const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
+
+  useEffect(() => {
+    if (!currentUser) return;
+    const access = isAccountAccessExpired(currentUser);
+    if (access.blocked) {
+      saveCurrentSession(null);
+      setCurrentUser(null);
+      setShowLanding(true);
+      setStatusMessage(access.reason || '您的帳號試用期已到期或已停用。');
+    }
+  }, [currentUser]);
 
   useEffect(() => {
     let active = true;
@@ -3252,14 +3272,14 @@ export function App() {
       {/* 彈窗模組：關於 / WebAR / AI 渲染 */}
       <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
       <Export3DModal
-        isOpen={isExportModalOpen}
+        isOpen={isExportModalOpen && canUseArExport}
         isExporting={isExporting !== null}
         onClose={() => setIsExportModalOpen(false)}
         onExport={handleExport}
         onOpenWebAR={() => setIsWebAROpen(true)}
       />
       <FloorplanImportModal
-        isOpen={isFloorplanImportOpen}
+        isOpen={isFloorplanImportOpen && canUseFloorplanTo3d}
         resetNonce={floorplanResetNonce}
         activeFloorId={activeFloorId}
         defaultWallHeightCm={wallSettings.heightCm}
@@ -3338,7 +3358,7 @@ export function App() {
         }}
       />
       <WebARModal
-        isOpen={isWebAROpen}
+        isOpen={isWebAROpen && canUseArExport}
         exportRootRef={exportRootRef}
         scenePayload={{
           v: 1,

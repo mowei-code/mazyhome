@@ -357,25 +357,25 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
             if (e.target === e.currentTarget) setShowAuthModal(false);
           }}
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-3xl border border-[#E6E4DF] bg-white shadow-2xl">
-            <div className="flex items-center justify-between border-b border-zinc-100 px-6 py-4">
+          <div className="max-h-[92vh] w-full max-w-[420px] overflow-y-auto rounded-2xl border border-[#E6E4DF] bg-white shadow-2xl">
+            <div className="flex items-center justify-between border-b border-zinc-100 px-5 py-3">
               <div>
-                <h2 className="text-base font-semibold text-[#141619]">
+                <h2 className="text-sm font-semibold text-[#141619]">
                   {authMode === 'pending'
                     ? tr('註冊申請已送出', 'Registration Submitted')
                     : authMode === 'login'
                       ? tr('登入 MazyHome 帳號', 'Sign in to MazyHome')
-                      : tr('註冊免費會員', 'Create Free Account')}
+                      : tr('註冊試用會員', 'Create Trial Account')}
                 </h2>
-                <p className="text-xs text-zinc-500">
+                <p className="text-[11px] text-zinc-500">
                   {authMode === 'pending'
                     ? tr(
                         '請確認您的電子郵件通知後再返回登入',
                         'Check your email confirmation before signing in'
                       )
                     : tr(
-                        '支援 Google、Apple ID 或 Email 帳號登入',
-                        'Sign in with Google, Apple ID, or Email'
+                        `支援 Google、Apple ID 或 Email（新會員享 ${featureFlags.defaultTrialDays || 7} 天試用）`,
+                        `Google, Apple ID, or Email (${featureFlags.defaultTrialDays || 7}-day trial)`
                       )}
                 </p>
               </div>
@@ -443,13 +443,13 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                 </button>
               </div>
             ) : (
-              <div className="space-y-4 p-6">
-                <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-2.5 p-4">
+                <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => handleOAuthClick('google')}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-[#E6E4DF] bg-white py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-white py-1.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
                   >
                     <span className="font-bold text-[#2563EB]">G</span>
                     Google
@@ -458,48 +458,47 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                     type="button"
                     disabled={isSubmitting}
                     onClick={() => handleOAuthClick('apple')}
-                    className="flex items-center justify-center gap-2 rounded-xl border border-[#141619] bg-[#141619] py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                    className="flex items-center justify-center gap-1.5 rounded-lg border border-[#141619] bg-[#141619] py-1.5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
                   >
                     <span></span>
                     Apple ID
                   </button>
                 </div>
 
-                <div className="flex items-center gap-3 text-[11px] text-zinc-400">
+                <div className="flex items-center gap-2.5 text-[10px] text-zinc-400">
                   <div className="h-px flex-1 bg-zinc-200" />
                   <span>{tr('或使用 Email 註冊／登入', 'or with Email')}</span>
                   <div className="h-px flex-1 bg-zinc-200" />
                 </div>
 
-                <form onSubmit={handleSubmit} className="space-y-3">
+                <form onSubmit={handleSubmit} className="space-y-2">
                   {authMode === 'register' && (
                     <>
-                      <label className="block space-y-1">
-                        <span className="text-xs font-medium text-zinc-700">
-                          {tr('姓名／顯示名稱 *', 'Full Name / Display Name *')}
-                        </span>
-                        <div className="flex items-center gap-2 rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 focus-within:border-[#2563EB] focus-within:bg-white">
-                          <User className="h-4 w-4 text-zinc-400" />
-                          <input
-                            type="text"
-                            required
-                            value={displayName}
-                            onChange={(e) => setDisplayName(e.target.value)}
-                            placeholder={tr('例如：王小明', 'e.g. Alex Chen')}
-                            className="w-full bg-transparent text-xs text-[#141619] outline-none"
-                          />
-                        </div>
-                      </label>
-
-                      <div className="grid grid-cols-2 gap-2.5">
-                        <label className="block space-y-1">
-                          <span className="text-xs font-medium text-zinc-700">
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block space-y-0.5">
+                          <span className="text-[11px] font-medium text-zinc-700">
+                            {tr('姓名／顯示名稱 *', 'Full Name *')}
+                          </span>
+                          <div className="flex items-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                            <User className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                            <input
+                              type="text"
+                              required
+                              value={displayName}
+                              onChange={(e) => setDisplayName(e.target.value)}
+                              placeholder={tr('例：王小明', 'e.g. Alex Chen')}
+                              className="w-full bg-transparent text-xs text-[#141619] outline-none"
+                            />
+                          </div>
+                        </label>
+                        <label className="block space-y-0.5">
+                          <span className="text-[11px] font-medium text-zinc-700">
                             {tr('身分別', 'Role')}
                           </span>
                           <select
                             value={profession}
                             onChange={(e) => setProfession(e.target.value)}
-                            className="w-full rounded-xl border border-[#E6E4DF] bg-zinc-50 px-2.5 py-2 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
+                            className="w-full rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2 py-1.5 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
                           >
                             <option value="homeowner">{tr('屋主／自用', 'Homeowner')}</option>
                             <option value="interior-designer">{tr('室內設計師', 'Interior Designer')}</option>
@@ -507,39 +506,41 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                             <option value="student">{tr('學生／研究', 'Student')}</option>
                           </select>
                         </label>
-                        <label className="block space-y-1">
-                          <span className="text-xs font-medium text-zinc-700">
-                            {tr('聯絡電話（選填）', 'Phone (optional)')}
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        <label className="block space-y-0.5">
+                          <span className="text-[11px] font-medium text-zinc-700">
+                            {tr('聯絡電話（選填）', 'Phone (opt.)')}
                           </span>
                           <input
                             type="tel"
                             value={phone}
                             onChange={(e) => setPhone(e.target.value)}
                             placeholder="0912-345-678"
-                            className="w-full rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
+                            className="w-full rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
+                          />
+                        </label>
+                        <label className="block space-y-0.5">
+                          <span className="text-[11px] font-medium text-zinc-700">
+                            {tr('公司／工作室（選填）', 'Company (opt.)')}
+                          </span>
+                          <input
+                            type="text"
+                            value={company}
+                            onChange={(e) => setCompany(e.target.value)}
+                            placeholder={tr('工作室名稱', 'Studio Name')}
+                            className="w-full rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
                           />
                         </label>
                       </div>
-
-                      <label className="block space-y-1">
-                        <span className="text-xs font-medium text-zinc-700">
-                          {tr('公司／工作室名稱（選填）', 'Company / Studio (optional)')}
-                        </span>
-                        <input
-                          type="text"
-                          value={company}
-                          onChange={(e) => setCompany(e.target.value)}
-                          placeholder={tr('例如：OO 室內設計工作室', 'e.g. Studio Name')}
-                          className="w-full rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 text-xs text-[#141619] outline-none focus:border-[#2563EB] focus:bg-white"
-                        />
-                      </label>
                     </>
                   )}
 
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium text-zinc-700">Email *</span>
-                    <div className="flex items-center gap-2 rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 focus-within:border-[#2563EB] focus-within:bg-white">
-                      <Mail className="h-4 w-4 text-zinc-400" />
+                  <label className="block space-y-0.5">
+                    <span className="text-[11px] font-medium text-zinc-700">Email *</span>
+                    <div className="flex items-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                      <Mail className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                       <input
                         type="email"
                         required
@@ -551,76 +552,89 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                     </div>
                   </label>
 
-                  <label className="block space-y-1">
-                    <span className="text-xs font-medium text-zinc-700">
-                      {tr('密碼 *', 'Password *')}
-                    </span>
-                    <div className="flex items-center gap-2 rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 focus-within:border-[#2563EB] focus-within:bg-white">
-                      <Lock className="h-4 w-4 text-zinc-400" />
-                      <input
-                        type="password"
-                        required
-                        minLength={authMode === 'register' ? 6 : undefined}
-                        value={password}
-                        onChange={(e) => setPassword(e.target.value)}
-                        placeholder={
-                          authMode === 'register'
-                            ? tr('至少 6 個字元', 'Min 6 characters')
-                            : tr('請輸入密碼', 'Enter password')
-                        }
-                        className="w-full bg-transparent text-xs text-[#141619] outline-none"
-                      />
-                    </div>
-                  </label>
-
-                  {authMode === 'register' && (
-                    <>
-                      <label className="block space-y-1">
-                        <span className="text-xs font-medium text-zinc-700">
-                          {tr('確認密碼 *', 'Confirm Password *')}
+                  {authMode === 'register' ? (
+                    <div className="grid grid-cols-2 gap-2">
+                      <label className="block space-y-0.5">
+                        <span className="text-[11px] font-medium text-zinc-700">
+                          {tr('密碼 *', 'Password *')}
                         </span>
-                        <div className="flex items-center gap-2 rounded-xl border border-[#E6E4DF] bg-zinc-50 px-3 py-2 focus-within:border-[#2563EB] focus-within:bg-white">
-                          <Lock className="h-4 w-4 text-zinc-400" />
+                        <div className="flex items-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
+                          <input
+                            type="password"
+                            required
+                            minLength={6}
+                            value={password}
+                            onChange={(e) => setPassword(e.target.value)}
+                            placeholder={tr('至少 6 碼', 'Min 6 chars')}
+                            className="w-full bg-transparent text-xs text-[#141619] outline-none"
+                          />
+                        </div>
+                      </label>
+                      <label className="block space-y-0.5">
+                        <span className="text-[11px] font-medium text-zinc-700">
+                          {tr('確認密碼 *', 'Confirm *')}
+                        </span>
+                        <div className="flex items-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                          <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                           <input
                             type="password"
                             required
                             minLength={6}
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
-                            placeholder={tr('再次輸入密碼', 'Re-enter password')}
+                            placeholder={tr('再輸入一次', 'Re-enter')}
                             className="w-full bg-transparent text-xs text-[#141619] outline-none"
                           />
                         </div>
                       </label>
-
-                      <label className="flex cursor-pointer items-start gap-2 pt-0.5 text-[11px] text-zinc-600">
+                    </div>
+                  ) : (
+                    <label className="block space-y-0.5">
+                      <span className="text-[11px] font-medium text-zinc-700">
+                        {tr('密碼 *', 'Password *')}
+                      </span>
+                      <div className="flex items-center gap-1.5 rounded-lg border border-[#E6E4DF] bg-zinc-50 px-2.5 py-1.5 focus-within:border-[#2563EB] focus-within:bg-white">
+                        <Lock className="h-3.5 w-3.5 shrink-0 text-zinc-400" />
                         <input
-                          type="checkbox"
-                          checked={acceptTerms}
-                          onChange={(e) => setAcceptTerms(e.target.checked)}
-                          className="mt-0.5"
+                          type="password"
+                          required
+                          value={password}
+                          onChange={(e) => setPassword(e.target.value)}
+                          placeholder={tr('請輸入密碼', 'Enter password')}
+                          className="w-full bg-transparent text-xs text-[#141619] outline-none"
                         />
-                        <span>
-                          {tr(
-                            '我已閱讀並同意 imazylab MazyHome 服務條款與隱私權政策',
-                            'I agree to the imazylab MazyHome Terms of Service and Privacy Policy.'
-                          )}
-                        </span>
-                      </label>
-                    </>
+                      </div>
+                    </label>
+                  )}
+
+                  {authMode === 'register' && (
+                    <label className="flex cursor-pointer items-center gap-1.5 pt-0.5 text-[11px] text-zinc-600">
+                      <input
+                        type="checkbox"
+                        checked={acceptTerms}
+                        onChange={(e) => setAcceptTerms(e.target.checked)}
+                      />
+                      <span>
+                        {tr(
+                          '我同意 imazylab MazyHome 服務條款與隱私權政策',
+                          'I agree to the imazylab MazyHome Terms & Privacy Policy.'
+                        )}
+                      </span>
+                    </label>
                   )}
 
                   {errorMsg && (
-                    <p className="rounded-lg bg-rose-50 px-3 py-2 text-xs text-rose-600">
+                    <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-600">
                       {errorMsg}
                     </p>
                   )}
 
                   {authMode === 'register' && (
-                    <p className="rounded-lg bg-sky-50 px-3 py-2 text-[11px] leading-snug text-sky-800">
+                    <p className="rounded-lg bg-sky-50 px-2.5 py-1.5 text-[10px] leading-snug text-sky-800">
                       {tr(
-                        `送出註冊後，系統信箱 ${getSystemEmailAddress()} 將發送通知信（含免費會員可用功能清單），確認後再登入使用。`,
-                        `After submitting, ${getSystemEmailAddress()} sends a notification with your active free-tier features before you sign in.`
+                        `送出後由 ${getSystemEmailAddress()} 寄發通知信；新會員預設開放 ${featureFlags.defaultTrialDays || 7} 天試用。`,
+                        `Notification sent from ${getSystemEmailAddress()}; new accounts start with a ${featureFlags.defaultTrialDays || 7}-day trial.`
                       )}
                     </p>
                   )}
@@ -628,7 +642,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                   <button
                     type="submit"
                     disabled={isSubmitting}
-                    className="w-full rounded-xl bg-[#141619] py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
+                    className="w-full rounded-xl bg-[#141619] py-2 text-xs font-semibold text-white transition hover:bg-zinc-800 disabled:opacity-50"
                   >
                     {isSubmitting
                       ? tr('處理中...', 'Processing...')

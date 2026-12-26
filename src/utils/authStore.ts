@@ -5,7 +5,7 @@
 
 export type AuthProvider = 'email' | 'google' | 'apple';
 export type UserRole = 'admin' | 'member';
-export type MemberTier = 'free' | 'pro';
+export type MemberTier = 'trial' | 'free' | 'pro';
 
 export interface UserAccount {
   id: string;
@@ -15,6 +15,10 @@ export interface UserAccount {
   role: UserRole;
   tier: MemberTier;
   createdAt: string;
+  /** 帳號到期時間（ISO 字串；null 或 undefined 代表不限期） */
+  expiresAt?: string | null;
+  /** 是否由管理員手動停用 */
+  suspended?: boolean;
   emailNotified: boolean;
   emailVerified?: boolean;
   profession?: string;
@@ -42,12 +46,14 @@ export interface AdminCredential {
 }
 
 export interface FeatureFlags {
-  /** 免費會員是否可使用 AR 輸出 / AR QR Code */
+  /** 免費 / 試用會員是否可使用 AR 輸出 / AR QR Code */
   freeArExport: boolean;
-  /** 免費會員是否可使用 平面墨線圖轉 3D */
+  /** 免費 / 試用會員是否可使用 平面墨線圖轉 3D */
   freeFloorplanTo3d: boolean;
   /** 是否開放訪客免登入直接試用工作區 */
   allowGuestTrial: boolean;
+  /** 新註冊會員預設試用天數（預設 7 天） */
+  defaultTrialDays: number;
 }
 
 export interface EmailNotificationLog {
@@ -75,6 +81,8 @@ export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   freeFloorplanTo3d: true,
   /** 預設關閉訪客免登入試用：必須註冊並登入會員才能進入系統 */
   allowGuestTrial: false,
+  /** 新註冊試用會員預設開放 7 天 */
+  defaultTrialDays: 7,
 };
 
 function getDefaultAdmins(): AdminCredential[] {
@@ -115,7 +123,109 @@ export function loadFeatureFlags(): FeatureFlags {
 }
 
 export function saveFeatureFlags(flags: FeatureFlags): void {
-  safeWrite(STORAGE_KEYS.flags, flags);
+  const sanitized: FeatureFlags = {
+    ...DEFAULT_FEATURE_FLAGS,
+    ...flags,
+    defaultTrialDays: Math.max(1, Math.min(365, Math.round(Number(flags.defaultTrialDays) || 7))),
+  };
+  safeWrite(STORAGE_KEYS.flags, sanitized);
+}
+
+/** 計算從指定時間起算 N 天後的到期 ISO 字串 */
+export function computeTrialExpiresAt(days: number, fromDate: Date = new Date()): string {
+  const safeDays = Math.max(1, Math.min(3650, Math.round(days || 7)));
+  return new Date(fromDate.getTime() + safeDays * 86400 * 1000).toISOString();
+}
+
+/** 檢查會員帳號是否已停用或試用／開放期限已到期（管理員不受限制） */
+export function isAccountAccessExpired(user: UserAccount | null): {
+  blocked: boolean;
+  reason?: string;
+  remainingDays?: number;
+} {
+  if (!user || user.role === 'admin') {
+    return { blocked: false };
+  }
+  if (user.suspended) {
+    return {
+      blocked: true,
+      reason: `此帳號已被管理員停用，請聯繫系統管理員（${SYSTEM_EMAIL}）重新開啟權限。`,
+    };
+  }
+  if (user.expiresAt) {
+    const expMs = Date.parse(user.expiresAt);
+    if (!Number.isNaN(expMs)) {
+      const diffMs = expMs - Date.now();
+      if (diffMs <= 0) {
+        return {
+          blocked: true,
+          remainingDays: 0,
+          reason: `您的會員試用／開放期限已於 ${new Date(expMs).toLocaleDateString('zh-TW')} 到期，帳號已暫停使用。如需延長開放時間，請聯繫管理員（${SYSTEM_EMAIL}）。`,
+        };
+      }
+      return {
+        blocked: false,
+        remainingDays: Math.max(1, Math.ceil(diffMs / 86400000)),
+      };
+    }
+  }
+  return { blocked: false };
+}
+
+/** 由管理員更新會員等級、開放期限或停用狀態 */
+export function updateMemberAccount(
+  userId: string,
+  patch: { tier?: MemberTier; expiresAt?: string | null; suspended?: boolean }
+): UserAccount[] {
+  const users = loadUsers();
+  const next = users.map((u) => {
+    if (u.id !== userId) return u;
+    return {
+      ...u,
+      ...(patch.tier !== undefined ? { tier: patch.tier } : {}),
+      ...(patch.expiresAt !== undefined ? { expiresAt: patch.expiresAt } : {}),
+      ...(patch.suspended !== undefined ? { suspended: patch.suspended } : {}),
+    };
+  });
+  saveUsers(next);
+
+  const session = loadCurrentSession();
+  if (session && session.id === userId) {
+    const updatedUser = next.find((u) => u.id === userId);
+    if (updatedUser) {
+      saveCurrentSession(updatedUser);
+    }
+  }
+  return next;
+}
+
+/** 嘗試將功能開關同步回 Supabase mazyhome_feature_flags（若環境與 RLS 允許） */
+export async function persistRemoteFeatureFlags(flags: FeatureFlags): Promise<void> {
+  const url = String(import.meta.env.VITE_MAZY_SUPABASE_URL || '').replace(/\/+$/, '');
+  const key = String(import.meta.env.VITE_MAZY_SUPABASE_ANON_KEY || '').trim();
+  if (!url || !key) return;
+  const entries: { key: string; enabled: boolean }[] = [
+    { key: 'freeArExport', enabled: Boolean(flags.freeArExport) },
+    { key: 'freeFloorplanTo3d', enabled: Boolean(flags.freeFloorplanTo3d) },
+    { key: 'allowGuestTrial', enabled: Boolean(flags.allowGuestTrial) },
+  ];
+  try {
+    await Promise.all(
+      entries.map((item) =>
+        fetch(`${url}/rest/v1/mazyhome_feature_flags?key=eq.${encodeURIComponent(item.key)}`, {
+          method: 'PATCH',
+          headers: {
+            apikey: key,
+            Authorization: `Bearer ${key}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ enabled: item.enabled }),
+        }).catch(() => {})
+      )
+    );
+  } catch {
+    // ignore
+  }
 }
 
 /**
@@ -135,7 +245,8 @@ export async function fetchRemoteFeatureFlags(): Promise<FeatureFlags | null> {
     if (!res.ok) return null;
     const rows = (await res.json()) as { key: string; enabled: boolean }[];
     if (!Array.isArray(rows) || rows.length === 0) return null;
-    const merged: FeatureFlags = { ...DEFAULT_FEATURE_FLAGS };
+    const currentLocal = loadFeatureFlags();
+    const merged: FeatureFlags = { ...DEFAULT_FEATURE_FLAGS, defaultTrialDays: currentLocal.defaultTrialDays };
     for (const row of rows) {
       if (row.key === 'freeArExport') merged.freeArExport = Boolean(row.enabled);
       if (row.key === 'freeFloorplanTo3d') merged.freeFloorplanTo3d = Boolean(row.enabled);
@@ -216,12 +327,13 @@ export function buildRegistrationEmail(
     features.push('• 平面墨線圖轉 3D 透視（含 2D 描圖紙底圖模式）');
   }
 
+  const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
   const subject = success
-    ? '【MazyHome】歡迎註冊成功！您的免費會員功能清單'
+    ? `【MazyHome】歡迎註冊成功！您的 ${trialDays} 天試用會員功能清單`
     : '【MazyHome】帳號註冊未完成通知';
 
   const body = success
-    ? `親愛的 ${displayName} 您好：\n\n您的 MazyHome 帳號（${toEmail}）已註冊成功！\n您目前享有以下免費會員功能：\n\n${features.join('\n')}\n\n如有任何問題，歡迎聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`
+    ? `親愛的 ${displayName} 您好：\n\n您的 MazyHome 帳號（${toEmail}）已註冊成功！\n系統已為您開啟 ${trialDays} 天試用會員權限（期滿後將暫停使用，或由管理員為您延長開放時間）。\n您目前享有以下功能：\n\n${features.join('\n')}\n\n如有任何問題，歡迎聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`
     : `您好：\n\n您的帳號（${toEmail}）本次註冊未成功。\n原因：${reason || '資料格式不符或帳號已存在'}\n\n如需協助，請聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`;
 
   const log: EmailNotificationLog = {
@@ -397,6 +509,7 @@ export async function registerMemberWithVerification(
     }
   }
 
+  const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
   const users = loadUsers();
   const newUser: UserAccount = {
     id: remoteUserId,
@@ -404,8 +517,10 @@ export async function registerMemberWithVerification(
     displayName,
     provider: 'email',
     role: 'member',
-    tier: 'free',
+    tier: 'trial',
     createdAt: new Date().toISOString(),
+    expiresAt: computeTrialExpiresAt(trialDays),
+    suspended: false,
     emailNotified: true,
     emailVerified: !needsEmailConfirm,
     profession: input.profession || '',
@@ -499,7 +614,7 @@ export async function loginWithEmailOrAdminAsync(
       const data = await res.json().catch(() => ({}));
       if (res.ok && data?.user) {
         let role: UserRole = 'member';
-        let tier: MemberTier = 'free';
+        let tier: MemberTier = 'trial';
         try {
           const profRes = await fetch(
             `${url}/rest/v1/mazyhome_profiles?id=eq.${encodeURIComponent(data.user.id)}&select=role,tier,display_name`,
@@ -517,24 +632,49 @@ export async function loginWithEmailOrAdminAsync(
           }[];
           if (profs?.[0]?.role === 'admin') role = 'admin';
           if (profs?.[0]?.tier === 'pro') tier = 'pro';
+          else if (profs?.[0]?.tier === 'free') tier = 'free';
         } catch {
           // ignore
         }
+
+        const localUsers = loadUsers();
+        const existingLocal = localUsers.find((u) => u.email.toLowerCase() === email);
+        const createdAt = existingLocal?.createdAt || data.user.created_at || new Date().toISOString();
+        const defaultDays = loadFeatureFlags().defaultTrialDays || 7;
+        const resolvedTier: MemberTier = existingLocal?.tier || tier;
+        const resolvedExpiresAt =
+          existingLocal?.expiresAt !== undefined
+            ? existingLocal.expiresAt
+            : resolvedTier === 'pro'
+            ? null
+            : computeTrialExpiresAt(defaultDays, new Date(createdAt));
 
         const user: UserAccount = {
           id: String(data.user.id),
           email: String(data.user.email || email),
           displayName:
+            existingLocal?.displayName ||
             data.user.user_metadata?.display_name ||
             email.split('@')[0] ||
             'Member',
           provider: 'email',
           role,
-          tier,
-          createdAt: data.user.created_at || new Date().toISOString(),
+          tier: resolvedTier,
+          createdAt,
+          expiresAt: resolvedExpiresAt,
+          suspended: Boolean(existingLocal?.suspended),
           emailNotified: true,
           emailVerified: Boolean(data.user.email_confirmed_at),
+          profession: existingLocal?.profession,
+          company: existingLocal?.company,
+          phone: existingLocal?.phone,
         };
+
+        const access = isAccountAccessExpired(user);
+        if (access.blocked) {
+          return { error: access.reason };
+        }
+        saveUsers([user, ...localUsers.filter((u) => u.email.toLowerCase() !== email)]);
         saveCurrentSession(user);
         return { user };
       }
@@ -593,8 +733,21 @@ export function loginWithEmailOrAdmin(
   if (pwStore[email] && pwStore[email] !== password) {
     return { error: '密碼錯誤，請重新確認。' };
   }
-  saveCurrentSession(member);
-  return { user: member };
+  const normalizedMember: UserAccount = {
+    ...member,
+    expiresAt:
+      member.expiresAt !== undefined
+        ? member.expiresAt
+        : member.tier === 'pro'
+        ? null
+        : computeTrialExpiresAt(loadFeatureFlags().defaultTrialDays || 7, new Date(member.createdAt || Date.now())),
+  };
+  const access = isAccountAccessExpired(normalizedMember);
+  if (access.blocked) {
+    return { error: access.reason };
+  }
+  saveCurrentSession(normalizedMember);
+  return { user: normalizedMember };
 }
 
 export function registerMemberAccount(

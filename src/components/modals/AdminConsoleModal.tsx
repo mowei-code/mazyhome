@@ -11,14 +11,19 @@ import {
 } from 'lucide-react';
 import {
   addAdminAccount,
+  computeTrialExpiresAt,
+  isAccountAccessExpired,
   loadAdmins,
   loadEmailLogs,
   loadUsers,
+  persistRemoteFeatureFlags,
   removeAdminAccount,
   updateAdminAccount,
+  updateMemberAccount,
   type AdminCredential,
   type EmailNotificationLog,
   type FeatureFlags,
+  type MemberTier,
   type UserAccount,
 } from '../../utils/authStore';
 import { useLanguage } from '../../utils/i18n';
@@ -74,8 +79,25 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   if (!isOpen) return null;
 
-  const toggleFlag = (key: keyof FeatureFlags) => {
-    onChangeFeatureFlags({ ...featureFlags, [key]: !featureFlags[key] });
+  const toggleFlag = (key: 'freeArExport' | 'freeFloorplanTo3d' | 'allowGuestTrial') => {
+    const next: FeatureFlags = { ...featureFlags, [key]: !featureFlags[key] };
+    onChangeFeatureFlags(next);
+    void persistRemoteFeatureFlags(next);
+  };
+
+  const handleTrialDaysChange = (days: number) => {
+    const safeDays = Math.max(1, Math.min(365, Math.round(days || 7)));
+    onChangeFeatureFlags({ ...featureFlags, defaultTrialDays: safeDays });
+  };
+
+  const handleUpdateMember = (
+    userId: string,
+    patch: { tier?: MemberTier; expiresAt?: string | null; suspended?: boolean },
+    msg: string
+  ) => {
+    const nextUsers = updateMemberAccount(userId, patch);
+    setUsers(nextUsers);
+    setNotice({ type: 'ok', text: msg });
   };
 
   const handleAddAdmin = (e: React.FormEvent) => {
@@ -237,30 +259,97 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     className="flex items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4"
                   >
                     <div>
-                      <div className="text-sm font-bold text-slate-900">{row.title}</div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-sm font-bold text-slate-900">{row.title}</span>
+                        <span
+                          className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                            enabled
+                              ? 'bg-emerald-100 text-emerald-700'
+                              : 'bg-slate-200 text-slate-600'
+                          }`}
+                        >
+                          {enabled
+                            ? row.key === 'allowGuestTrial'
+                              ? tr('已開啟', 'ON')
+                              : tr('開啟：對會員顯示', 'ON: Visible')
+                            : row.key === 'allowGuestTrial'
+                              ? tr('已關閉', 'OFF')
+                              : tr('關閉：對會員隱藏', 'OFF: Hidden')}
+                        </span>
+                      </div>
                       <p className="mt-0.5 text-[11px] text-slate-500">{row.desc}</p>
                     </div>
                     <button
                       type="button"
                       onClick={() => toggleFlag(row.key)}
-                      className={`relative h-7 w-13 shrink-0 rounded-full transition ${
-                        enabled ? 'bg-sky-600' : 'bg-slate-300'
+                      aria-label={row.title}
+                      className={`flex shrink-0 items-center gap-2 rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                        enabled
+                          ? 'border-sky-600 bg-sky-600 text-white'
+                          : 'border-slate-300 bg-slate-200 text-slate-600'
                       }`}
                     >
                       <span
-                        className={`absolute top-1 h-5 w-5 rounded-full bg-white shadow transition-all ${
-                          enabled ? 'left-7' : 'left-1'
+                        className={`relative inline-block h-5 w-10 rounded-full transition ${
+                          enabled ? 'bg-sky-800/40' : 'bg-slate-400/50'
                         }`}
-                      />
+                      >
+                        <span
+                          className={`absolute top-0.5 h-4 w-4 rounded-full bg-white shadow transition-all ${
+                            enabled ? 'left-5' : 'left-0.5'
+                          }`}
+                        />
+                      </span>
+                      <span>{enabled ? tr('開啟', 'ON') : tr('關閉', 'OFF')}</span>
                     </button>
                   </div>
                 );
               })}
 
+              {/* 預設試用期限設定 */}
+              <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-slate-200 bg-slate-50/70 p-4">
+                <div>
+                  <div className="text-sm font-bold text-slate-900">
+                    {tr('新註冊會員預設試用天數', 'Default New Member Trial Days')}
+                  </div>
+                  <p className="mt-0.5 text-[11px] text-slate-500">
+                    {tr(
+                      '預設為 7 天（一週）；期滿後該會員帳號將自動暫停使用，管理員可於「會員與通知信」分頁個別延長或切換為進階 Pro。',
+                      'Default is 7 days (1 week). Accounts pause automatically after expiry unless extended by an admin.'
+                    )}
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  {[7, 14, 30].map((d) => (
+                    <button
+                      key={d}
+                      type="button"
+                      onClick={() => handleTrialDaysChange(d)}
+                      className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                        (featureFlags.defaultTrialDays || 7) === d
+                          ? 'bg-sky-600 text-white'
+                          : 'border border-slate-300 bg-white text-slate-600 hover:bg-slate-100'
+                      }`}
+                    >
+                      {d} {tr('天', 'd')}
+                    </button>
+                  ))}
+                  <input
+                    type="number"
+                    min={1}
+                    max={365}
+                    value={featureFlags.defaultTrialDays || 7}
+                    onChange={(e) => handleTrialDaysChange(Number(e.target.value))}
+                    className="w-16 rounded-lg border border-slate-300 bg-white px-2 py-1 text-center text-xs font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
+                  />
+                  <span className="text-[11px] text-slate-500">{tr('天', 'days')}</span>
+                </div>
+              </div>
+
               <p className="rounded-xl bg-amber-50 px-3.5 py-2.5 text-[11px] text-amber-800">
                 {tr(
-                  '提示：開關變更會立即套用至當前瀏覽器介面。正式跨裝置同步可於下一階段串接 Supabase feature_flags 資料表與 RLS。',
-                  'Tip: Toggles apply immediately in this browser. Connect Supabase feature_flags table in Phase 2 for cross-device sync.'
+                  '提示：開關關閉時會立即對一般／試用會員隱藏對應功能按鈕（Pro 與管理員不受影響），並同步儲存設定。',
+                  'Tip: Turning a switch OFF immediately hides the feature for trial/free members (Pro & Admin retain access).'
                 )}
               </p>
             </div>
@@ -414,26 +503,149 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     {tr('尚無會員註冊紀錄。', 'No members registered yet.')}
                   </p>
                 ) : (
-                  <div className="space-y-2">
-                    {users.map((u) => (
-                      <div
-                        key={u.id}
-                        className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5"
-                      >
-                        <div>
-                          <div className="font-semibold text-slate-800">{u.displayName}</div>
-                          <div className="font-mono text-[11px] text-slate-500">{u.email}</div>
+                  <div className="space-y-2.5">
+                    {users.map((u) => {
+                      const access = isAccountAccessExpired(u);
+                      const expDateStr = u.expiresAt ? u.expiresAt.slice(0, 10) : '';
+                      return (
+                        <div
+                          key={u.id}
+                          className="space-y-2.5 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                              <div className="flex items-center gap-2 font-semibold text-slate-800">
+                                <span>{u.displayName}</span>
+                                <span
+                                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                    u.suspended
+                                      ? 'bg-rose-100 text-rose-700'
+                                      : access.blocked
+                                        ? 'bg-amber-100 text-amber-700'
+                                        : 'bg-emerald-100 text-emerald-700'
+                                  }`}
+                                >
+                                  {u.suspended
+                                    ? tr('已停用', 'Suspended')
+                                    : access.blocked
+                                      ? tr('試用已到期', 'Expired')
+                                      : access.remainingDays !== undefined
+                                        ? tr(`啟用中（剩 ${access.remainingDays} 天）`, `Active (${access.remainingDays}d left)`)
+                                        : tr('啟用中（不限期）', 'Active (Unlimited)')}
+                                </span>
+                              </div>
+                              <div className="font-mono text-[11px] text-slate-500">{u.email}</div>
+                            </div>
+                            <div className="flex items-center gap-1.5 text-[10px]">
+                              <span className="rounded-full bg-slate-200 px-2 py-0.5 font-medium uppercase text-slate-700">
+                                {u.provider}
+                              </span>
+                              <select
+                                value={u.tier}
+                                onChange={(e) => {
+                                  const nextTier = e.target.value as MemberTier;
+                                  handleUpdateMember(
+                                    u.id,
+                                    {
+                                      tier: nextTier,
+                                      expiresAt: nextTier === 'pro' ? null : u.expiresAt ?? computeTrialExpiresAt(featureFlags.defaultTrialDays || 7),
+                                    },
+                                    tr(`已將 ${u.displayName} 等級調整為 ${nextTier.toUpperCase()}`, `Updated ${u.displayName} to ${nextTier.toUpperCase()}`)
+                                  );
+                                }}
+                                className="rounded-lg border border-slate-300 bg-white px-2 py-1 text-[11px] font-semibold text-slate-800 focus:border-sky-500 focus:outline-none"
+                              >
+                                <option value="trial">{tr('試用會員 (Trial)', 'Trial')}</option>
+                                <option value="free">{tr('免費會員 (Free)', 'Free')}</option>
+                                <option value="pro">{tr('進階會員 (Pro)', 'Pro')}</option>
+                              </select>
+                            </div>
+                          </div>
+
+                          {/* 開放時間設定與停用／啟用控制 */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200/80 pt-2 text-[11px]">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-slate-500">{tr('開放到期日：', 'Expires:')}</span>
+                              <input
+                                type="date"
+                                value={expDateStr}
+                                onChange={(e) => {
+                                  const val = e.target.value;
+                                  handleUpdateMember(
+                                    u.id,
+                                    {
+                                      expiresAt: val ? new Date(`${val}T23:59:59`).toISOString() : null,
+                                      suspended: false,
+                                    },
+                                    tr(`已更新 ${u.displayName} 的開放期限`, `Updated access expiration for ${u.displayName}`)
+                                  );
+                                }}
+                                className="rounded-lg border border-slate-300 bg-white px-2 py-0.5 text-[11px] text-slate-700"
+                              />
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateMember(
+                                    u.id,
+                                    { expiresAt: computeTrialExpiresAt(7), suspended: false },
+                                    tr(`已重設 ${u.displayName} 為 7 天試用`, `Reset ${u.displayName} to 7-day access`)
+                                  )
+                                }
+                                className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                +7 {tr('天', 'd')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateMember(
+                                    u.id,
+                                    { expiresAt: computeTrialExpiresAt(30), suspended: false },
+                                    tr(`已延長 ${u.displayName} 30 天使用權限`, `Extended ${u.displayName} by 30 days`)
+                                  )
+                                }
+                                className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                +30 {tr('天', 'd')}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  handleUpdateMember(
+                                    u.id,
+                                    { expiresAt: null, suspended: false },
+                                    tr(`已將 ${u.displayName} 設為永久開放`, `Set ${u.displayName} to unlimited access`)
+                                  )
+                                }
+                                className="rounded-md border border-slate-300 bg-white px-2 py-0.5 text-[10px] font-medium text-slate-700 hover:bg-slate-100"
+                              >
+                                {tr('不限期', 'Unlimited')}
+                              </button>
+                            </div>
+
+                            <button
+                              type="button"
+                              onClick={() =>
+                                handleUpdateMember(
+                                  u.id,
+                                  { suspended: !u.suspended },
+                                  u.suspended
+                                    ? tr(`已重新啟用 ${u.displayName}`, `Reactivated ${u.displayName}`)
+                                    : tr(`已停用 ${u.displayName}`, `Suspended ${u.displayName}`)
+                                )
+                              }
+                              className={`rounded-lg px-2.5 py-1 text-[11px] font-semibold transition ${
+                                u.suspended
+                                  ? 'bg-emerald-600 text-white hover:bg-emerald-500'
+                                  : 'border border-rose-200 bg-rose-50 text-rose-600 hover:bg-rose-100'
+                              }`}
+                            >
+                              {u.suspended ? tr('重新啟用', 'Reactivate') : tr('停用帳號', 'Suspend')}
+                            </button>
+                          </div>
                         </div>
-                        <div className="flex items-center gap-2 text-[10px]">
-                          <span className="rounded-full bg-slate-200 px-2 py-0.5 font-medium uppercase text-slate-700">
-                            {u.provider}
-                          </span>
-                          <span className="rounded-full bg-emerald-100 px-2 py-0.5 font-semibold text-emerald-700">
-                            {u.tier.toUpperCase()}
-                          </span>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 )}
               </div>

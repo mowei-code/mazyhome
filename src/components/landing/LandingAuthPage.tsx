@@ -7,6 +7,7 @@ import {
   X,
 } from 'lucide-react';
 import { Hero3DScene, type Hero3DSceneHandle } from './Hero3DScene';
+import { IntroThreeSplash } from './IntroThreeSplash';
 import './landingPrototype.css';
 import { UserGuideModal } from '../modals/UserGuideModal';
 import versionInfo from '../../version.json';
@@ -56,7 +57,23 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   const [emailNotice, setEmailNotice] = useState<EmailNotificationLog | null>(null);
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
   const [activeStage, setActiveStage] = useState<number>(0);
+  const [showIntro, setShowIntro] = useState<boolean>(() => {
+    try {
+      return sessionStorage.getItem('mazyhome_intro_seen_v1') !== '1';
+    } catch {
+      return true;
+    }
+  });
   const heroSceneRef = useRef<Hero3DSceneHandle>(null);
+
+  const handleIntroComplete = () => {
+    setShowIntro(false);
+    try {
+      sessionStorage.setItem('mazyhome_intro_seen_v1', '1');
+    } catch {
+      // ignore
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -125,43 +142,39 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   const featureCards = [
     {
       no: '01',
-      title: tr('簡單 3D 畫牆體 · 墨線轉3D', 'Easy 3D Walls · Ink Lines to 3D'),
-      desc: tr(
-        '自己拉線畫牆、門窗直接放；或平面墨線輸入，直接變成 3D 空間。',
-        'Draw walls line by line and drop doors and windows on; or feed in a floor-plan ink drawing and turn it straight into a 3D space.'
-      ),
+      title: tr('簡單 3D 畫牆 · 墨線轉 3D', 'Easy 3D Walls · Ink to 3D'),
+      desc: tr('拉線成牆、放門窗，或墨線圖轉 3D', 'Draw walls or turn ink plans to 3D'),
     },
     {
       no: '02',
-      title: tr('整合外部 GLB', 'Integrate External GLB'),
-      desc: tr(
-        'Blender、SketchUp 等軟體匯出的 GLB 模型，匯入後一起配置。',
-        'Import GLB models exported from Blender, SketchUp and other 3D software, then arrange them together.'
-      ),
+      title: tr('整合外部 GLB', 'External GLB'),
+      desc: tr('匯入 Blender / SketchUp 模型整合', 'Import Blender / SketchUp GLB files'),
     },
     {
       no: '03',
       title: tr('家具配置', 'Furniture Layout'),
-      desc: tr(
-        '32 款內建 GLB 家具，與你自己的模型一起擺；AI 渲染輔助光線。',
-        '32 built-in GLB furniture pieces alongside your own models, with AI rendering for light.'
-      ),
+      desc: tr('32 款內建家具 · AI 渲染輔助', '32 GLB furniture · AI light assist'),
     },
     {
       no: '04',
-      title: tr('AR 預覽 · 模型輸出', 'AR Preview · Model Export'),
-      desc: tr(
-        '手機掃描預覽，匯出 GLB / USDZ / OBJ / FBX / DAE。',
-        'Scan to preview on your phone; export GLB / USDZ / OBJ / FBX / DAE.'
-      ),
+      title: tr('AR 預覽 · 模型輸出', 'AR & Model Export'),
+      desc: tr('手機 AR 掃描 · 匯出 5 種 3D 格式', 'Mobile AR · GLB/USDZ/OBJ/FBX/DAE'),
     },
   ];
 
   return (
     <div className="mazy-landing-root">
+      {showIntro && (
+        <IntroThreeSplash isEn={isEn} onComplete={handleIntroComplete} />
+      )}
       {/* 頂部淺灰毛玻璃導覽列（原版 imazylab Logo + MazyHome + 版本號 + EN + 登入） */}
       <header className="ml-header">
-        <div className="ml-brand">
+        <button
+          type="button"
+          onClick={() => setShowIntro(true)}
+          className="ml-brand border-0 bg-transparent p-0 text-left"
+          title={tr('重播 3D 開場動畫', 'Replay 3D Intro')}
+        >
           <img
             src="/mazylab-logo.png"
             alt="imazylab"
@@ -169,7 +182,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
           />
           <span className="ml-brand-name">MazyHome</span>
           <span className="ml-version">v{versionInfo.version}</span>
-        </div>
+        </button>
 
         <div className="ml-header-actions">
           <button
@@ -198,15 +211,15 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
       <main className="ml-main">
         <section className="ml-hero">
           <div className="ml-hero-text">
-            <p className="ml-eyebrow">● 3D WALLS · GLB INTEGRATION · AR EXPORT</p>
+            <p className="ml-eyebrow">● 3D WALLS · GLB · AR</p>
             <h1 className="ml-h1">
-              <span>{tr('自己畫牆體，整合你的', 'Draw your own walls, integrate your')}</span>{' '}
+              <span>{tr('自己畫牆體，整合你的', 'Draw your walls, integrate your')}</span>{' '}
               <span className="ml-blue">{tr('3D 模型', '3D models')}</span>
             </h1>
             <p className="ml-subtitle">
               {tr(
-                '不用學複雜的 3D 軟體，簡單畫出牆體與空間；匯入 Blender、SketchUp 等軟體匯出的 GLB 模型，在 MazyHome 裡整合配置，再輸出 AR 預覽與模型檔。',
-                'No complex 3D software to learn: draw walls and spaces simply, import GLB models exported from Blender, SketchUp and more, arrange everything together in MazyHome, then export AR previews and model files.'
+                '拉線畫牆、匯入 Blender / SketchUp GLB 整合配置，輸出 AR 與模型檔。',
+                'Draw walls simply, integrate Blender / SketchUp GLBs, and export AR or 3D files.'
               )}
             </p>
 

@@ -1,28 +1,51 @@
 /**
  * Vercel Serverless Function: /api/admin-users
- * 讓 MazyHome 管理後台可以直接讀取、刪除 Supabase Auth 會員帳號，
- * 不必每次手動登入 Supabase Dashboard 操作。
+ * 直接管理 MazyHome 專屬獨立會員表 public.mazyhome_members（讀取、更新等級與開放期限、停用、永久刪除），
+ * 完全不碰另一個共用專案的 auth.users 與資料表，徹底避免混雜與無法刪除的問題。
  *
  * 所需 Vercel 環境變數：
  * - VITE_MAZY_SUPABASE_URL（或 SUPABASE_URL）
- * - SUPABASE_SERVICE_ROLE_KEY（Supabase Project Settings -> API -> service_role secret）
+ * - SUPABASE_SERVICE_ROLE_KEY
  */
 
-interface SupabaseAuthUser {
+interface MazyMemberRow {
   id: string;
-  email?: string;
-  created_at?: string;
-  email_confirmed_at?: string | null;
-  confirmed_at?: string | null;
-  app_metadata?: { provider?: string };
-  user_metadata?: {
-    app?: string;
-    display_name?: string;
-    full_name?: string;
-    name?: string;
-    profession?: string;
-    company?: string;
-    phone?: string;
+  email: string;
+  display_name: string;
+  provider: string;
+  role: string;
+  tier: string;
+  expires_at: string | null;
+  suspended: boolean;
+  profession?: string;
+  company?: string;
+  phone?: string;
+  created_at: string;
+}
+
+function toPublicUser(row: MazyMemberRow) {
+  return {
+    id: row.id,
+    email: String(row.email || '').toLowerCase(),
+    displayName: row.display_name || String(row.email || '').split('@')[0] || 'Member',
+    provider:
+      row.provider === 'google'
+        ? 'google'
+        : row.provider === 'apple'
+          ? 'apple'
+          : 'email',
+    role: row.role === 'admin' ? 'admin' : 'member',
+    tier:
+      row.tier === 'pro' ? 'pro' : row.tier === 'free' ? 'free' : 'trial',
+    createdAt: row.created_at || new Date().toISOString(),
+    expiresAt: row.expires_at ?? null,
+    suspended: Boolean(row.suspended),
+    emailNotified: true,
+    emailVerified: true,
+    profession: row.profession || '',
+    company: row.company || '',
+    phone: row.phone || '',
+    source: 'mazyhome_members',
   };
 }
 
@@ -45,7 +68,7 @@ export default async function handler(req: any, res: any) {
       configured: false,
       users: [],
       message:
-        '尚未在 Vercel 設定 SUPABASE_SERVICE_ROLE_KEY，暫時無法從管理後台直接讀取或刪除 Supabase 會員。',
+        '尚未在 Vercel 設定 SUPABASE_SERVICE_ROLE_KEY，暫時無法從管理後台直接讀取或刪除雲端會員。',
     });
   }
 
@@ -57,151 +80,118 @@ export default async function handler(req: any, res: any) {
 
   if (req.method === 'GET') {
     try {
-      const authRes = await fetch(
-        `${supabaseUrl}/auth/v1/admin/users?page=1&per_page=200`,
+      const listRes = await fetch(
+        `${supabaseUrl}/rest/v1/mazyhome_members?select=id,email,display_name,provider,role,tier,expires_at,suspended,profession,company,phone,created_at&order=created_at.desc`,
         { headers: adminHeaders }
       );
-      const authData = await authRes.json().catch(() => ({}));
-      if (!authRes.ok) {
-        return res.status(authRes.status).json({
-          configured: true,
+      const data = await listRes.json().catch(() => ({}));
+      if (!listRes.ok) {
+        const msg = data?.message || `讀取 MazyHome 會員失敗 (${listRes.status})`;
+        return res.status(200).json({
+          configured: false,
+          tableMissing: /mazyhome_members/i.test(msg),
           users: [],
-          message: authData?.msg || authData?.message || '讀取 Supabase 會員失敗',
+          message: /mazyhome_members/i.test(msg)
+            ? '尚未在 Supabase 建立 mazyhome_members 資料表，請先至 Supabase SQL Editor 執行建表 SQL。'
+            : msg,
         });
       }
 
-      const rawUsers: SupabaseAuthUser[] = Array.isArray(authData?.users)
-        ? authData.users
-        : [];
-
-      // 一併讀取 mazyhome_profiles 補充角色與等級
-      let profileMap = new Map<string, { role?: string; tier?: string; display_name?: string }>();
-      try {
-        const profRes = await fetch(
-          `${supabaseUrl}/rest/v1/mazyhome_profiles?select=id,role,tier,display_name`,
-          { headers: adminHeaders }
-        );
-        if (profRes.ok) {
-          const profs = (await profRes.json().catch(() => [])) as {
-            id: string;
-            role?: string;
-            tier?: string;
-            display_name?: string;
-          }[];
-          for (const p of profs) {
-            profileMap.set(p.id, p);
-          }
-        }
-      } catch {
-        // ignore profile lookup failures
-      }
-
-      // 僅列出「曾登入／註冊 MazyHome」或帶有 app:'mazyhome' 標籤的會員，避免暴露或誤刪共用資料庫中其他專案的帳號
-      const mazyUsers = rawUsers.filter(
-        (u) => profileMap.has(u.id) || u.user_metadata?.app === 'mazyhome'
-      );
-
-      const users = mazyUsers.map((u) => {
-        const prof = profileMap.get(u.id);
-        const email = String(u.email || '').toLowerCase();
-        const displayName =
-          prof?.display_name ||
-          u.user_metadata?.display_name ||
-          u.user_metadata?.full_name ||
-          u.user_metadata?.name ||
-          email.split('@')[0] ||
-          'Member';
-        const providerRaw = String(u.app_metadata?.provider || 'email');
-        const provider =
-          providerRaw === 'google' ? 'google' : providerRaw === 'apple' ? 'apple' : 'email';
-        return {
-          id: u.id,
-          email,
-          displayName,
-          provider,
-          role: prof?.role === 'admin' ? 'admin' : 'member',
-          tier: prof?.tier === 'pro' ? 'pro' : prof?.tier === 'free' ? 'free' : 'trial',
-          createdAt: u.created_at || new Date().toISOString(),
-          emailVerified: Boolean(u.email_confirmed_at || u.confirmed_at),
-          profession: u.user_metadata?.profession || '',
-          company: u.user_metadata?.company || '',
-          phone: u.user_metadata?.phone || '',
-          source: 'supabase',
-        };
+      const rows: MazyMemberRow[] = Array.isArray(data) ? data : [];
+      return res.status(200).json({
+        configured: true,
+        users: rows.map(toPublicUser),
       });
-
-      return res.status(200).json({ configured: true, users });
     } catch (err: any) {
       return res.status(500).json({
         configured: true,
         users: [],
-        message: err?.message || '讀取 Supabase 會員清單時發生錯誤',
+        message: err?.message || '讀取 MazyHome 會員清單時發生錯誤',
+      });
+    }
+  }
+
+  if (req.method === 'PATCH') {
+    const body =
+      typeof req.body === 'string'
+        ? JSON.parse(req.body || '{}')
+        : req.body || {};
+    const userId = String(body.userId || '').trim();
+    if (!userId) {
+      return res.status(400).json({ updated: false, message: '缺少 userId 參數' });
+    }
+
+    const patch: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (body.tier !== undefined) patch.tier = body.tier;
+    if (body.expiresAt !== undefined) patch.expires_at = body.expiresAt;
+    if (body.suspended !== undefined) patch.suspended = Boolean(body.suspended);
+
+    try {
+      const updRes = await fetch(
+        `${supabaseUrl}/rest/v1/mazyhome_members?id=eq.${encodeURIComponent(userId)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            ...adminHeaders,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify(patch),
+        }
+      );
+      const rows = (await updRes.json().catch(() => [])) as MazyMemberRow[];
+      if (!updRes.ok) {
+        return res.status(updRes.status).json({
+          updated: false,
+          message: (rows as any)?.message || `更新會員資料失敗 (${updRes.status})`,
+        });
+      }
+      return res.status(200).json({
+        updated: true,
+        user: rows?.[0] ? toPublicUser(rows[0]) : null,
+      });
+    } catch (err: any) {
+      return res.status(500).json({
+        updated: false,
+        message: err?.message || '更新雲端會員資料時發生錯誤',
       });
     }
   }
 
   if (req.method === 'DELETE') {
-    const body = typeof req.body === 'string' ? JSON.parse(req.body || '{}') : (req.body || {});
+    const body =
+      typeof req.body === 'string'
+        ? JSON.parse(req.body || '{}')
+        : req.body || {};
     const userId = String(body.userId || req.query?.userId || '').trim();
     if (!userId) {
       return res.status(400).json({ deleted: false, message: '缺少 userId 參數' });
     }
 
     try {
-      // 1. 非純本地 usr_ 開頭 ID 才呼叫 Supabase
       if (!userId.startsWith('usr_')) {
-        // 先查詢使用者是否原本從 MazyHome 註冊；若是共用其他專案的帳號，只移除 mazyhome_profiles 權限而不刪除共用 Auth
-        let isMazyOrigin = false;
-        try {
-          const checkRes = await fetch(
-            `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
-            { headers: adminHeaders }
-          );
-          if (checkRes.ok) {
-            const uData = await checkRes.json().catch(() => null);
-            isMazyOrigin = uData?.user_metadata?.app === 'mazyhome';
-          }
-        } catch {
-          // ignore
-        }
-
-        // 先移除 MazyHome 專屬會員檔
-        await fetch(
-          `${supabaseUrl}/rest/v1/mazyhome_profiles?id=eq.${encodeURIComponent(userId)}`,
+        const delRes = await fetch(
+          `${supabaseUrl}/rest/v1/mazyhome_members?id=eq.${encodeURIComponent(userId)}`,
           {
             method: 'DELETE',
             headers: adminHeaders,
           }
-        ).catch(() => {});
-
-        if (isMazyOrigin) {
-          const delRes = await fetch(
-            `${supabaseUrl}/auth/v1/admin/users/${encodeURIComponent(userId)}`,
-            {
-              method: 'DELETE',
-              headers: adminHeaders,
-            }
-          );
-          if (!delRes.ok && delRes.status !== 404) {
-            const errData = await delRes.json().catch(() => ({}));
-            return res.status(delRes.status).json({
-              deleted: false,
-              message: errData?.msg || errData?.message || `刪除 Supabase 帳號失敗 (${delRes.status})`,
-            });
-          }
+        );
+        if (!delRes.ok && delRes.status !== 404) {
+          const errData = await delRes.json().catch(() => ({}));
+          return res.status(delRes.status).json({
+            deleted: false,
+            message: errData?.message || `刪除會員失敗 (${delRes.status})`,
+          });
         }
-
-        return res.status(200).json({
-          deleted: true,
-          userId,
-          preservedSharedAuth: !isMazyOrigin,
-          message: isMazyOrigin
-            ? '已永久刪除 MazyHome 會員帳號'
-            : '已移除該帳號的 MazyHome 權限（保留其他共用專案的原始帳號）',
-        });
       }
 
-      return res.status(200).json({ deleted: true, userId });
+      return res.status(200).json({
+        deleted: true,
+        userId,
+        message: '已永久刪除該 MazyHome 會員帳號（完全不影響其他專案）',
+      });
     } catch (err: any) {
       return res.status(500).json({
         deleted: false,

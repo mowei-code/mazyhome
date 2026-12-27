@@ -196,6 +196,16 @@ export function updateMemberAccount(
       saveCurrentSession(updatedUser);
     }
   }
+
+  // 同步更新雲端 mazyhome_members（非阻塞）
+  if (userId && !userId.startsWith('usr_') && typeof fetch === 'function') {
+    void fetch('/api/admin-users', {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId, ...patch }),
+    }).catch(() => {});
+  }
+
   return next;
 }
 
@@ -317,10 +327,13 @@ export async function fetchCloudMembers(): Promise<{
       const email = String(r.email || '').toLowerCase();
       if (!email) continue;
       const local = localByEmail.get(email);
-      const createdAt = local?.createdAt || r.createdAt || new Date().toISOString();
-      const tier: MemberTier = local?.tier || (r.tier === 'pro' ? 'pro' : r.tier === 'free' ? 'free' : 'trial');
+      const createdAt = r.createdAt || local?.createdAt || new Date().toISOString();
+      const tier: MemberTier =
+        r.tier === 'pro' ? 'pro' : r.tier === 'free' ? 'free' : 'trial';
       const expiresAt =
-        local?.expiresAt !== undefined
+        r.expiresAt !== undefined
+          ? r.expiresAt
+          : local?.expiresAt !== undefined
           ? local.expiresAt
           : tier === 'pro'
           ? null
@@ -329,27 +342,19 @@ export async function fetchCloudMembers(): Promise<{
       mergedMap.set(email, {
         id: String(r.id),
         email,
-        displayName: local?.displayName || r.displayName || email.split('@')[0],
+        displayName: r.displayName || local?.displayName || email.split('@')[0],
         provider: r.provider === 'google' ? 'google' : r.provider === 'apple' ? 'apple' : 'email',
         role: r.role === 'admin' ? 'admin' : 'member',
         tier,
         createdAt,
         expiresAt,
-        suspended: Boolean(local?.suspended),
+        suspended: r.suspended !== undefined ? Boolean(r.suspended) : Boolean(local?.suspended),
         emailNotified: local?.emailNotified ?? true,
-        emailVerified: Boolean(r.emailVerified),
-        profession: local?.profession || r.profession || '',
-        company: local?.company || r.company || '',
-        phone: local?.phone || r.phone || '',
+        emailVerified: true,
+        profession: r.profession || local?.profession || '',
+        company: r.company || local?.company || '',
+        phone: r.phone || local?.phone || '',
       });
-    }
-
-    // 保留尚未上雲的本機會員
-    for (const l of localUsers) {
-      const email = l.email.toLowerCase();
-      if (!mergedMap.has(email)) {
-        mergedMap.set(email, l);
-      }
     }
 
     const merged = Array.from(mergedMap.values()).sort((a, b) =>
@@ -584,128 +589,58 @@ export async function registerMemberWithVerification(
     return { error: '此 Email 已為管理員帳號，請直接登入。', emailLog };
   }
 
-  const { url, key } = getSupabaseConfig();
-  let remoteUserId = `usr_${Date.now().toString(36)}`;
-  let needsEmailConfirm = true;
+  const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
+  let newUser: UserAccount | null = null;
 
-  if (url && key) {
-    try {
-      const res = await fetch(`${url}/auth/v1/signup`, {
-        method: 'POST',
-        headers: {
-          apikey: key,
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          email,
-          password: input.password,
-          data: {
-            app: 'mazyhome',
-            display_name: displayName,
-            profession: input.profession || '',
-            company: input.company || '',
-            phone: input.phone || '',
-          },
-        }),
-      });
+  try {
+    const res = await fetch('/api/member-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register',
+        email,
+        password: input.password,
+        displayName,
+        profession: input.profession || '',
+        company: input.company || '',
+        phone: input.phone || '',
+        trialDays,
+      }),
+    });
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) {
-        const rawMsg =
-          data?.msg || data?.error_description || data?.message || `註冊失敗 (${res.status})`;
-        if (/already registered/i.test(rawMsg)) {
-          // 共用帳號機制：若該 Email 已存在於另一個共用專案，嘗試以目前輸入的密碼直接驗證並開通 MazyHome 試用
-          const loginRes = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-            method: 'POST',
-            headers: {
-              apikey: key,
-              Authorization: `Bearer ${key}`,
-              'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({ email, password: input.password }),
-          });
-          const loginData = await loginRes.json().catch(() => ({}));
-          if (loginRes.ok && loginData?.user?.id && loginData?.access_token) {
-            remoteUserId = String(loginData.user.id);
-            needsEmailConfirm = false;
-            await fetch(`${url}/rest/v1/mazyhome_profiles`, {
-              method: 'POST',
-              headers: {
-                apikey: key,
-                Authorization: `Bearer ${loginData.access_token}`,
-                'Content-Type': 'application/json',
-                Prefer: 'resolution=merge-duplicates',
-              },
-              body: JSON.stringify({
-                id: loginData.user.id,
-                email,
-                display_name: displayName,
-                role: 'member',
-                tier: 'trial',
-                provider: 'email',
-              }),
-            }).catch(() => {});
-          } else {
-            const sharedMsg = `此 Email（${email}）已存在於共用會員系統中。請使用您原本帳號的密碼直接從「登入」進入 MazyHome，系統將自動為您開通試用權限。`;
-            const emailLog = buildRegistrationEmail(email, displayName, flags, false, sharedMsg);
-            return { error: sharedMsg, emailLog };
-          }
-        } else {
-          const emailLog = buildRegistrationEmail(email, displayName, flags, false, rawMsg);
-          return { error: rawMsg, emailLog };
-        }
-      } else {
-        const supaUser = data?.user || data;
-        if (supaUser?.id) remoteUserId = String(supaUser.id);
-        needsEmailConfirm = !data?.access_token;
-
-        // 若 Supabase 回傳 access_token，立即同步建立 mazyhome_profiles 紀錄
-        if (data?.access_token && supaUser?.id) {
-          await fetch(`${url}/rest/v1/mazyhome_profiles`, {
-            method: 'POST',
-            headers: {
-              apikey: key,
-              Authorization: `Bearer ${data.access_token}`,
-              'Content-Type': 'application/json',
-              Prefer: 'resolution=merge-duplicates',
-            },
-            body: JSON.stringify({
-              id: supaUser.id,
-              email,
-              display_name: displayName,
-              role: 'member',
-              tier: 'trial',
-              provider: 'email',
-            }),
-          }).catch(() => {});
-        }
+      if (!res.ok || !data?.ok || !data?.user) {
+        const msg = data?.message || `註冊失敗 (${res.status})`;
+        const emailLog = buildRegistrationEmail(email, displayName, flags, false, msg);
+        return { error: msg, emailLog };
       }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : '無法連線至驗證伺服器';
-      const emailLog = buildRegistrationEmail(email, displayName, flags, false, msg);
-      return { error: msg, emailLog };
+      newUser = data.user as UserAccount;
     }
+  } catch {
+    // 若在純 Vite 本地開發環境無 /api，可退回本機測試流程
   }
 
-  const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
-  const users = loadUsers();
-  const newUser: UserAccount = {
-    id: remoteUserId,
-    email,
-    displayName,
-    provider: 'email',
-    role: 'member',
-    tier: 'trial',
-    createdAt: new Date().toISOString(),
-    expiresAt: computeTrialExpiresAt(trialDays),
-    suspended: false,
-    emailNotified: true,
-    emailVerified: !needsEmailConfirm,
-    profession: input.profession || '',
-    company: input.company || '',
-    phone: input.phone || '',
-  };
+  if (!newUser) {
+    newUser = {
+      id: `usr_${Date.now().toString(36)}`,
+      email,
+      displayName,
+      provider: 'email',
+      role: 'member',
+      tier: 'trial',
+      createdAt: new Date().toISOString(),
+      expiresAt: computeTrialExpiresAt(trialDays),
+      suspended: false,
+      emailNotified: true,
+      emailVerified: true,
+      profession: input.profession || '',
+      company: input.company || '',
+      phone: input.phone || '',
+    };
+  }
 
+  const users = loadUsers();
   saveUsers([newUser, ...users.filter((u) => u.email.toLowerCase() !== email)]);
   const pwStore = safeRead<Record<string, string>>('mazyhome_auth_pw_v1', {});
   pwStore[email] = input.password;
@@ -795,29 +730,37 @@ export async function consumeSupabaseOAuthCallback(): Promise<{
     const provider: AuthProvider =
       providerRaw === 'apple' ? 'apple' : providerRaw === 'google' ? 'google' : 'email';
 
-    // 同步至 public.mazyhome_profiles
-    await fetch(`${url}/rest/v1/mazyhome_profiles`, {
-      method: 'POST',
-      headers: {
-        apikey: key,
-        Authorization: `Bearer ${accessToken}`,
-        'Content-Type': 'application/json',
-        Prefer: 'resolution=merge-duplicates',
-      },
-      body: JSON.stringify({
-        id: supaUser.id,
-        email,
-        display_name: displayName,
-        role: 'member',
-        tier: 'trial',
-        provider,
-      }),
-    }).catch(() => {});
+    const flags = loadFeatureFlags();
+    try {
+      const syncRes = await fetch('/api/member-auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          action: 'oauth-sync',
+          email,
+          displayName,
+          provider,
+          trialDays: flags.defaultTrialDays || 7,
+        }),
+      });
+      if (syncRes.headers.get('content-type')?.includes('application/json')) {
+        const syncData = await syncRes.json().catch(() => ({}));
+        if (!syncRes.ok || !syncData?.ok || !syncData?.user) {
+          return { error: syncData?.message || 'Google 會員權限檢查失敗。' };
+        }
+        const syncedUser = syncData.user as UserAccount;
+        const localUsers = loadUsers();
+        saveUsers([syncedUser, ...localUsers.filter((u) => u.email.toLowerCase() !== email)]);
+        saveCurrentSession(syncedUser);
+        return { user: syncedUser };
+      }
+    } catch {
+      // fallback to local if API unreachable
+    }
 
     const localUsers = loadUsers();
     const existingLocal = localUsers.find((u) => u.email.toLowerCase() === email);
     const createdAt = existingLocal?.createdAt || supaUser.created_at || new Date().toISOString();
-    const flags = loadFeatureFlags();
     const resolvedTier: MemberTier = existingLocal?.tier || 'trial';
     const resolvedExpiresAt =
       existingLocal?.expiresAt !== undefined
@@ -883,122 +826,26 @@ export async function loginWithEmailOrAdminAsync(
     return { user };
   }
 
-  // 2. 優先呼叫 Supabase Auth 進行真實帳號驗證（含 Email 未驗證阻擋）
-  const { url, key } = getSupabaseConfig();
-  if (url && key) {
-    try {
-      const res = await fetch(`${url}/auth/v1/token?grant_type=password`, {
-        method: 'POST',
-        headers: {
-          apikey: key,
-          Authorization: `Bearer ${key}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ email, password }),
-      });
+  // 2. 呼叫 MazyHome 獨立會員驗證 API（/api/member-auth -> public.mazyhome_members）
+  try {
+    const res = await fetch('/api/member-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'login', email, password }),
+    });
+    if (res.headers.get('content-type')?.includes('application/json')) {
       const data = await res.json().catch(() => ({}));
-      if (res.ok && data?.user) {
-        let role: UserRole = 'member';
-        let tier: MemberTier = 'trial';
-        try {
-          const profRes = await fetch(
-            `${url}/rest/v1/mazyhome_profiles?id=eq.${encodeURIComponent(data.user.id)}&select=role,tier,display_name`,
-            {
-              headers: {
-                apikey: key,
-                Authorization: `Bearer ${data.access_token || key}`,
-              },
-            }
-          );
-          const profs = (await profRes.json().catch(() => [])) as {
-            role?: string;
-            tier?: string;
-            display_name?: string;
-          }[];
-          if (profs?.[0]?.role === 'admin') role = 'admin';
-          if (profs?.[0]?.tier === 'pro') tier = 'pro';
-          else if (profs?.[0]?.tier === 'free') tier = 'free';
-
-          // 若是共用認證系統的既有帳號首次登入 MazyHome，自動補寫一筆 mazyhome_profiles
-          if (!profs?.length && data.access_token && data.user?.id) {
-            await fetch(`${url}/rest/v1/mazyhome_profiles`, {
-              method: 'POST',
-              headers: {
-                apikey: key,
-                Authorization: `Bearer ${data.access_token}`,
-                'Content-Type': 'application/json',
-                Prefer: 'resolution=merge-duplicates',
-              },
-              body: JSON.stringify({
-                id: data.user.id,
-                email,
-                display_name:
-                  data.user.user_metadata?.display_name ||
-                  data.user.user_metadata?.name ||
-                  email.split('@')[0] ||
-                  'Member',
-                role: 'member',
-                tier: 'trial',
-                provider: 'email',
-              }),
-            }).catch(() => {});
-          }
-        } catch {
-          // ignore
-        }
-
-        const localUsers = loadUsers();
-        const existingLocal = localUsers.find((u) => u.email.toLowerCase() === email);
-        const createdAt = existingLocal?.createdAt || data.user.created_at || new Date().toISOString();
-        const defaultDays = loadFeatureFlags().defaultTrialDays || 7;
-        const resolvedTier: MemberTier = existingLocal?.tier || tier;
-        const resolvedExpiresAt =
-          existingLocal?.expiresAt !== undefined
-            ? existingLocal.expiresAt
-            : resolvedTier === 'pro'
-            ? null
-            : computeTrialExpiresAt(defaultDays, new Date(createdAt));
-
-        const user: UserAccount = {
-          id: String(data.user.id),
-          email: String(data.user.email || email),
-          displayName:
-            existingLocal?.displayName ||
-            data.user.user_metadata?.display_name ||
-            email.split('@')[0] ||
-            'Member',
-          provider: 'email',
-          role,
-          tier: resolvedTier,
-          createdAt,
-          expiresAt: resolvedExpiresAt,
-          suspended: Boolean(existingLocal?.suspended),
-          emailNotified: true,
-          emailVerified: Boolean(data.user.email_confirmed_at),
-          profession: existingLocal?.profession,
-          company: existingLocal?.company,
-          phone: existingLocal?.phone,
-        };
-
-        const access = isAccountAccessExpired(user);
-        if (access.blocked) {
-          return { error: access.reason };
-        }
-        saveUsers([user, ...localUsers.filter((u) => u.email.toLowerCase() !== email)]);
-        saveCurrentSession(user);
-        return { user };
+      if (!res.ok || !data?.ok || !data?.user) {
+        return { error: data?.message || '帳號或密碼錯誤，請重新確認。' };
       }
-
-      const rawErr = data?.error_description || data?.msg || data?.message || '';
-      if (/email not confirmed/i.test(rawErr)) {
-        return { error: '此帳號尚未完成 Email 驗證，請先至信箱點擊確認連結後再登入。' };
-      }
-      if (/invalid login credentials/i.test(rawErr)) {
-        return { error: '帳號或密碼錯誤，請重新確認或先完成會員註冊。' };
-      }
-    } catch {
-      // 網路異常退回本機驗證
+      const user = data.user as UserAccount;
+      const localUsers = loadUsers();
+      saveUsers([user, ...localUsers.filter((u) => u.email.toLowerCase() !== email)]);
+      saveCurrentSession(user);
+      return { user };
     }
+  } catch {
+    // 若在純 Vite 本地開發環境無 /api，退回本機驗證
   }
 
   return loginWithEmailOrAdmin(email, password);

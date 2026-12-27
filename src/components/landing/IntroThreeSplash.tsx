@@ -312,6 +312,11 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         rimBlue.position.x = Math.cos(lightT * 0.0018) * 5.0;
         rimSilver.position.x = Math.cos(lightT * 0.0015 + Math.PI) * 5.0;
 
+        // 進入 3 秒定格前的瞬間（3.35s ~ 3.95s），寶藍色部分閃亮一下燈光
+        const flashP = Math.max(0, Math.min(1, (elapsed - (BUILD_MS - 150)) / 600));
+        const flashWave = flashP > 0 && flashP < 1 ? Math.sin(flashP * Math.PI) : 0;
+        electricBlueMat.emissiveIntensity = 0.9 + flashWave * 2.8;
+
         const camEase = 1 - Math.pow(1 - buildPhase, 2.4);
         const radius = 8.4 + camEase * 0.6;
         camera.position.set(0, 0.2 + (1 - camEase) * 0.4, radius);
@@ -353,12 +358,12 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         fadingOut ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      {/* 約 2/3 螢幕尺寸的懸浮視窗，外圍無遮罩直接透出後方主頁 */}
+      {/* 約 2/3 螢幕尺寸的懸浮視窗，輕微霧面並高透明透出後方主頁 */}
       <div
-        className="pointer-events-auto relative flex h-[min(66vh,560px)] w-[min(84vw,860px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/30 pb-7 shadow-[0_28px_80px_rgba(15,23,42,0.32)] backdrop-blur-md"
+        className="pointer-events-auto relative flex h-[min(66vh,560px)] w-[min(84vw,860px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/25 pb-7 shadow-[0_24px_70px_rgba(15,23,42,0.28)] backdrop-blur-[2px]"
         style={{
           background:
-            'radial-gradient(circle at 50% 42%, rgba(28, 43, 72, 0.72) 0%, rgba(15, 23, 42, 0.78) 100%)',
+            'radial-gradient(circle at 50% 42%, rgba(15, 20, 30, 0.40) 0%, rgba(10, 14, 22, 0.48) 100%)',
         }}
       >
         {/* 透明背景上的 3D 動態金屬迷宮 Logo */}
@@ -370,19 +375,19 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
             revealStage >= 1 ? 'translate-y-0 opacity-100' : 'translate-y-4 opacity-0'
           }`}
         >
-          <h1 className="bg-gradient-to-b from-white via-slate-100 to-slate-400 bg-clip-text text-2xl font-black tracking-tight text-transparent sm:text-3xl">
+          <h1 className="bg-gradient-to-b from-white via-slate-100 to-slate-300 bg-clip-text text-2xl font-black tracking-tight text-transparent drop-shadow-[0_2px_10px_rgba(15,23,42,0.45)] sm:text-3xl">
             Mazy<span className="text-sky-400">Home</span>
           </h1>
 
           <p
-            className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.26em] text-slate-300 transition-all duration-700 sm:text-xs ${
+            className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.26em] text-slate-200 transition-all duration-700 sm:text-xs ${
               revealStage >= 2 ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
             }`}
           >
             IMAZYLAB · SPATIAL 3D STUDIO
           </p>
 
-          <div className="mt-3.5 h-1 w-44 overflow-hidden rounded-full bg-slate-800/90 ring-1 ring-white/10">
+          <div className="mt-3.5 h-1 w-44 overflow-hidden rounded-full bg-slate-800/75 ring-1 ring-white/20">
             <div
               ref={progressRef}
               className="h-full w-0 rounded-full bg-gradient-to-r from-blue-500 via-sky-400 to-white shadow-[0_0_12px_rgba(56,189,248,0.9)]"
@@ -394,7 +399,7 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         <button
           type="button"
           onClick={finish}
-          className="absolute bottom-4 right-5 z-20 rounded-full border border-white/25 bg-slate-900/70 px-3.5 py-1 text-xs font-bold text-slate-200 shadow-md backdrop-blur-md transition hover:border-sky-400 hover:text-white"
+          className="absolute bottom-4 right-5 z-20 rounded-full border border-white/25 bg-slate-900/55 px-3.5 py-1 text-xs font-bold text-slate-100 shadow-md backdrop-blur-md transition hover:border-sky-400 hover:text-white"
         >
           Skip →
         </button>

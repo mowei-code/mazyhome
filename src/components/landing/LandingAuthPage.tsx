@@ -201,10 +201,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
         <section className="ml-hero">
           <div className="ml-hero-text">
             <p className="ml-eyebrow">● 3D WALLS · GLB · AR</p>
-            <h1 className="ml-h1">
-              <span>{tr('自己畫牆體，整合你的', 'Draw your walls, integrate your')}</span>{' '}
-              <span className="ml-blue">{tr('3D 模型', '3D models')}</span>
-            </h1>
+            <div aria-hidden="true" className="h-20 sm:h-28" />
             <p className="ml-subtitle">
               {tr(
                 '拉線畫牆、匯入 Blender / SketchUp GLB 整合配置，輸出 AR 與模型檔。',
@@ -248,24 +245,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
               )}
             </div>
 
-            <div className="ml-stats">
-              <div className="ml-stat">
-                <b>
-                  <span className="ml-blue">9</span> {tr('種', 'types')}
-                </b>
-                <span>{tr('建築門窗', 'Architectural doors & windows')}</span>
-              </div>
-              <div className="ml-stat">
-                <b>
-                  <span className="ml-blue">GLB</span>
-                </b>
-                <span>{tr('外部模型匯入整合', 'External model import')}</span>
-              </div>
-              <div className="ml-stat">
-                <b>AR</b>
-                <span>{tr('iOS / Android 即時掃描', 'iOS / Android live scan')}</span>
-              </div>
-            </div>
+            <div aria-hidden="true" className="h-16 sm:h-24" />
 
             <p className="ml-mobile-hint">
               {tr(

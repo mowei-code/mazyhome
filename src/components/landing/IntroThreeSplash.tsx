@@ -6,7 +6,9 @@ interface IntroThreeSplashProps {
   onComplete: () => void;
 }
 
-const INTRO_DURATION_MS = 6400; // 前 4.2 秒組裝轉正，最後 ~2.2 秒 Logo 定格不動、僅金屬環持續旋轉
+const BUILD_MS = 3500; // 前 3.5 秒完成迷宮線條組裝與縮小就位
+const HOLD_MS = 3300; // 接著完整定格暫停 3.3 秒（僅外圍金屬環持續旋轉）
+const INTRO_DURATION_MS = BUILD_MS + HOLD_MS; // 總計 6.8 秒
 const FADEOUT_MS = 550;
 
 /**
@@ -49,9 +51,12 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
-    const t1 = window.setTimeout(() => setRevealStage(1), 700);
-    const t2 = window.setTimeout(() => setRevealStage(2), 2100);
-    const doneTimer = window.setTimeout(() => finish(), INTRO_DURATION_MS);
+    completedRef.current = false;
+    setFadingOut(false);
+    setRevealStage(0);
+
+    const t1 = window.setTimeout(() => setRevealStage(1), 600);
+    const t2 = window.setTimeout(() => setRevealStage(2), 1800);
 
     let renderer: THREE.WebGLRenderer | null = null;
     let rafId = 0;
@@ -252,7 +257,6 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
 
       const startAt = performance.now();
       const animate = () => {
-        rafId = requestAnimationFrame(animate);
         const elapsed = performance.now() - startAt;
         const p = Math.min(1, elapsed / INTRO_DURATION_MS);
 
@@ -260,13 +264,13 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
           progressRef.current.style.width = `${(p * 100).toFixed(1)}%`;
         }
 
-        // 前 56% 時間完成組裝與轉正，後 44% (~3秒) 完全定格暫停
-        const buildPhase = Math.min(1, p / 0.56);
+        // 前 BUILD_MS (3.5s) 完成迷宮線條生長與縮小就位；之後 3.3s 完全定格（僅金屬環旋轉）
+        const buildPhase = Math.min(1, elapsed / BUILD_MS);
 
         logoNodes.forEach((n) => {
           const local = Math.max(
             0,
-            Math.min(1, (buildPhase - n.userData.order) / 0.22)
+            Math.min(1, (buildPhase - n.userData.order) / 0.24)
           );
           const eased = 1 - Math.pow(1 - local, 3);
           n.scale.setScalar(Math.max(0.001, eased));
@@ -275,52 +279,57 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         strokeMeshes.forEach((bar) => {
           const local = Math.max(
             0,
-            Math.min(1, (buildPhase - bar.userData.order) / 0.28)
+            Math.min(1, (buildPhase - bar.userData.order) / 0.3)
           );
           const eased = 1 - Math.pow(1 - local, 3);
           bar.scale.x = Math.max(0.001, bar.userData.len * eased);
           bar.scale.z = 0.2 + 0.8 * eased;
         });
 
-        // 全程正對觀眾清楚展示 Logo 線條生長，僅保留極微幅立體厚度角度後歸零定格
-        const turnSettled = Math.min(1, p / 0.52);
-        const turnEase = 1 - Math.pow(1 - turnSettled, 3);
+        // 全程正對觀眾清楚展示 Logo 線條生長，於 3.5s 前完全歸零定格
+        const turnEase = 1 - Math.pow(1 - buildPhase, 3);
         mazeLogoGroup.rotation.y = (1 - turnEase) * 0.12;
         mazeLogoGroup.rotation.x = (1 - turnEase) * -0.06;
-        // 最後階段優雅縮小並退至 MazyHome 後上方，留出充裕空間不切邊不遮字
-        const settleShrink = Math.max(0, Math.min(1, (p - 0.38) / 0.24));
-        const shrinkEase = settleShrink * settleShrink * (3 - 2 * settleShrink);
+
+        // 縮小並退至 MazyHome 後上方，3.5s 時完全定格不動
+        const shrinkPhase = Math.max(0, Math.min(1, (buildPhase - 0.55) / 0.45));
+        const shrinkEase = shrinkPhase * shrinkPhase * (3 - 2 * shrinkPhase);
         const logoScale = 1.0 - shrinkEase * 0.32;
         mazeLogoGroup.scale.setScalar(logoScale);
         mazeLogoGroup.position.y = 0.25 + shrinkEase * 0.45;
         mazeLogoGroup.position.z = -shrinkEase * 0.6;
 
-        const gyroEase = 1 - Math.pow(1 - Math.min(1, p / 0.5), 3);
+        // 外圍金屬環：組裝後即使 Logo 定格暫停 3.3 秒，金屬環仍持續優雅旋轉！
+        const gyroEase = 1 - Math.pow(1 - Math.min(1, buildPhase / 0.8), 3);
         outerGyro.scale.setScalar(Math.max(0.001, gyroEase * logoScale));
         outerGyro.position.y = mazeLogoGroup.position.y;
         outerGyro.position.z = mazeLogoGroup.position.z - 0.25;
-        // 最後定格暫停時，外圍金屬環持續優雅旋轉，其餘 Logo 與鏡頭完全靜止
-        outerGyro.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 0.0007) * 0.14;
-        outerGyro.rotation.y = elapsed * 0.0011;
+        outerGyro.rotation.x = Math.PI * 0.35 + Math.sin(elapsed * 0.0008) * 0.14;
+        outerGyro.rotation.y = elapsed * 0.0012;
 
         // 高光於定格期間固定在最佳角度（只有金屬環在轉）
-        const lightT = Math.min(elapsed, INTRO_DURATION_MS * 0.58);
+        const lightT = Math.min(elapsed, BUILD_MS);
         rimBlue.position.x = Math.cos(lightT * 0.0018) * 5.0;
         rimSilver.position.x = Math.cos(lightT * 0.0015 + Math.PI) * 5.0;
 
-        const camEase = 1 - Math.pow(1 - Math.min(1, p / 0.58), 2.4);
+        const camEase = 1 - Math.pow(1 - buildPhase, 2.4);
         const radius = 8.4 + camEase * 0.6;
         camera.position.set(0, 0.2 + (1 - camEase) * 0.4, radius);
         camera.lookAt(0, 0.05, 0);
 
         renderer?.render(scene, camera);
+
+        if (elapsed >= INTRO_DURATION_MS) {
+          finish();
+          return;
+        }
+        rafId = requestAnimationFrame(animate);
       };
-      animate();
+      rafId = requestAnimationFrame(animate);
 
       return () => {
         window.clearTimeout(t1);
         window.clearTimeout(t2);
-        window.clearTimeout(doneTimer);
         cancelAnimationFrame(rafId);
         window.removeEventListener('resize', onResize);
         if (renderer) {
@@ -333,7 +342,6 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
     } catch {
       window.clearTimeout(t1);
       window.clearTimeout(t2);
-      window.clearTimeout(doneTimer);
       onCompleteRef.current();
       return;
     }
@@ -341,16 +349,16 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
 
   return (
     <div
-      className={`fixed inset-0 z-[80] flex items-center justify-center bg-slate-900/25 p-4 backdrop-blur-[3px] transition-opacity duration-500 ${
-        fadingOut ? 'pointer-events-none opacity-0' : 'opacity-100'
+      className={`pointer-events-none fixed inset-0 z-[80] flex items-center justify-center p-4 transition-opacity duration-500 ${
+        fadingOut ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      {/* 約 2/3 螢幕尺寸的懸浮透明科技視窗，重疊於主頁之上 */}
+      {/* 約 2/3 螢幕尺寸的懸浮視窗，外圍無遮罩直接透出後方主頁 */}
       <div
-        className="relative flex h-[min(68vh,580px)] w-[min(86vw,900px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/30 pb-7 shadow-[0_28px_80px_rgba(15,23,42,0.35)] backdrop-blur-xl"
+        className="pointer-events-auto relative flex h-[min(66vh,560px)] w-[min(84vw,860px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/30 pb-7 shadow-[0_28px_80px_rgba(15,23,42,0.32)] backdrop-blur-md"
         style={{
           background:
-            'radial-gradient(circle at 50% 42%, rgba(28, 43, 72, 0.86) 0%, rgba(15, 23, 42, 0.90) 100%)',
+            'radial-gradient(circle at 50% 42%, rgba(28, 43, 72, 0.72) 0%, rgba(15, 23, 42, 0.78) 100%)',
         }}
       >
         {/* 透明背景上的 3D 動態金屬迷宮 Logo */}

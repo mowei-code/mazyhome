@@ -57,22 +57,11 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   const [emailNotice, setEmailNotice] = useState<EmailNotificationLog | null>(null);
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
   const [activeStage, setActiveStage] = useState<number>(0);
-  const [showIntro, setShowIntro] = useState<boolean>(() => {
-    try {
-      return sessionStorage.getItem('mazyhome_intro_seen_v1') !== '1';
-    } catch {
-      return true;
-    }
-  });
+  const [showIntro, setShowIntro] = useState<boolean>(true);
   const heroSceneRef = useRef<Hero3DSceneHandle>(null);
 
   const handleIntroComplete = () => {
     setShowIntro(false);
-    try {
-      sessionStorage.setItem('mazyhome_intro_seen_v1', '1');
-    } catch {
-      // ignore
-    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {

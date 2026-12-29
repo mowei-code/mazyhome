@@ -358,12 +358,12 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         fadingOut ? 'opacity-0' : 'opacity-100'
       }`}
     >
-      {/* 約 2/3 螢幕尺寸的懸浮視窗，輕微霧面並高透明透出後方主頁 */}
+      {/* 約 2/3 螢幕尺寸的懸浮視窗，加深沉穩底色並適度霧化後方主頁，避免視覺重疊雜亂 */}
       <div
-        className="pointer-events-auto relative flex h-[min(66vh,560px)] w-[min(84vw,860px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/25 pb-7 shadow-[0_24px_70px_rgba(15,23,42,0.28)] backdrop-blur-[2px]"
+        className="pointer-events-auto relative flex h-[min(66vh,560px)] w-[min(84vw,860px)] flex-col items-center justify-end overflow-hidden rounded-3xl border border-white/20 pb-7 shadow-[0_28px_80px_rgba(2,6,23,0.55)] backdrop-blur-md"
         style={{
           background:
-            'radial-gradient(circle at 50% 42%, rgba(15, 20, 30, 0.40) 0%, rgba(10, 14, 22, 0.48) 100%)',
+            'radial-gradient(circle at 50% 42%, rgba(15, 20, 32, 0.78) 0%, rgba(9, 13, 22, 0.86) 100%)',
         }}
       >
         {/* 透明背景上的 3D 動態金屬迷宮 Logo */}

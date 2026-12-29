@@ -1,3 +1,4 @@
+import polygonClipping from 'polygon-clipping';
 import type {
   FloorLevel,
   Point2D,
@@ -68,58 +69,104 @@ export function getFloorClimbInfo(
   };
 }
 
-/** 偵測指定樓層（或下層）的外牆輪廓，產生自動樓板外框 */
+/** 計算 2D 點集的凸包外輪廓（Andrew's Monotone Chain），避免退化成矩形包圍盒 */
+function computeConvexHull(points: Point2D[]): Point2D[] {
+  if (points.length < 3) return points;
+  const sorted = [...points].sort((a, b) =>
+    a.x !== b.x ? a.x - b.x : a.y - b.y
+  );
+  const cross = (o: Point2D, a: Point2D, b: Point2D) =>
+    (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+
+  const lower: Point2D[] = [];
+  for (const p of sorted) {
+    while (
+      lower.length >= 2 &&
+      cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0
+    ) {
+      lower.pop();
+    }
+    lower.push(p);
+  }
+  const upper: Point2D[] = [];
+  for (let i = sorted.length - 1; i >= 0; i--) {
+    const p = sorted[i];
+    while (
+      upper.length >= 2 &&
+      cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0
+    ) {
+      upper.pop();
+    }
+    upper.push(p);
+  }
+  lower.pop();
+  upper.pop();
+  return [...lower, ...upper];
+}
+
+/** 偵測指定樓層（或下層）的外牆輪廓，依實際圖形形狀產生自動樓板外框（非一律矩形） */
 export function computeAutoSlabContour(
   shapes: Shape2DItem[],
   floors: FloorLevel[],
   targetFloor: FloorLevel
 ): Point2D[] | null {
   const sameFloorWalls = shapes.filter(
-    (s) => s.isWall && (s.floorId ?? floors[0]?.id) === targetFloor.id
+    (s) => s.isWall && !s.hidden && (s.floorId ?? floors[0]?.id) === targetFloor.id
   );
-  // 若本層有單一閉合房間外牆，優先直接沿用其外輪廓作為樓板外框
-  const closedWall = sameFloorWalls.find(
-    (w) => !w.isOpenPath && w.points.length >= 3
-  );
-  if (closedWall) {
-    return closedWall.points;
-  }
-
-  // 否則依據本層或下層牆體的包圍盒產生矩形樓板
   const lowerFloor = floors.find(
     (f) => f.levelIndex === targetFloor.levelIndex - 1
   );
-  const lowerClosedWall = lowerFloor
-    ? shapes.find(
-        (s) =>
-          s.isWall && !s.isOpenPath && s.floorId === lowerFloor.id && s.points.length >= 3
-      )
-    : undefined;
-  if (sameFloorWalls.length === 0 && lowerClosedWall) {
-    return lowerClosedWall.points;
-  }
-
   const refWalls =
     sameFloorWalls.length > 0
       ? sameFloorWalls
       : lowerFloor
-        ? shapes.filter((s) => s.isWall && s.floorId === lowerFloor.id)
+        ? shapes.filter((s) => s.isWall && !s.hidden && s.floorId === lowerFloor.id)
         : [];
+
+  if (refWalls.length === 0) return null;
+
+  // 1. 若僅有單一閉合外牆，直接沿用其精確輪廓（圓形、星形、L形等）
+  const closedWalls = refWalls.filter(
+    (w) => !w.isOpenPath && w.points.length >= 3
+  );
+  if (closedWalls.length === 1 && refWalls.length === 1) {
+    return closedWalls[0].points;
+  }
+
+  // 2. 若全部都是封閉圖形/牆體，使用多邊形聯集算出實際合併輪廓（例如 L 型或組合房型）
+  if (closedWalls.length >= 2 && closedWalls.length === refWalls.length) {
+    try {
+      const toRing = (pts: Point2D[]): [number, number][] => {
+        const r = pts.map((p) => [p.x, p.y] as [number, number]);
+        if (r.length > 0 && (r[0][0] !== r[r.length - 1][0] || r[0][1] !== r[r.length - 1][1])) {
+          r.push([r[0][0], r[0][1]]);
+        }
+        return r;
+      };
+      const polys = closedWalls.map((w) => [[toRing(w.points)]]);
+      const merged = polygonClipping.union(polys[0], ...polys.slice(1));
+      if (merged && merged.length > 0 && merged[0][0] && merged[0][0].length >= 4) {
+        return merged[0][0].slice(0, -1).map(([x, y]) => ({ x, y }));
+      }
+    } catch {
+      // ignore and fall back
+    }
+  }
+
+  // 3. 若為單一開放弧線/折線（例如弧形牆），直接沿用其弧線點位形成弓形地板，不套用外接矩形
+  if (refWalls.length === 1 && refWalls[0].points.length >= 3) {
+    return refWalls[0].points;
+  }
+
+  // 4. 多段開放牆體：使用實際點位的凸包外輪廓（Convex Hull），貼合真實圖形輪廓
   const pts = refWalls.flatMap((w) => w.points);
-  if (pts.length < 2) return null;
+  if (pts.length < 3) return null;
 
-  const minX = Math.min(...pts.map((p) => p.x));
-  const maxX = Math.max(...pts.map((p) => p.x));
-  const minY = Math.min(...pts.map((p) => p.y));
-  const maxY = Math.max(...pts.map((p) => p.y));
-  if (maxX - minX < 0.3 || maxY - minY < 0.3) return null;
-
-  return [
-    { x: minX, y: minY },
-    { x: maxX, y: minY },
-    { x: maxX, y: maxY },
-    { x: minX, y: maxY },
-  ];
+  const hull = computeConvexHull(pts);
+  if (hull.length >= 3) {
+    return hull;
+  }
+  return null;
 }
 
 /**

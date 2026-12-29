@@ -3161,7 +3161,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
     if (activeTool === 'arc') {
       if (previewPoints.length >= 3) {
-        onCreateShape('arc', previewPoints, { isWall: true, isOpenPath: true });
+        onCreateShape('arc', previewPoints, { isWall: false, isOpenPath: true });
       }
       setPreviewPoints([]);
       return;
@@ -3435,8 +3435,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           className={toolButtonClass(activeTool === 'arc' && !pendingOpeningPreset)}
           title={
             language === 'en-US'
-              ? 'Arc Tool (Curved Wall)'
-              : '圓弧線工具（弧形牆體）'
+              ? 'Arc Tool (Draw arc line; convert to wall anytime via menu)'
+              : '圓弧線工具（先繪製弧線，可隨時於選單轉為牆體）'
           }
         >
           <ArcIcon className="h-4 w-4" />

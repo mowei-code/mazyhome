@@ -38,10 +38,11 @@ export function drawImportedModelTopView(
 ) {
   if (model.hidden) return;
   const center = worldToScreen(model.position);
-  const sx = model.scaleX ?? model.scale ?? 1;
-  const sz = model.scaleZ ?? model.scale ?? 1;
-  const wPx = Math.max(16, model.widthM * sx * pixelsPerMeter);
-  const dPx = Math.max(16, model.depthM * sz * pixelsPerMeter);
+  const baseScale = model.baseScale ?? 1;
+  const rx = (model.scaleX ?? model.scale ?? baseScale) / baseScale;
+  const rz = (model.scaleZ ?? model.scale ?? baseScale) / baseScale;
+  const wPx = Math.max(16, model.widthM * rx * pixelsPerMeter);
+  const dPx = Math.max(16, model.depthM * rz * pixelsPerMeter);
   const rad = (model.rotationDeg * Math.PI) / 180;
 
   ctx.save();

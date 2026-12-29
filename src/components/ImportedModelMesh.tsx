@@ -323,9 +323,10 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
   if (!loadedScene || item.hidden) return null;
 
   const rotY = (-item.rotationDeg * Math.PI) / 180;
-  const sx = item.scaleX ?? item.scale ?? 1;
-  const sy = item.scaleY ?? item.scale ?? 1;
-  const sz = item.scaleZ ?? item.scale ?? 1;
+  const baseScale = item.baseScale ?? 1;
+  const sx = item.scaleX ?? item.scale ?? baseScale;
+  const sy = item.scaleY ?? item.scale ?? baseScale;
+  const sz = item.scaleZ ?? item.scale ?? baseScale;
 
   return (
     <group
@@ -337,8 +338,15 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       scale={[sx, sy, sz]}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
+        // 單擊預設選取整個匯入模型（確保 3D 位移/比例/旋轉同步至 2D）；雙擊或從右側清單點選才進入單一子組件編輯
+        onSelect(item.id, null, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
+      }}
+      onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
+        e.stopPropagation();
         const hitPartId = e.object?.userData?.partId as string | undefined;
-        onSelect(item.id, hitPartId ?? null, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
+        if (hitPartId) {
+          onSelect(item.id, hitPartId, false);
+        }
       }}
     >
       <primitive object={loadedScene} />
@@ -346,13 +354,13 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
         <mesh
           name="__selection-helper__"
           userData={{ isExportHelper: true }}
-          position={[0, item.heightM / 2, 0]}
+          position={[0, item.heightM / (2 * baseScale), 0]}
         >
           <boxGeometry
             args={[
-              item.widthM + 0.08 / Math.max(0.05, sx),
-              item.heightM + 0.08 / Math.max(0.05, sy),
-              item.depthM + 0.08 / Math.max(0.05, sz),
+              item.widthM / baseScale + 0.08 / Math.max(0.005, sx),
+              item.heightM / baseScale + 0.08 / Math.max(0.005, sy),
+              item.depthM / baseScale + 0.08 / Math.max(0.005, sz),
             ]}
           />
           <meshStandardMaterial

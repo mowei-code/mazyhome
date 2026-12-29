@@ -2193,15 +2193,16 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         (m) => m.floorId === activeFloorId && !m.hidden
       );
       for (const m of [...activeFloorModels].reverse()) {
-        const sx = m.scaleX ?? m.scale ?? 1;
-        const sz = m.scaleZ ?? m.scale ?? 1;
+        const baseScale = m.baseScale ?? 1;
+        const rx = (m.scaleX ?? m.scale ?? baseScale) / baseScale;
+        const rz = (m.scaleZ ?? m.scale ?? baseScale) / baseScale;
         const rad = -((m.rotationDeg || 0) * Math.PI) / 180;
         const dx = rawWorld.x - m.position.x;
         const dy = rawWorld.y - m.position.y;
         const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
         const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
-        const halfW = Math.max(0.25, (m.widthM * sx) / 2 + 0.16);
-        const halfD = Math.max(0.25, (m.depthM * sz) / 2 + 0.16);
+        const halfW = Math.max(0.25, (m.widthM * rx) / 2 + 0.16);
+        const halfD = Math.max(0.25, (m.depthM * rz) / 2 + 0.16);
         if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfD) {
           return m;
         }
@@ -3207,10 +3208,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
         const matchedModel = importedModels.find((m) => {
           if (m.floorId !== activeFloorId || m.hidden) return false;
-          const sx = m.scaleX ?? m.scale ?? 1;
-          const sz = m.scaleZ ?? m.scale ?? 1;
-          const hw = (m.widthM * sx) / 2;
-          const hd = (m.depthM * sz) / 2;
+          const baseScale = m.baseScale ?? 1;
+          const rx = (m.scaleX ?? m.scale ?? baseScale) / baseScale;
+          const rz = (m.scaleZ ?? m.scale ?? baseScale) / baseScale;
+          const hw = (m.widthM * rx) / 2;
+          const hd = (m.depthM * rz) / 2;
           return !(
             m.position.x + hw < minX ||
             m.position.x - hw > maxX ||
@@ -6452,10 +6454,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         } else if (selectedModelId) {
           const mod = importedModels.find((m) => m.id === selectedModelId && !m.hidden);
           if (mod) {
-            const sx = mod.scaleX ?? mod.scale ?? 1;
-            const sz = mod.scaleZ ?? mod.scale ?? 1;
-            const hw = (mod.widthM * sx) / 2;
-            const hd = (mod.depthM * sz) / 2;
+            const baseScale = mod.baseScale ?? 1;
+            const rx = (mod.scaleX ?? mod.scale ?? baseScale) / baseScale;
+            const rz = (mod.scaleZ ?? mod.scale ?? baseScale) / baseScale;
+            const hw = (mod.widthM * rx) / 2;
+            const hd = (mod.depthM * rz) / 2;
             worldPoints = [
               { x: mod.position.x - hw, y: mod.position.y - hd },
               { x: mod.position.x + hw, y: mod.position.y + hd },

@@ -415,6 +415,7 @@ export async function import3DModelWithTopView(
     position: { x: 0, y: 0 },
     rotationDeg: 0,
     scale: autoScale,
+    baseScale: autoScale,
     widthM,
     depthM,
     heightM,

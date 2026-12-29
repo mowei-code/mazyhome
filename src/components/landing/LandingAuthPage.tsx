@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Lock,
@@ -17,6 +17,8 @@ import {
   getSystemEmailAddress,
   loginWithEmailOrAdminAsync,
   registerMemberWithVerification,
+  resendVerificationEmail,
+  verifyEmailWithToken,
   type EmailNotificationLog,
   type FeatureFlags,
   type UserAccount,
@@ -54,25 +56,70 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
   const [acceptTerms, setAcceptTerms] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [errorMsg, setErrorMsg] = useState<string>('');
+  const [needsVerification, setNeedsVerification] = useState<boolean>(false);
+  const [isResending, setIsResending] = useState<boolean>(false);
+  const [verifyNotice, setVerifyNotice] = useState<{ ok: boolean; text: string } | null>(null);
   const [emailNotice, setEmailNotice] = useState<EmailNotificationLog | null>(null);
   const [showUserGuide, setShowUserGuide] = useState<boolean>(false);
   const [activeStage, setActiveStage] = useState<number>(0);
   const [showIntro, setShowIntro] = useState<boolean>(true);
   const heroSceneRef = useRef<Hero3DSceneHandle>(null);
 
+  // 偵測信箱確認連結（?verify_email=...），自動呼叫後端驗證並開通帳號
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const verifyToken = params.get('verify_email');
+    if (!verifyToken) return;
+
+    setShowIntro(false);
+    setAuthMode('login');
+    setShowAuthModal(true);
+
+    const cleanUrl = `${window.location.pathname}${window.location.hash || ''}`;
+    window.history.replaceState({}, document.title, cleanUrl);
+
+    verifyEmailWithToken(verifyToken).then((res) => {
+      if (res.user?.email) {
+        setEmail(res.user.email);
+      }
+      setVerifyNotice({ ok: res.ok, text: res.message });
+    });
+  }, []);
+
   const handleIntroComplete = () => {
     setShowIntro(false);
+  };
+
+  const handleResendVerification = async () => {
+    if (!email.trim()) {
+      setErrorMsg(tr('請先輸入註冊時的 Email 信箱。', 'Please enter your registered email first.'));
+      return;
+    }
+    setIsResending(true);
+    setErrorMsg('');
+    setVerifyNotice(null);
+    try {
+      const res = await resendVerificationEmail(email, featureFlags);
+      if (res.emailLog) setEmailNotice(res.emailLog);
+      setVerifyNotice({ ok: res.ok, text: res.message });
+      if (res.ok) setNeedsVerification(false);
+    } finally {
+      setIsResending(false);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
+    setNeedsVerification(false);
+    setVerifyNotice(null);
     setIsSubmitting(true);
     try {
       if (authMode === 'login') {
         const res = await loginWithEmailOrAdminAsync(email, password);
         if (res.error || !res.user) {
           setErrorMsg(res.error || tr('登入失敗', 'Sign in failed'));
+          setNeedsVerification(Boolean(res.needsVerification));
           return;
         }
         setShowAuthModal(false);
@@ -357,20 +404,32 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
 
             {authMode === 'pending' ? (
               <div className="space-y-4 p-6 text-xs text-zinc-600">
-                <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50 p-4 text-emerald-900">
-                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
+                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-200 bg-amber-50 p-4 text-amber-950">
+                  <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-amber-600" />
                   <div className="space-y-1">
                     <div className="text-sm font-semibold">
-                      {tr('歡迎加入 MazyHome！', 'Welcome to MazyHome!')}
+                      {tr('請至信箱點擊確認連結以開通帳號', 'Click the Confirmation Link to Activate')}
                     </div>
-                    <p className="leading-relaxed text-emerald-800">
+                    <p className="leading-relaxed text-amber-900">
                       {tr(
-                        `我們已為 ${email} 建立會員資料，並由系統信箱 ${getSystemEmailAddress()} 觸發註冊成功通知信。請確認信箱驗證完成後再返回登入使用。`,
-                        `Your account (${email}) has been created and a notification was triggered from ${getSystemEmailAddress()}. Please verify your email before signing in.`
+                        `我們已將確認信寄至 ${email}（發信信箱：${getSystemEmailAddress()}）。帳號目前尚未開通，請點擊信中的確認連結完成驗證後，系統才會正式開通帳號並開始計算試用期。`,
+                        `A confirmation link has been sent to ${email} from ${getSystemEmailAddress()}. Your account is inactive until you click the verification link in your email.`
                       )}
                     </p>
                   </div>
                 </div>
+
+                {verifyNotice && (
+                  <p
+                    className={`rounded-lg px-3 py-2 text-[11px] font-medium ${
+                      verifyNotice.ok
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'bg-rose-50 text-rose-600'
+                    }`}
+                  >
+                    {verifyNotice.text}
+                  </p>
+                )}
 
                 {emailNotice && (
                   <div className="rounded-xl border border-[#E6E4DF] bg-zinc-50 p-3 text-[11px]">
@@ -388,7 +447,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                         {emailNotice.status === 'sent'
                           ? tr('已寄出', 'Sent')
                           : emailNotice.status === 'pending-config'
-                            ? tr('待設 RESEND_API_KEY', 'Awaiting RESEND_API_KEY')
+                            ? tr('待設寄信金鑰', 'Awaiting Email Config')
                             : tr('寄送失敗（見管理後台）', 'Failed (check Admin)')}
                       </span>
                     </div>
@@ -398,16 +457,29 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                   </div>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    setErrorMsg('');
-                    setAuthMode('login');
-                  }}
-                  className="w-full rounded-xl bg-[#141619] py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
-                >
-                  {tr('返回登入頁面', 'Back to Sign In')}
-                </button>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    disabled={isResending}
+                    onClick={handleResendVerification}
+                    className="flex-1 rounded-xl border border-[#E6E4DF] bg-white py-2.5 text-xs font-semibold text-zinc-700 transition hover:bg-zinc-50 disabled:opacity-50"
+                  >
+                    {isResending
+                      ? tr('寄送中...', 'Sending...')
+                      : tr('重新寄送確認信', 'Resend Link')}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setErrorMsg('');
+                      setVerifyNotice(null);
+                      setAuthMode('login');
+                    }}
+                    className="flex-1 rounded-xl bg-[#141619] py-2.5 text-xs font-semibold text-white transition hover:bg-zinc-800"
+                  >
+                    {tr('返回登入頁面', 'Back to Sign In')}
+                  </button>
+                </div>
               </div>
             ) : (
               <div className="space-y-2.5 p-4">
@@ -591,17 +663,41 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
                     </label>
                   )}
 
-                  {errorMsg && (
-                    <p className="rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-600">
-                      {errorMsg}
+                  {verifyNotice && (
+                    <p
+                      className={`rounded-lg px-2.5 py-2 text-[11px] font-medium leading-snug ${
+                        verifyNotice.ok
+                          ? 'border border-emerald-200 bg-emerald-50 text-emerald-700'
+                          : 'border border-rose-200 bg-rose-50 text-rose-600'
+                      }`}
+                    >
+                      {verifyNotice.text}
                     </p>
+                  )}
+
+                  {errorMsg && (
+                    <div className="space-y-1.5 rounded-lg bg-rose-50 px-2.5 py-1.5 text-[11px] leading-snug text-rose-600">
+                      <p>{errorMsg}</p>
+                      {needsVerification && (
+                        <button
+                          type="button"
+                          disabled={isResending}
+                          onClick={handleResendVerification}
+                          className="font-semibold text-[#2563EB] underline hover:text-blue-700 disabled:opacity-50"
+                        >
+                          {isResending
+                            ? tr('重新寄送中...', 'Resending...')
+                            : tr('重新寄送確認連結信 →', 'Resend verification link →')}
+                        </button>
+                      )}
+                    </div>
                   )}
 
                   {authMode === 'register' && (
                     <p className="rounded-lg bg-sky-50 px-2.5 py-1.5 text-[10px] leading-snug text-sky-800">
                       {tr(
-                        `送出後由 ${getSystemEmailAddress()} 寄發通知信；新會員預設開放 ${featureFlags.defaultTrialDays || 7} 天試用。`,
-                        `Notification sent from ${getSystemEmailAddress()}; new accounts start with a ${featureFlags.defaultTrialDays || 7}-day trial.`
+                        `送出後由 ${getSystemEmailAddress()} 寄發確認連結信；點擊確認連結完成驗證後即自動開通 ${featureFlags.defaultTrialDays || 7} 天試用。`,
+                        `Confirmation link sent from ${getSystemEmailAddress()}; click the link to activate your ${featureFlags.defaultTrialDays || 7}-day trial.`
                       )}
                     </p>
                   )}

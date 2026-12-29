@@ -47,7 +47,72 @@ function verifyPassword(password: string, storedHash: string): boolean {
   }
 }
 
+function getVerifySecret(serviceRoleKey: string): string {
+  return (process.env.MAZY_VERIFY_SECRET || serviceRoleKey).trim();
+}
+
+function getRequestOrigin(req: any): string {
+  const originHeader = String(req.headers?.origin || '').trim();
+  if (/^https?:\/\//i.test(originHeader)) {
+    return originHeader.replace(/\/+$/, '');
+  }
+  const proto = String(req.headers?.['x-forwarded-proto'] || 'https').split(',')[0].trim();
+  const host = String(req.headers?.['x-forwarded-host'] || req.headers?.host || '').split(',')[0].trim();
+  if (host) {
+    return `${proto}://${host}`;
+  }
+  return 'https://mazyhome.vercel.app';
+}
+
+function createVerifyToken(
+  payload: { id: string; email: string; trialDays: number; exp: number },
+  secret: string
+): string {
+  const encoded = Buffer.from(JSON.stringify(payload), 'utf8').toString('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  return `${encoded}.${sig}`;
+}
+
+function verifyEmailToken(
+  token: string,
+  secret: string
+): { valid: true; payload: { id: string; email: string; trialDays: number; exp: number } } | { valid: false; reason: string } {
+  const parts = String(token || '').trim().split('.');
+  if (parts.length !== 2 || !parts[0] || !parts[1]) {
+    return { valid: false, reason: '驗證連結格式無效，請重新申請或重寄確認信。' };
+  }
+  const [encoded, sig] = parts;
+  const expectedSig = crypto.createHmac('sha256', secret).update(encoded).digest('base64url');
+  const sigBuf = Buffer.from(sig, 'utf8');
+  const expBuf = Buffer.from(expectedSig, 'utf8');
+  if (sigBuf.length !== expBuf.length || !crypto.timingSafeEqual(sigBuf, expBuf)) {
+    return { valid: false, reason: '驗證連結簽章無效，請重新申請或重寄確認信。' };
+  }
+  try {
+    const parsed = JSON.parse(Buffer.from(encoded, 'base64url').toString('utf8'));
+    if (!parsed?.email || !parsed?.exp || Date.now() > Number(parsed.exp)) {
+      return { valid: false, reason: '此確認連結已超過 24 小時效期，請於登入畫面點擊「重新寄送確認信」。' };
+    }
+    return {
+      valid: true,
+      payload: {
+        id: String(parsed.id || ''),
+        email: String(parsed.email).trim().toLowerCase(),
+        trialDays: Math.max(1, Math.min(365, Math.round(Number(parsed.trialDays) || 7))),
+        exp: Number(parsed.exp),
+      },
+    };
+  } catch {
+    return { valid: false, reason: '無法解析驗證連結內容，請重新寄送確認信。' };
+  }
+}
+
+function isPendingEmailVerification(row: MazyMemberRow): boolean {
+  return row.provider === 'email' && Boolean(row.suspended) && !row.expires_at;
+}
+
 function toPublicUser(row: MazyMemberRow) {
+  const emailVerified = !isPendingEmailVerification(row);
   return {
     id: row.id,
     email: row.email,
@@ -65,15 +130,22 @@ function toPublicUser(row: MazyMemberRow) {
     expiresAt: row.expires_at,
     suspended: Boolean(row.suspended),
     emailNotified: true,
-    emailVerified: true,
+    emailVerified,
     profession: row.profession || '',
     company: row.company || '',
     phone: row.phone || '',
   };
 }
 
-function checkAccess(row: MazyMemberRow): { blocked: boolean; reason?: string } {
+function checkAccess(row: MazyMemberRow): { blocked: boolean; code?: string; reason?: string } {
   if (row.role === 'admin') return { blocked: false };
+  if (isPendingEmailVerification(row)) {
+    return {
+      blocked: true,
+      code: 'EMAIL_NOT_VERIFIED',
+      reason: '此帳號尚未完成信箱驗證，請先至您的電子信箱點擊確認連結後再登入。',
+    };
+  }
   if (row.suspended) {
     return {
       blocked: true,
@@ -129,6 +201,66 @@ export default async function handler(req: any, res: any) {
       ? JSON.parse(req.body || '{}')
       : req.body || {};
   const action = String(body.action || '').trim();
+  const verifySecret = getVerifySecret(serviceRoleKey);
+
+  // 點擊信箱確認連結開通帳號（不需前端傳 email，直接從簽章 token 取得）
+  if (action === 'verify-email') {
+    const token = String(body.token || '').trim();
+    const verified = verifyEmailToken(token, verifySecret);
+    if (!verified.valid) {
+      return res.status(400).json({ ok: false, message: verified.reason });
+    }
+    const { email: tokenEmail, trialDays } = verified.payload;
+    try {
+      const lookupRes = await fetch(
+        `${supabaseUrl}/rest/v1/mazyhome_members?email=eq.${encodeURIComponent(tokenEmail)}&select=*`,
+        { headers }
+      );
+      if (!lookupRes.ok) {
+        return res.status(500).json({ ok: false, message: '讀取會員資料失敗，請稍後再試。' });
+      }
+      const rows = (await lookupRes.json().catch(() => [])) as MazyMemberRow[];
+      const target = rows[0];
+      if (!target) {
+        return res.status(404).json({ ok: false, message: '查無此會員帳號，可能已被刪除，請重新註冊。' });
+      }
+      if (!isPendingEmailVerification(target)) {
+        return res.status(200).json({
+          ok: true,
+          alreadyVerified: true,
+          user: toPublicUser(target),
+          message: '此信箱已完成驗證開通，您可直接登入使用。',
+        });
+      }
+      const expiresAt = new Date(Date.now() + trialDays * 86400 * 1000).toISOString();
+      const patchRes = await fetch(
+        `${supabaseUrl}/rest/v1/mazyhome_members?id=eq.${encodeURIComponent(target.id)}`,
+        {
+          method: 'PATCH',
+          headers: {
+            ...headers,
+            Prefer: 'return=representation',
+          },
+          body: JSON.stringify({
+            suspended: false,
+            expires_at: expiresAt,
+          }),
+        }
+      );
+      const updated = (await patchRes.json().catch(() => [])) as MazyMemberRow[];
+      if (!patchRes.ok || !Array.isArray(updated) || !updated[0]) {
+        return res.status(500).json({ ok: false, message: '開通帳號失敗，請稍後再試。' });
+      }
+      return res.status(200).json({
+        ok: true,
+        user: toPublicUser(updated[0]),
+        message: '信箱驗證成功！您的 MazyHome 帳號已開通，現在即可登入使用。',
+      });
+    } catch (err: any) {
+      return res.status(500).json({ ok: false, message: err?.message || '驗證信箱時發生異常' });
+    }
+  }
+
   const email = String(body.email || '').trim().toLowerCase();
 
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -172,8 +304,8 @@ export default async function handler(req: any, res: any) {
       }
 
       const trialDays = Math.max(1, Math.min(365, Math.round(Number(body.trialDays) || 7)));
-      const expiresAt = new Date(Date.now() + trialDays * 86400 * 1000).toISOString();
 
+      // 先以「待信箱驗證（suspended: true, expires_at: null）」寫入，待使用者點擊確認連結後才開通並開始計算試用期
       const insertRes = await fetch(`${supabaseUrl}/rest/v1/mazyhome_members`, {
         method: 'POST',
         headers: {
@@ -187,8 +319,8 @@ export default async function handler(req: any, res: any) {
           provider: 'email',
           role: 'member',
           tier: 'trial',
-          expires_at: expiresAt,
-          suspended: false,
+          expires_at: null,
+          suspended: true,
           profession: String(body.profession || ''),
           company: String(body.company || ''),
           phone: String(body.phone || ''),
@@ -203,7 +335,50 @@ export default async function handler(req: any, res: any) {
         });
       }
 
-      return res.status(200).json({ ok: true, user: toPublicUser(inserted[0]) });
+      const token = createVerifyToken(
+        {
+          id: inserted[0].id,
+          email: inserted[0].email,
+          trialDays,
+          exp: Date.now() + 24 * 3600 * 1000,
+        },
+        verifySecret
+      );
+      const origin = getRequestOrigin(req);
+      const verifyUrl = `${origin}/?verify_email=${encodeURIComponent(token)}`;
+
+      return res.status(200).json({
+        ok: true,
+        pendingVerification: true,
+        verifyUrl,
+        user: toPublicUser(inserted[0]),
+      });
+    }
+
+    if (action === 'resend-verification') {
+      if (!existing) {
+        return res.status(404).json({ ok: false, message: '查無此註冊信箱，請先註冊帳號。' });
+      }
+      if (!isPendingEmailVerification(existing)) {
+        return res.status(400).json({ ok: false, message: '此帳號已完成驗證開通，請直接登入。' });
+      }
+      const trialDays = Math.max(1, Math.min(365, Math.round(Number(body.trialDays) || 7)));
+      const token = createVerifyToken(
+        {
+          id: existing.id,
+          email: existing.email,
+          trialDays,
+          exp: Date.now() + 24 * 3600 * 1000,
+        },
+        verifySecret
+      );
+      const origin = getRequestOrigin(req);
+      const verifyUrl = `${origin}/?verify_email=${encodeURIComponent(token)}`;
+      return res.status(200).json({
+        ok: true,
+        verifyUrl,
+        user: toPublicUser(existing),
+      });
     }
 
     if (action === 'login') {
@@ -222,7 +397,11 @@ export default async function handler(req: any, res: any) {
       }
       const access = checkAccess(existing);
       if (access.blocked) {
-        return res.status(403).json({ ok: false, message: access.reason });
+        return res.status(403).json({
+          ok: false,
+          code: access.code,
+          message: access.reason,
+        });
       }
       return res.status(200).json({ ok: true, user: toPublicUser(existing) });
     }

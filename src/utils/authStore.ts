@@ -449,13 +449,14 @@ function appendEmailLog(log: EmailNotificationLog): void {
   safeWrite(STORAGE_KEYS.emails, [log, ...list].slice(0, 40));
 }
 
-/** 組合註冊通知信內容（含當前免費會員可用功能說明） */
+/** 組合註冊確認通知信內容（含確認連結與試用會員功能說明） */
 export function buildRegistrationEmail(
   toEmail: string,
   displayName: string,
   flags: FeatureFlags,
   success: boolean,
-  reason?: string
+  reason?: string,
+  verifyUrl?: string
 ): EmailNotificationLog {
   const features: string[] = [
     '• 2D / 3D 即時同步繪圖與多樓層格局規劃',
@@ -472,11 +473,15 @@ export function buildRegistrationEmail(
 
   const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
   const subject = success
-    ? `【MazyHome】歡迎註冊成功！您的 ${trialDays} 天試用會員功能清單`
+    ? '【MazyHome】請點擊確認連結以開通您的會員帳號'
     : '【MazyHome】帳號註冊未完成通知';
 
+  const confirmBlock = verifyUrl
+    ? `請點擊下方專屬確認連結完成信箱驗證（連結 24 小時內有效）：\n${verifyUrl}\n\n系統收到您的確認後，才會正式開通您的帳號並開始計算 ${trialDays} 天試用期（未驗證前暫無法登入）。`
+    : `請依畫面指示完成信箱驗證後，系統才會正式開通您的 ${trialDays} 天試用會員權限。`;
+
   const body = success
-    ? `親愛的 ${displayName} 您好：\n\n您的 MazyHome 帳號（${toEmail}）已註冊成功！\n系統已為您開啟 ${trialDays} 天試用會員權限（期滿後將暫停使用，或由管理員為您延長開放時間）。\n您目前享有以下功能：\n\n${features.join('\n')}\n\n如有任何問題，歡迎聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`
+    ? `親愛的 ${displayName} 您好：\n\n感謝您申請註冊 MazyHome 會員（${toEmail}）！\n為確保帳號安全並防止濫用，帳號目前尚未開通。\n\n${confirmBlock}\n\n開通後您將享有以下功能：\n\n${features.join('\n')}\n\n若非您本人申請，請直接忽略此信。\n如有任何問題，歡迎聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`
     : `您好：\n\n您的帳號（${toEmail}）本次註冊未成功。\n原因：${reason || '資料格式不符或帳號已存在'}\n\n如需協助，請聯繫系統信箱：${SYSTEM_EMAIL}\n\n© 2026 imazylab. All rights reserved.`;
 
   const log: EmailNotificationLog = {
@@ -591,6 +596,7 @@ export async function registerMemberWithVerification(
 
   const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
   let newUser: UserAccount | null = null;
+  let verifyUrl: string | undefined;
 
   try {
     const res = await fetch('/api/member-auth', {
@@ -616,6 +622,9 @@ export async function registerMemberWithVerification(
         return { error: msg, emailLog };
       }
       newUser = data.user as UserAccount;
+      if (typeof data.verifyUrl === 'string' && data.verifyUrl) {
+        verifyUrl = data.verifyUrl;
+      }
     }
   } catch {
     // 若在純 Vite 本地開發環境無 /api，可退回本機測試流程
@@ -630,14 +639,17 @@ export async function registerMemberWithVerification(
       role: 'member',
       tier: 'trial',
       createdAt: new Date().toISOString(),
-      expiresAt: computeTrialExpiresAt(trialDays),
-      suspended: false,
+      expiresAt: null,
+      suspended: true,
       emailNotified: true,
-      emailVerified: true,
+      emailVerified: false,
       profession: input.profession || '',
       company: input.company || '',
       phone: input.phone || '',
     };
+    if (typeof window !== 'undefined') {
+      verifyUrl = `${window.location.origin}/?verify_email=${encodeURIComponent(`local:${email}`)}`;
+    }
   }
 
   const users = loadUsers();
@@ -646,9 +658,108 @@ export async function registerMemberWithVerification(
   pwStore[email] = input.password;
   safeWrite('mazyhome_auth_pw_v1', pwStore);
 
-  // 注意：不自動寫入 session、不直接進入工作區，改為通知寄信後請使用者確認並登入
-  const emailLog = buildRegistrationEmail(email, displayName, flags, true);
+  // 注意：不自動寫入 session、不直接進入工作區，改為寄出確認連結信，待使用者點擊後才開通
+  const emailLog = buildRegistrationEmail(email, displayName, flags, true, undefined, verifyUrl);
   return { user: newUser, pendingVerification: true, emailLog };
+}
+
+/** 點擊信件確認連結後呼叫後端驗證並開通帳號 */
+export async function verifyEmailWithToken(
+  token: string
+): Promise<{ ok: boolean; alreadyVerified?: boolean; user?: UserAccount; message: string }> {
+  const cleanToken = String(token || '').trim();
+  if (!cleanToken) {
+    return { ok: false, message: '無效的驗證連結。' };
+  }
+
+  if (cleanToken.startsWith('local:')) {
+    const localEmail = cleanToken.slice(6).trim().toLowerCase();
+    const users = loadUsers();
+    const target = users.find((u) => u.email.toLowerCase() === localEmail);
+    if (!target) {
+      return { ok: false, message: '查無此本地測試帳號。' };
+    }
+    const updatedUser: UserAccount = {
+      ...target,
+      suspended: false,
+      emailVerified: true,
+      expiresAt: target.expiresAt || computeTrialExpiresAt(7),
+    };
+    saveUsers(users.map((u) => (u.email.toLowerCase() === localEmail ? updatedUser : u)));
+    return {
+      ok: true,
+      user: updatedUser,
+      message: '信箱驗證成功！您的帳號已開通，現在即可登入使用。',
+    };
+  }
+
+  try {
+    const res = await fetch('/api/member-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'verify-email', token: cleanToken }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok) {
+      return { ok: false, message: data?.message || '信箱驗證失敗，請重新寄送確認信。' };
+    }
+    if (data.user) {
+      const user = data.user as UserAccount;
+      const users = loadUsers();
+      saveUsers([user, ...users.filter((u) => u.email.toLowerCase() !== user.email.toLowerCase())]);
+    }
+    return {
+      ok: true,
+      alreadyVerified: Boolean(data.alreadyVerified),
+      user: data.user as UserAccount | undefined,
+      message: data.message || '信箱驗證成功！您的帳號已開通，現在即可登入使用。',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : '網路連線失敗，請稍後再試。',
+    };
+  }
+}
+
+/** 重新寄送帳號確認連結信 */
+export async function resendVerificationEmail(
+  emailRaw: string,
+  flags: FeatureFlags
+): Promise<{ ok: boolean; emailLog?: EmailNotificationLog; message: string }> {
+  const email = emailRaw.trim().toLowerCase();
+  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return { ok: false, message: '請先輸入有效的 Email 位址。' };
+  }
+  const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);
+
+  try {
+    const res = await fetch('/api/member-auth', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'resend-verification', email, trialDays }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok || !data?.ok || !data?.verifyUrl) {
+      return { ok: false, message: data?.message || '無法重新產生確認連結。' };
+    }
+    const displayName = data.user?.displayName || email.split('@')[0] || 'Member';
+    const rawLog = buildRegistrationEmail(email, displayName, flags, true, undefined, data.verifyUrl);
+    const updatedLog = await dispatchRegistrationEmail(rawLog);
+    return {
+      ok: updatedLog.status === 'sent',
+      emailLog: updatedLog,
+      message:
+        updatedLog.status === 'sent'
+          ? `已重新寄出確認信至 ${email}，請至信箱點擊確認連結。`
+          : updatedLog.detail || '確認信寄送失敗，請稍後再試。',
+    };
+  } catch (err) {
+    return {
+      ok: false,
+      message: err instanceof Error ? err.message : '重新寄送確認信時發生網路錯誤。',
+    };
+  }
 }
 
 /** 檢查 Supabase OAuth（Google / Apple）是否已啟用並回傳授權網址 */
@@ -799,7 +910,7 @@ export async function consumeSupabaseOAuthCallback(): Promise<{
 export async function loginWithEmailOrAdminAsync(
   emailRaw: string,
   password: string
-): Promise<{ user?: UserAccount; error?: string }> {
+): Promise<{ user?: UserAccount; error?: string; needsVerification?: boolean }> {
   const email = emailRaw.trim().toLowerCase();
   if (!email || !password) {
     return { error: '請輸入 Email 與密碼。' };
@@ -836,7 +947,10 @@ export async function loginWithEmailOrAdminAsync(
     if (res.headers.get('content-type')?.includes('application/json')) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data?.ok || !data?.user) {
-        return { error: data?.message || '帳號或密碼錯誤，請重新確認。' };
+        return {
+          error: data?.message || '帳號或密碼錯誤，請重新確認。',
+          needsVerification: data?.code === 'EMAIL_NOT_VERIFIED',
+        };
       }
       const user = data.user as UserAccount;
       const localUsers = loadUsers();

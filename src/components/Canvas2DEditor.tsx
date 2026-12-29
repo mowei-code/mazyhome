@@ -1,5 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Compass2DOverlay } from './Compass2DOverlay';
+import type { SolidBooleanOp } from '../utils/solidBoolean';
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -13,6 +14,7 @@ import {
   Cone,
   Copy,
   Cylinder,
+  Eye,
   FlipHorizontal2,
   FlipVertical2,
   Globe,
@@ -188,9 +190,13 @@ interface Canvas2DEditorProps {
   onCopySelected?: () => void;
   onPasteSelected?: () => void;
   onHideSelected?: () => void;
+  onUnhideLast?: () => void;
+  onShowAll?: () => void;
+  hiddenCount?: number;
   onDeleteSelected: () => void;
   onGroupSelected?: () => void;
   onUngroupSelected?: () => void;
+  onSolidBoolean?: (op: SolidBooleanOp) => void;
   onMoveToFront?: () => void;
   onMoveToBack?: () => void;
   onConvertShapeToWall?: (id: string) => void;
@@ -247,6 +253,81 @@ const ArcIcon: React.FC<{ className?: string }> = ({ className }) => (
     <path d="M4 18A12 12 0 0 1 20 8" />
     <circle cx="4" cy="18" r="1.5" fill="currentColor" />
     <circle cx="20" cy="8" r="1.5" fill="currentColor" />
+  </svg>
+);
+
+const SolidUnionIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className}>
+    <path
+      d="M4 10.5L10 7l4 2.3L17.5 7.5 21 9.5v6.2l-6.2 3.6-3.8-2.2-3.5 2L4 17V10.5Z"
+      fill="#b2aa93"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <path d="M4 10.5l3.5 2v6.5M14 9.3l3.5 2 3.5-1.8M11 11.5v5.6" stroke="currentColor" strokeWidth="1.2" opacity="0.7" />
+  </svg>
+);
+
+const SolidSubtractIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className}>
+    <path
+      d="M4 9.5l5.5-3.2L14 8.8l-3.5 2v5.8l-3.2 1.8L4 16.5v-7Z"
+      fill="#b2aa93"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M11 11l5.5-3.2 4.5 2.6v6.2l-5.5 3.2-4.5-2.6V11Z"
+      stroke="currentColor"
+      strokeWidth="1.2"
+      strokeDasharray="2 1.5"
+      opacity="0.85"
+    />
+  </svg>
+);
+
+const SolidTrimIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className}>
+    <path
+      d="M4 10l5.5-3.2L14 9.3v6.2l-5.5 3.2L4 16V10Z"
+      fill="#b2aa93"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M10.5 11.2l5.5-3.2 4.5 2.6v6.2l-5.5 3.2-4.5-2.6v-6.2Z"
+      fill="#c4bca4"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
+  </svg>
+);
+
+const SolidIntersectIcon: React.FC<{ className?: string }> = ({ className }) => (
+  <svg viewBox="0 0 24 24" fill="none" className={className}>
+    <path
+      d="M3.5 9.5l5-2.9 4.5 2.6v5.2l-5 2.9-4.5-2.6V9.5Z"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      opacity="0.65"
+    />
+    <path
+      d="M11 9.5l5-2.9 4.5 2.6v5.2l-5 2.9-4.5-2.6V9.5Z"
+      stroke="currentColor"
+      strokeWidth="1.15"
+      opacity="0.65"
+    />
+    <path
+      d="M9 10.2l3-1.7 3 1.7v4.4l-3 1.7-3-1.7v-4.4Z"
+      fill="#b2aa93"
+      stroke="currentColor"
+      strokeWidth="1.5"
+      strokeLinejoin="round"
+    />
   </svg>
 );
 
@@ -366,9 +447,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onCopySelected,
   onPasteSelected,
   onHideSelected,
+  onUnhideLast,
+  onShowAll,
+  hiddenCount = 0,
   onDeleteSelected,
   onGroupSelected,
   onUngroupSelected,
+  onSolidBoolean,
   onMoveToFront,
   onMoveToBack,
   onConvertShapeToWall,
@@ -448,6 +533,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [show3DFlipSub, setShow3DFlipSub] = useState(false);
   const [menu3DPos, setMenu3DPos] = useState<{ left: number; top: number } | null>(null);
   const btn3DRef = useRef<HTMLButtonElement>(null);
+  const [showSolidMenu, setShowSolidMenu] = useState(false);
+  const [menuSolidPos, setMenuSolidPos] = useState<{ left: number; top: number } | null>(null);
+  const btnSolidRef = useRef<HTMLButtonElement>(null);
   const [followMeProfile, setFollowMeProfile] = useState<FollowMeProfile>({
     shape: 'round',
     widthCm: 15,
@@ -512,7 +600,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
-    targetKind: 'shape' | 'opening' | 'circulation' | 'canvas';
+    targetKind: 'shape' | 'opening' | 'circulation' | 'model' | 'canvas';
     targetId?: string;
   } | null>(null);
 
@@ -743,13 +831,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         onSelectFurniture(null);
       }
       if (e.key === 'Enter' && activeTool === 'polygon' && polyPoints.length >= 2) {
-        if (isDirectWall) {
-          onCreateShape('polygon', polyPoints, { isWall: true, isOpenPath: true });
-          setPolyPoints([]);
-        } else if (polyPoints.length >= 3 && hasValidBounds(polyPoints)) {
-          onCreateShape('polygon', polyPoints);
-          setPolyPoints([]);
-        }
+        onCreateShape('polygon', polyPoints, { isWall: isDirectWall, isOpenPath: true });
+        setPolyPoints([]);
+        setIsSnappingStart(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
@@ -1227,7 +1311,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     const cy = height / 2 + panOffset.y;
 
     const isLight = resolvedTheme === 'light';
-    ctx.fillStyle = isLight ? '#f8fafc' : '#0b1120';
+    ctx.fillStyle = isLight ? '#eceef0' : '#0b1120';
     ctx.fillRect(0, 0, width, height);
 
     const drawGrid = (step: number, stroke: string) => {
@@ -1986,11 +2070,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   ]);
 
   const finishPolyline = (pts: Point2D[], forceClosed: boolean) => {
-    if (isDirectWall && !forceClosed) {
+    if (!forceClosed) {
       if (pts.length >= 2) {
-        onCreateShape('polygon', pts, { isWall: true, isOpenPath: true });
+        onCreateShape('polygon', pts, { isWall: isDirectWall, isOpenPath: true });
       }
-    } else if (hasValidBounds(pts)) {
+    } else if (pts.length >= 3 && hasValidBounds(pts)) {
       onCreateShape('polygon', pts, {
         isWall: isDirectWall,
         isOpenPath: false,
@@ -2008,6 +2092,30 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     }
   }, []);
 
+  /** 檢查點擊座標是否命中當前樓層的匯入 3D 模型（支援旋轉角度與舒適命中容差） */
+  const findHitModel = useCallback(
+    (rawWorld: Point2D) => {
+      const activeFloorModels = importedModels.filter(
+        (m) => m.floorId === activeFloorId && !m.hidden
+      );
+      for (const m of [...activeFloorModels].reverse()) {
+        const ms = m.scale || 1;
+        const rad = -((m.rotationDeg || 0) * Math.PI) / 180;
+        const dx = rawWorld.x - m.position.x;
+        const dy = rawWorld.y - m.position.y;
+        const lx = dx * Math.cos(rad) - dy * Math.sin(rad);
+        const ly = dx * Math.sin(rad) + dy * Math.cos(rad);
+        const halfW = Math.max(0.25, (m.widthM * ms) / 2 + 0.16);
+        const halfD = Math.max(0.25, (m.depthM * ms) / 2 + 0.16);
+        if (Math.abs(lx) <= halfW && Math.abs(ly) <= halfD) {
+          return m;
+        }
+      }
+      return null;
+    },
+    [importedModels, activeFloorId]
+  );
+
   /** 在指定畫布位置彈出功能選單（同時選取命中的物件） */
   const openContextMenuAt = useCallback(
     (sx: number, sy: number, rawWorld: Point2D) => {
@@ -2020,6 +2128,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (Math.hypot(rawWorld.x - pose.center.x, rawWorld.y - pose.center.y) <= hitRadius) {
           onSelectShape(null);
           onSelectCirculation(null);
+          onSelectModel(null);
           onSelectOpening(op.id);
           setContextMenu({ x: sx, y: sy, targetKind: 'opening', targetId: op.id });
           return;
@@ -2032,10 +2141,29 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         if (isPointInPolygon(rawWorld, fp)) {
           onSelectShape(null);
           onSelectOpening(null);
+          onSelectModel(null);
           onSelectCirculation(circ.id);
           setContextMenu({ x: sx, y: sy, targetKind: 'circulation', targetId: circ.id });
           return;
         }
+      }
+
+      const hitModel = findHitModel(rawWorld);
+      if (hitModel) {
+        onSelectOpening(null);
+        onSelectCirculation(null);
+        onSelectFurniture(null);
+        if (hitModel.groupId) {
+          const groupedShapeIds = activeFloorShapes
+            .filter((s) => s.groupId === hitModel.groupId && !s.hidden)
+            .map((s) => s.id);
+          onSelectShapes(groupedShapeIds);
+        } else {
+          onSelectShape(null);
+        }
+        onSelectModel(hitModel.id);
+        setContextMenu({ x: sx, y: sy, targetKind: 'model', targetId: hitModel.id });
+        return;
       }
 
       const hit = [...activeFloorShapes].reverse().find((s) => {
@@ -2049,6 +2177,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       if (hit) {
         onSelectOpening(null);
         onSelectCirculation(null);
+        onSelectModel(null);
         if (!(selectedIds.includes(hit.id) && selectedIds.length > 1)) {
           const targetIds = hit.groupId
             ? activeFloorShapes
@@ -2066,16 +2195,16 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     [
       openings,
       activeFloorShapes,
-      importedModels,
-    selectedModelId,
-    modelImgTick,
-    activeFloorCirculations,
+      findHitModel,
+      activeFloorCirculations,
       floors,
       onSelectShape,
       onSelectShapes,
       selectedIds,
       onSelectOpening,
       onSelectCirculation,
+      onSelectFurniture,
+      onSelectModel,
     ]
   );
 
@@ -2350,34 +2479,36 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         }
       }
 
-      const activeFloorModels = importedModels.filter(
-        (m) => m.floorId === activeFloorId && !m.hidden
-      );
-      for (const m of [...activeFloorModels].reverse()) {
-        const ms = m.scale || 1;
-        if (
-          Math.abs(rawWorld.x - m.position.x) <= (m.widthM * ms) / 2 + 0.1 &&
-          Math.abs(rawWorld.y - m.position.y) <= (m.depthM * ms) / 2 + 0.1
-        ) {
-          onSelectOpening(null);
-          onSelectCirculation(null);
-          onSelectFurniture(null);
-          if (e.shiftKey) {
-            // Shift+點擊匯入 3D 模型時保留目前選取的繪製圖形，方便 Ctrl+G 一起建立群組
-            onSelectModel(m.id);
-          } else if (m.groupId) {
-            const groupedShapeIds = activeFloorShapes
-              .filter((s) => s.groupId === m.groupId && !s.hidden)
-              .map((s) => s.id);
-            onSelectShapes(groupedShapeIds);
-            onSelectModel(m.id);
+      const isToggleKey = e.shiftKey || e.ctrlKey || e.metaKey;
+
+      const hitModel = findHitModel(rawWorld);
+      if (hitModel) {
+        onSelectOpening(null);
+        onSelectCirculation(null);
+        onSelectFurniture(null);
+        if (isToggleKey) {
+          // Shift+點擊（或 Ctrl）：再點一次放掉，未選則加進多選並保留已選圖形
+          if (selectedModelId === hitModel.id) {
+            onSelectModel(null);
           } else {
-            onSelectShape(null);
-            onSelectModel(m.id);
+            onSelectModel(hitModel.id);
           }
-          setIsMovingModel(true);
-          return;
+        } else if (selectedModelId === hitModel.id && selectedIds.length > 0) {
+          // 已在框選多選集合內，保留 selectedIds 與 selectedModelId 以便一起拖曳移動
+        } else if (hitModel.groupId) {
+          const groupedShapeIds = activeFloorShapes
+            .filter((s) => s.groupId === hitModel.groupId && !s.hidden)
+            .map((s) => s.id);
+          onSelectShapes(groupedShapeIds);
+          onSelectModel(hitModel.id);
+        } else {
+          onSelectShape(null);
+          onSelectModel(hitModel.id);
         }
+        moveLastWorldRef.current = snappedWorld;
+        hasMovedRef.current = false;
+        setIsMovingModel(true);
+        return;
       }
 
       const hitFilter = (s: Shape2DItem) => {
@@ -2402,7 +2533,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       onSelectOpening(null);
       onSelectCirculation(null);
       onSelectFurniture(null);
-      if (!e.shiftKey && !(hit && hit.groupId && selectedModelId)) {
+      const keepMultiSelection = Boolean(
+        hit &&
+          ((hit.groupId && selectedModelId) ||
+            (selectedIds.includes(hit.id) &&
+              (selectedIds.length > 1 || selectedModelId)))
+      );
+      if (!isToggleKey && !keepMultiSelection) {
         onSelectModel(null);
       }
       if (hit) {
@@ -2419,7 +2556,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           if (groupedModel) onSelectModel(groupedModel.id);
         }
 
-        if (e.shiftKey) {
+        if (isToggleKey) {
           const currentSet = new Set(
             selectedIds.length ? selectedIds : selectedId ? [selectedId] : []
           );
@@ -2430,8 +2567,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             targetIds.forEach((tid) => currentSet.add(tid));
           }
           onSelectShapes(Array.from(currentSet));
-        } else if (selectedIds.includes(hit.id) && selectedIds.length > 1) {
-          // 已在多選集合內，直接拖曳整批選取物件
+        } else if (
+          selectedIds.includes(hit.id) &&
+          (selectedIds.length > 1 || Boolean(selectedModelId))
+        ) {
+          // 已在多選集合內，直接拖曳整批選取物件（含同時框選的 GLB 模型）
         } else {
           onSelectShapes(targetIds);
         }
@@ -2709,9 +2849,19 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
-    // 拖曳移動外部 3D 模型之 2D 上視圖
+    // 拖曳移動外部 3D 模型之 2D 上視圖（若同時框選了 2D 圖形則同步整批移動）
     if (activeTool === 'select' && isMovingModel && selectedModelId) {
-      onMoveModel(selectedModelId, snappedWorld);
+      if (selectedIds.length > 0 && moveLastWorldRef.current) {
+        const dx = snappedWorld.x - moveLastWorldRef.current.x;
+        const dy = snappedWorld.y - moveLastWorldRef.current.y;
+        if (dx !== 0 || dy !== 0) {
+          onMoveShape(selectedIds[0], dx, dy, false);
+          moveLastWorldRef.current = snappedWorld;
+          hasMovedRef.current = true;
+        }
+      } else {
+        onMoveModel(selectedModelId, snappedWorld);
+      }
       return;
     }
 
@@ -2904,7 +3054,12 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
     if (isMovingModel) {
+      if (hasMovedRef.current && selectedIds.length > 0) {
+        onMoveShape(selectedIds[0], 0, 0, true);
+      }
       setIsMovingModel(false);
+      moveLastWorldRef.current = null;
+      hasMovedRef.current = false;
       return;
     }
 
@@ -3070,12 +3225,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   };
 
   const handleDoubleClick = () => {
-    if (activeTool === 'polygon') {
-      if (isDirectWall && polyPoints.length >= 2) {
-        finishPolyline(polyPoints, false);
-      } else if (polyPoints.length >= 3) {
-        finishPolyline(polyPoints, true);
-      }
+    if (activeTool === 'polygon' && polyPoints.length >= 2) {
+      finishPolyline(polyPoints, false);
     }
   };
 
@@ -3166,8 +3317,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         }
         className={`absolute z-20 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/75 shadow-xl backdrop-blur-md ${
           toolbarLayout === 'horizontal'
-            ? `${clampedToolbarPos ? '' : 'left-1/2 top-3 -translate-x-1/2'} max-w-[calc(100%-16px)] flex-row flex-wrap justify-center px-2 py-1.5`
-            : `${clampedToolbarPos ? '' : 'left-3 top-1/2 -translate-y-1/2'} ipad-scroll max-h-[calc(100%-24px)] flex-col overflow-y-auto px-1.5 py-2`
+            ? `${clampedToolbarPos ? '' : 'left-1 top-2.5'} max-w-[calc(100%-8px)] flex-row flex-wrap justify-start px-2 py-1.5`
+            : `${clampedToolbarPos ? '' : 'left-1 top-1/2 -translate-y-1/2'} ipad-scroll max-h-[calc(100%-24px)] flex-col overflow-y-auto px-1.5 py-2`
         }`}
       >
         {/* 6 點拖曳手把 (⋮⋮)，雙擊恢復預設位置 */}
@@ -3446,6 +3597,43 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           </span>
         </button>
 
+        {/* 3D 實體布林運算入口（聯集 / 差集 / 修剪 / 交集；點擊跳出畫布上四圖示選單） */}
+        {onSolidBoolean && (
+          <button
+            ref={btnSolidRef}
+            type="button"
+            onClick={() => {
+              setShowGeoMenu(false);
+              setShow3DMenu(false);
+              setShow3DFlipSub(false);
+              if (!showSolidMenu && btnSolidRef.current && containerRef.current) {
+                const bRect = btnSolidRef.current.getBoundingClientRect();
+                const cRect = containerRef.current.getBoundingClientRect();
+                if (toolbarLayout === 'horizontal') {
+                  setMenuSolidPos({
+                    left: Math.max(8, Math.min(cRect.width - 210, bRect.left - cRect.left)),
+                    top: bRect.bottom - cRect.top + 8,
+                  });
+                } else {
+                  setMenuSolidPos({
+                    left: bRect.right - cRect.left + 10,
+                    top: Math.max(8, Math.min(cRect.height - 90, bRect.top - cRect.top - 4)),
+                  });
+                }
+              }
+              setShowSolidMenu((v) => !v);
+            }}
+            className={`${toolButtonClass(showSolidMenu)} ring-1 ring-sky-500/45`}
+            title={
+              language === 'en-US'
+                ? 'Solid Tools (Union / Subtract / Trim / Intersect)'
+                : '實體編輯工具（聯集 / 差集 / 修剪 / 交集）'
+            }
+          >
+            <SolidIntersectIcon className="h-4.5 w-4.5 text-sky-400" />
+          </button>
+        )}
+
         <button
           type="button"
           onClick={onToggleCompass}
@@ -3496,6 +3684,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           )}
         </button>
       </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
+        </div>
       )}
 
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
@@ -3698,6 +3944,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
@@ -3894,6 +4198,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           >
             <X className="h-3.5 w-3.5" />
           </button>
+        </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
         </div>
       )}
 
@@ -4096,6 +4458,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
@@ -4274,12 +4694,16 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
-      {isDirectWall && !pendingOpeningPreset && activeTool === 'polygon' && polyPoints.length >= 2 && (
+      {!pendingOpeningPreset && activeTool === 'polygon' && polyPoints.length >= 2 && (
         <div className="absolute left-3 top-16 z-10 flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-slate-900/85 px-3 py-1.5 text-xs text-emerald-300 backdrop-blur-md">
           <span>
-            {language === 'en-US'
-              ? `Drawing walls (${polyPoints.length} pts)`
-              : `繪製牆體中（${polyPoints.length} 點）`}
+            {isDirectWall
+              ? language === 'en-US'
+                ? `Drawing walls (${polyPoints.length} pts)`
+                : `繪製牆體中（${polyPoints.length} 點）`
+              : language === 'en-US'
+                ? `Drawing line (${polyPoints.length} pts)`
+                : `繪製線段中（${polyPoints.length} 點）`}
           </span>
           <button
             type="button"
@@ -4287,8 +4711,72 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             className="flex items-center gap-1 rounded bg-emerald-600 px-2 py-0.5 text-white hover:bg-emerald-500"
           >
             <Check className="h-3.5 w-3.5" />
-            {language === 'en-US' ? 'Finish Wall' : '完成牆段'}
+            {isDirectWall
+              ? language === 'en-US'
+                ? 'Finish Wall'
+                : '完成牆段'
+              : language === 'en-US'
+                ? 'Finish Line'
+                : '完成線段'}
           </button>
+        </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
         </div>
       )}
 
@@ -4485,6 +4973,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 : '自由曲線放開自動閉合'}
             </span>
           </label>
+        </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
         </div>
       )}
 
@@ -4712,6 +5258,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               ? 'Click any line/shape to sweep'
               : '點擊任意線段或圖形即可掃掠生成'}
           </span>
+        </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
         </div>
       )}
 
@@ -4992,6 +5596,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
@@ -5208,10 +5870,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             ];
           }
         } else if (selectedModelId) {
-          const mod = importedModels.find((m) => m.id === selectedModelId);
+          const mod = importedModels.find((m) => m.id === selectedModelId && !m.hidden);
           if (mod) {
-            const hw = (mod.widthM * mod.scale) / 2;
-            const hd = (mod.depthM * mod.scale) / 2;
+            const ms = mod.scale || 1;
+            const hw = (mod.widthM * ms) / 2;
+            const hd = (mod.depthM * ms) / 2;
             worldPoints = [
               { x: mod.position.x - hw, y: mod.position.y - hd },
               { x: mod.position.x + hw, y: mod.position.y + hd },
@@ -5310,6 +5973,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           },
         ];
 
+        if (hiddenCount > 0 && onUnhideLast) {
+          baseActions.push({
+            key: 'unhide',
+            label: enMode ? 'Unhide' : '顯隱',
+            onClick: onUnhideLast,
+          });
+        }
+
         if (canUngroupHere && onUngroupSelected) {
           baseActions.push({
             key: 'ungroup',
@@ -5385,6 +6056,34 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         );
       })()}
 
+      {/* 當場上有隱藏物件時，於 2D 畫布右上角顯示快速恢復浮動條（支援觸控一鍵還原） */}
+      {hiddenCount > 0 && (onUnhideLast || onShowAll) && (
+        <div className="absolute right-3 top-2.5 z-20 flex items-center gap-1.5 rounded-full border border-slate-700/70 bg-slate-900/85 px-2.5 py-1 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+          <Eye className="h-3.5 w-3.5 text-sky-400" />
+          <span className="font-medium">
+            {language === 'en-US' ? `${hiddenCount} hidden` : `${hiddenCount} 個已隱藏`}
+          </span>
+          {onUnhideLast && (
+            <button
+              type="button"
+              onClick={onUnhideLast}
+              className="rounded-full bg-sky-500/20 px-2 py-0.5 text-[10px] font-semibold text-sky-300 transition hover:bg-sky-500/35"
+            >
+              {language === 'en-US' ? 'Restore Last' : '恢復上一個'}
+            </button>
+          )}
+          {onShowAll && (
+            <button
+              type="button"
+              onClick={onShowAll}
+              className="rounded-full bg-emerald-500/20 px-2 py-0.5 text-[10px] font-semibold text-emerald-300 transition hover:bg-emerald-500/35"
+            >
+              {language === 'en-US' ? 'Show All' : '全部顯示'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 右鍵 / 平板長按彈出功能選單 */}
       {contextMenu && (
         <div
@@ -5394,7 +6093,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           }}
           className="absolute z-30 w-44 overflow-hidden rounded-xl border border-slate-700/80 bg-slate-900/95 p-1 text-xs shadow-2xl backdrop-blur-md"
         >
-          {contextMenu.targetKind === 'shape' && contextMenu.targetId && (
+          {(contextMenu.targetKind === 'shape' || contextMenu.targetKind === 'model') &&
+            contextMenu.targetId && (
             <>
               <button
                 type="button"
@@ -5471,7 +6171,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                   {language === 'en-US' ? 'Send to Back' : '置於最底層'}
                 </button>
               )}
-              {onConvertShapeToWall &&
+              {contextMenu.targetKind === 'shape' &&
+                onConvertShapeToWall &&
                 !activeFloorShapes.find((s) => s.id === contextMenu.targetId)
                   ?.isWall && (
                   <button
@@ -5533,6 +6234,40 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             {language === 'en-US' ? 'Redo' : '重做下一步'}
           </button>
 
+          {hiddenCount > 0 && (onUnhideLast || onShowAll) && (
+            <>
+              <div className="my-1 h-px bg-slate-800" />
+              {onUnhideLast && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onUnhideLast();
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-sky-300 hover:bg-sky-500/15"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  {language === 'en-US' ? 'Restore Last Hidden' : '恢復上一個隱藏'}
+                </button>
+              )}
+              {onShowAll && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onShowAll();
+                    setContextMenu(null);
+                  }}
+                  className="flex w-full items-center gap-2 rounded-lg px-2.5 py-1.5 text-left text-emerald-300 hover:bg-emerald-500/15"
+                >
+                  <Eye className="h-3.5 w-3.5" />
+                  {language === 'en-US'
+                    ? `Show All Hidden (${hiddenCount})`
+                    : `恢復全部顯示 (${hiddenCount})`}
+                </button>
+              )}
+            </>
+          )}
+
           <button
             type="button"
             onClick={() => {
@@ -5545,6 +6280,64 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             <RotateCcw className="h-3.5 w-3.5 text-slate-400" />
             {language === 'en-US' ? 'Reset View' : '重設畫布視角'}
           </button>
+        </div>
+      )}
+
+      {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
+      {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
+        <div
+          style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          {(
+            [
+              {
+                op: 'union' as const,
+                Icon: SolidUnionIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Union — Unite solid groups/components to larger ones'
+                    : '聯集 (Union) — 將選取的兩個以上實體合併成單一圖形',
+              },
+              {
+                op: 'subtract' as const,
+                Icon: SolidSubtractIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Subtract — Subtract solid groups/components'
+                    : '差集 (Subtract) — 以第一個物件從第二個物件減去切割',
+              },
+              {
+                op: 'trim' as const,
+                Icon: SolidTrimIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Trim — Trim solid groups/components to other solids'
+                    : '修剪 (Trim) — 以第一個物件修剪第二個物件（保留第一個物件）',
+              },
+              {
+                op: 'intersect' as const,
+                Icon: SolidIntersectIcon,
+                title:
+                  language === 'en-US'
+                    ? 'Intersect — Find overlap between solid groups/components'
+                    : '交集 (Intersect) — 僅保留物件重疊的交集區域',
+              },
+            ] as const
+          ).map(({ op, Icon, title }) => (
+            <button
+              key={op}
+              type="button"
+              onClick={() => {
+                onSolidBoolean(op);
+                setShowSolidMenu(false);
+              }}
+              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              title={title}
+            >
+              <Icon className="h-5 w-5" />
+            </button>
+          ))}
         </div>
       )}
 

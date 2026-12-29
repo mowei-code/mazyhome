@@ -128,7 +128,9 @@ interface TopMenuBarProps {
   onMoveToBack: () => void;
   onAlign: (action: AlignAction) => void;
   onHideSelected: () => void;
+  onUnhideLast?: () => void;
   onShowAll: () => void;
+  hiddenCount?: number;
   onDeleteSelected: () => void;
   onSelectTool: (tool: DrawTool) => void;
   onToggleCompass: () => void;
@@ -216,7 +218,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onMoveToBack,
   onAlign,
   onHideSelected,
+  onUnhideLast,
   onShowAll,
+  hiddenCount = 0,
   onDeleteSelected,
   onSelectTool,
   onToggleCompass,
@@ -986,8 +990,25 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">Ctrl+H</span>
               </button>
+              {onUnhideLast && (
+                <button
+                  type="button"
+                  disabled={hiddenCount === 0}
+                  onClick={() => {
+                    onUnhideLast();
+                    setOpenMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <span className="flex items-center gap-2">
+                    <Eye className="h-3.5 w-3.5 text-sky-400" />
+                    {isEn ? 'Restore Last Hidden' : '恢復上一個隱藏'}
+                  </span>
+                </button>
+              )}
               <button
                 type="button"
+                disabled={hiddenCount === 0}
                 onClick={() => {
                   onShowAll();
                   setOpenMenu(null);
@@ -996,7 +1017,9 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span className="flex items-center gap-2">
                   <Eye className="h-3.5 w-3.5" />
-                  {isEn ? 'Show All' : '顯示所有'}
+                  {isEn
+                    ? `Show All Hidden${hiddenCount > 0 ? ` (${hiddenCount})` : ''}`
+                    : `恢復全部顯示${hiddenCount > 0 ? ` (${hiddenCount})` : ''}`}
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">
                   Shift+Ctrl+H

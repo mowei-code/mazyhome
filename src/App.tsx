@@ -93,6 +93,7 @@ import {
   parseSvgToShapes,
 } from './utils/cadIo';
 import { getPolygonBounds, translatePolygonToCenter } from './utils/geometry2d';
+import { applySolidBoolean, type SolidBooleanOp } from './utils/solidBoolean';
 import versionInfo from './version.json';
 import type { WallSnapResult } from './utils/openingPlacement';
 import {
@@ -250,6 +251,7 @@ export function App() {
     nonce: number;
   } | null>(null);
   const [copiedShape, setCopiedShape] = useState<Shape2DItem | null>(null);
+  const [copiedModel, setCopiedModel] = useState<ImportedModelItem | null>(null);
   const [viewCommand, setViewCommand] = useState<{
     type: 'origin' | 'fit';
     nonce: number;
@@ -649,10 +651,14 @@ export function App() {
           .filter((s) => moveSet.has(s.id) && s.groupId)
           .map((s) => s.groupId!)
       );
-      if (movedGroupIds.size > 0 && (deltaX !== 0 || deltaY !== 0)) {
+      if (
+        (movedGroupIds.size > 0 || selectedModelId) &&
+        (deltaX !== 0 || deltaY !== 0)
+      ) {
         setImportedModels((prev) =>
           prev.map((m) =>
-            m.groupId && movedGroupIds.has(m.groupId)
+            m.id === selectedModelId ||
+            (m.groupId && movedGroupIds.has(m.groupId))
               ? {
                   ...m,
                   position: {
@@ -700,7 +706,7 @@ export function App() {
         });
       }
     },
-    [shapes, selectedIds, replaceCurrentShapes]
+    [shapes, selectedIds, selectedModelId, replaceCurrentShapes]
   );
 
   /** 支援 2D 控制點縮放/旋轉/頂點編輯的即時與提交更新 */
@@ -1421,12 +1427,6 @@ export function App() {
   );
 
   const handleDeleteSelected = useCallback(() => {
-    if (selectedModelId) {
-      setImportedModels((prev) => prev.filter((m) => m.id !== selectedModelId));
-      setSelectedModelId(null);
-      setStatusMessage(isEnRef.current ? 'Deleted imported 3D model' : '已刪除匯入的 3D 模型');
-      return;
-    }
     if (selectedFurnitureId) {
       handleDeleteFurniture(selectedFurnitureId);
       return;
@@ -1439,14 +1439,36 @@ export function App() {
       handleDeleteOpening(selectedOpeningId);
       return;
     }
-    if (!selectedId) return;
-    const next = shapes.filter((s) => s.id !== selectedId);
-    commitShapes(next);
-    setOpenings((prev) => prev.filter((o) => o.wallId !== selectedId));
-    setSelectedId(null);
-    setStatusMessage(isEnRef.current ? 'Deleted selected item' : '已刪除選取項目');
+
+    const delShapeIds = new Set(
+      selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
+    );
+    const hasShapesToDelete = delShapeIds.size > 0;
+    const hasModelToDelete = Boolean(selectedModelId);
+
+    if (!hasShapesToDelete && !hasModelToDelete) return;
+
+    if (hasModelToDelete) {
+      setImportedModels((prev) => prev.filter((m) => m.id !== selectedModelId));
+      setSelectedModelId(null);
+    }
+
+    if (hasShapesToDelete) {
+      const next = shapes.filter((s) => !delShapeIds.has(s.id));
+      commitShapes(next);
+      setOpenings((prev) => prev.filter((o) => !delShapeIds.has(o.wallId)));
+      setSelectedId(null);
+      setSelectedIds([]);
+    }
+
+    setStatusMessage(
+      isEnRef.current
+        ? `Deleted ${delShapeIds.size + (hasModelToDelete ? 1 : 0)} selected item(s)`
+        : `已刪除 ${delShapeIds.size + (hasModelToDelete ? 1 : 0)} 個選取項目`
+    );
   }, [
     selectedId,
+    selectedIds,
     selectedOpeningId,
     selectedCirculationId,
     selectedFurnitureId,
@@ -1701,8 +1723,61 @@ export function App() {
     setStatusMessage(isEnRef.current ? 'Ungrouped objects' : '已解散群組');
   }, [selectedIds, selectedShape, selectedModelId, importedModels, shapes, commitEntryUpdater]);
 
+  const handleSolidBoolean = useCallback(
+    (op: SolidBooleanOp) => {
+      const targetIds =
+        selectedIds.length >= 2
+          ? selectedIds
+          : selectedId
+            ? [selectedId]
+            : [];
+      const res = applySolidBoolean(op, shapes, targetIds, isEnRef.current);
+      if (res.error) {
+        setStatusMessage(res.error);
+        return;
+      }
+      commitShapes(res.nextShapes);
+      setSelectedIds(res.resultIds);
+      setSelectedId(res.resultIds[res.resultIds.length - 1] ?? null);
+      const labelMap: Record<SolidBooleanOp, string> = isEnRef.current
+        ? {
+            union: 'Solid Union complete',
+            subtract: 'Solid Subtract complete',
+            trim: 'Solid Trim complete',
+            intersect: 'Solid Intersect complete',
+          }
+        : {
+            union: '已完成實體聯集 (Union)',
+            subtract: '已完成實體差集切割 (Subtract)',
+            trim: '已完成實體修剪 (Trim)',
+            intersect: '已完成實體交集 (Intersect)',
+          };
+      setStatusMessage(labelMap[op]);
+    },
+    [selectedIds, selectedId, shapes, commitShapes]
+  );
+
   const handleMoveLayer = useCallback(
     (dir: 'front' | 'back') => {
+      if (selectedModelId) {
+        setImportedModels((prev) => {
+          const target = prev.find((m) => m.id === selectedModelId);
+          if (!target) return prev;
+          const others = prev.filter((m) => m.id !== selectedModelId);
+          return dir === 'front' ? [...others, target] : [target, ...others];
+        });
+        setStatusMessage(
+          isEnRef.current
+            ? dir === 'front'
+              ? 'Brought 3D model to front'
+              : 'Sent 3D model to back'
+            : dir === 'front'
+              ? '已將匯入模型置於最上層'
+              : '已將匯入模型置於最底層'
+        );
+        return;
+      }
+
       if (selectedFurnitureId) {
         setFurnitures((prev) => {
           const target = prev.find((f) => f.id === selectedFurnitureId);
@@ -1830,27 +1905,109 @@ export function App() {
     [shapes, selectedIds, floors, activeFloorId, commitShapes]
   );
 
+  const hiddenHistoryRef = useRef<
+    { shapeIds: string[]; modelIds: string[] }[]
+  >([]);
+
+  const hiddenItemCount = useMemo(
+    () =>
+      shapes.filter((s) => s.hidden).length +
+      importedModels.filter((m) => m.hidden).length,
+    [shapes, importedModels]
+  );
+
   const handleHideSelected = useCallback(() => {
     const ids = new Set(
       selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
     );
-    if (ids.size === 0) return;
-    commitShapes(
-      shapes.map((s) => (ids.has(s.id) ? { ...s, hidden: true } : s))
-    );
-    setSelectedId(null);
-    setSelectedIds([]);
+    const hiddenShapeIds: string[] = [];
+    const hiddenModelIds: string[] = [];
+
+    if (ids.size > 0) {
+      shapes.forEach((s) => {
+        if (ids.has(s.id) && !s.hidden) hiddenShapeIds.push(s.id);
+      });
+      commitShapes(
+        shapes.map((s) => (ids.has(s.id) ? { ...s, hidden: true } : s))
+      );
+      setSelectedId(null);
+      setSelectedIds([]);
+    }
+
+    if (selectedModelId) {
+      hiddenModelIds.push(selectedModelId);
+      setImportedModels((prev) =>
+        prev.map((m) => (m.id === selectedModelId ? { ...m, hidden: true } : m))
+      );
+      setSelectedModelId(null);
+    }
+
+    const hiddenCount = hiddenShapeIds.length + hiddenModelIds.length;
+    if (hiddenCount === 0) return;
+
+    hiddenHistoryRef.current.push({
+      shapeIds: hiddenShapeIds,
+      modelIds: hiddenModelIds,
+    });
+
     setStatusMessage(
       isEnRef.current
-        ? `Hid ${ids.size} selected item(s) (Shift+Ctrl+H to show all)`
-        : `已隱藏 ${ids.size} 個選取圖元 (Shift+Ctrl+H 可全部顯示)`
+        ? `Hid ${hiddenCount} item(s) — use Restore Last or Show All to unhide`
+        : `已隱藏 ${hiddenCount} 個物件 — 可使用「恢復上一個」或「全部顯示」還原`
     );
-  }, [selectedId, selectedIds, shapes, commitShapes]);
+  }, [selectedId, selectedIds, selectedModelId, shapes, commitShapes]);
+
+  const handleUnhideLast = useCallback(() => {
+    const lastBatch = hiddenHistoryRef.current.pop();
+    if (lastBatch) {
+      const sSet = new Set(lastBatch.shapeIds);
+      const mSet = new Set(lastBatch.modelIds);
+      if (sSet.size > 0) {
+        commitShapes(shapes.map((s) => (sSet.has(s.id) ? { ...s, hidden: false } : s)));
+        setSelectedIds(lastBatch.shapeIds);
+        setSelectedId(lastBatch.shapeIds[0] ?? null);
+      }
+      if (mSet.size > 0) {
+        setImportedModels((prev) =>
+          prev.map((m) => (mSet.has(m.id) ? { ...m, hidden: false } : m))
+        );
+        setSelectedModelId(lastBatch.modelIds[0] ?? null);
+      }
+      const restoredCount = sSet.size + mSet.size;
+      setStatusMessage(
+        isEnRef.current
+          ? `Restored last ${restoredCount} hidden item(s)`
+          : `已恢復上一個隱藏項目（${restoredCount} 個）`
+      );
+      return;
+    }
+
+    // 若堆疊為空（例如跨重載），自動還原最後一筆仍處於 hidden 的物件
+    const lastHiddenModel = [...importedModels].reverse().find((m) => m.hidden);
+    if (lastHiddenModel) {
+      setImportedModels((prev) =>
+        prev.map((m) => (m.id === lastHiddenModel.id ? { ...m, hidden: false } : m))
+      );
+      setSelectedModelId(lastHiddenModel.id);
+      setStatusMessage(isEnRef.current ? 'Restored hidden 3D model' : '已恢復隱藏的 3D 模型');
+      return;
+    }
+    const lastHiddenShape = [...shapes].reverse().find((s) => s.hidden);
+    if (lastHiddenShape) {
+      commitShapes(
+        shapes.map((s) => (s.id === lastHiddenShape.id ? { ...s, hidden: false } : s))
+      );
+      setSelectedId(lastHiddenShape.id);
+      setSelectedIds([lastHiddenShape.id]);
+      setStatusMessage(isEnRef.current ? 'Restored hidden shape' : '已恢復隱藏的圖形');
+    }
+  }, [shapes, importedModels, commitShapes]);
 
   const handleShowAll = useCallback(() => {
+    hiddenHistoryRef.current = [];
     commitShapes(shapes.map((s) => ({ ...s, hidden: false })));
     setImportedModels((prev) => prev.map((m) => ({ ...m, hidden: false })));
-    setStatusMessage(isEnRef.current ? 'Showed all hidden shapes' : '已顯示所有隱藏圖元');
+    setStatusMessage(isEnRef.current ? 'Showed all hidden items' : '已恢復顯示所有隱藏物件');
   }, [shapes, commitShapes, setImportedModels]);
 
   const handleSelectAll = useCallback(() => {
@@ -1874,12 +2031,23 @@ export function App() {
   }, [shapes, floors, activeFloorId]);
 
   const handleCopy = useCallback(() => {
+    if (selectedModelId) {
+      const mod = importedModels.find((m) => m.id === selectedModelId);
+      if (!mod) return;
+      setCopiedModel(mod);
+      setCopiedShape(null);
+      setStatusMessage(
+        isEnRef.current ? 'Copied imported 3D model' : '已複製匯入的 3D 模型'
+      );
+      return;
+    }
     if (!selectedShape) return;
     setCopiedShape(selectedShape);
+    setCopiedModel(null);
     setStatusMessage(
       isEnRef.current ? 'Copied selected shape' : '已複製選取圖元'
     );
-  }, [selectedShape]);
+  }, [selectedShape, selectedModelId, importedModels]);
 
   const handleCut = useCallback(() => {
     if (!selectedShape) return;
@@ -1894,6 +2062,26 @@ export function App() {
   }, [selectedShape, shapes, commitShapes]);
 
   const handlePaste = useCallback(() => {
+    if (copiedModel) {
+      const pasted: ImportedModelItem = {
+        ...copiedModel,
+        id: `model-${Date.now()}`,
+        name: `${copiedModel.name} (${isEnRef.current ? 'Copy' : '貼上'})`,
+        groupId: undefined,
+        position: {
+          x: Number((copiedModel.position.x + 0.5).toFixed(3)),
+          y: Number((copiedModel.position.y + 0.5).toFixed(3)),
+        },
+      };
+      setImportedModels((prev) => [...prev, pasted]);
+      setSelectedModelId(pasted.id);
+      setSelectedId(null);
+      setSelectedIds([]);
+      setStatusMessage(
+        isEnRef.current ? 'Pasted 3D model' : '已貼上匯入的 3D 模型'
+      );
+      return;
+    }
     if (!copiedShape) return;
     const pasted: Shape2DItem = {
       ...copiedShape,
@@ -1905,7 +2093,7 @@ export function App() {
     setSelectedId(pasted.id);
     setSelectedIds([pasted.id]);
     setStatusMessage(isEnRef.current ? 'Pasted shape' : '已貼上圖元');
-  }, [copiedShape, shapes, commitShapes]);
+  }, [copiedShape, copiedModel, shapes, commitShapes]);
 
   const handleResetOrigin = useCallback(() => {
     setViewCommand({ type: 'origin', nonce: Date.now() });
@@ -1958,6 +2146,28 @@ export function App() {
   );
 
   const handleDuplicateSelected = useCallback(() => {
+    if (selectedModelId) {
+      const mod = importedModels.find((m) => m.id === selectedModelId);
+      if (!mod) return;
+      const copy: ImportedModelItem = {
+        ...mod,
+        id: `model-${Date.now()}`,
+        name: `${mod.name} (${isEnRef.current ? 'Copy' : '複製'})`,
+        groupId: undefined,
+        position: {
+          x: Number((mod.position.x + 0.5).toFixed(3)),
+          y: Number((mod.position.y + 0.5).toFixed(3)),
+        },
+      };
+      setImportedModels((prev) => [...prev, copy]);
+      setSelectedModelId(copy.id);
+      setStatusMessage(
+        isEnRef.current
+          ? `Duplicated "${mod.name}"`
+          : `已複製「${mod.name}」`
+      );
+      return;
+    }
     if (!selectedShape) return;
     const copy: Shape2DItem = {
       ...selectedShape,
@@ -1975,7 +2185,7 @@ export function App() {
         ? `Duplicated "${translateItemName(selectedShape.name, 'en-US')}"`
         : `已複製「${selectedShape.name}」`
     );
-  }, [selectedShape, shapes, commitShapes]);
+  }, [selectedShape, selectedModelId, importedModels, shapes, commitShapes]);
 
   const handleClearAll = useCallback(() => {
     if (
@@ -2417,7 +2627,7 @@ export function App() {
             selectedFurnitureId ||
             selectedModelId
         )}
-        hasCopied={Boolean(copiedShape)}
+        hasCopied={Boolean(copiedShape || copiedModel)}
         selectedCount={
           (selectedIds.length > 0 ? selectedIds.length : selectedId ? 1 : 0) +
           (selectedModelId ? 1 : 0)
@@ -2455,7 +2665,9 @@ export function App() {
         onMoveToBack={() => handleMoveLayer('back')}
         onAlign={handleAlignShapes}
         onHideSelected={handleHideSelected}
+        onUnhideLast={handleUnhideLast}
         onShowAll={handleShowAll}
+        hiddenCount={hiddenItemCount}
         onDeleteSelected={handleDeleteSelected}
         onSelectTool={(tool) => {
           setPendingOpeningPreset(null);
@@ -2795,9 +3007,13 @@ export function App() {
             onCopySelected={handleCopy}
             onPasteSelected={handlePaste}
             onHideSelected={handleHideSelected}
+            onUnhideLast={handleUnhideLast}
+            onShowAll={handleShowAll}
+            hiddenCount={hiddenItemCount}
             onDeleteSelected={handleDeleteSelected}
             onGroupSelected={handleGroupSelected}
             onUngroupSelected={handleUngroupSelected}
+            onSolidBoolean={handleSolidBoolean}
             onMoveToFront={() => handleMoveLayer('front')}
             onMoveToBack={() => handleMoveLayer('back')}
             onConvertShapeToWall={(id) => {
@@ -2900,7 +3116,16 @@ export function App() {
             northAngleDeg={northAngleDeg}
             resolvedTheme={resolvedTheme}
             language={language}
+            selectedIds={selectedIds}
             exportRootRef={exportRootRef}
+            onSelectShapes={(ids) => {
+              setSelectedIds(ids);
+              setSelectedId(ids[ids.length - 1] ?? null);
+              if (ids.length > 0) {
+                setSidebarTab('structure');
+                setIsPanelOpen(true);
+              }
+            }}
             onSelectShape={(id) => {
               setSelectedId(id);
               if (id) {

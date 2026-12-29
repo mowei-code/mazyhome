@@ -77,6 +77,7 @@ interface SceneCanvasProps {
   selectedModelId: string | null;
   selectedPartId: string | null;
   selectedLightId?: string | null;
+  selectedIds?: string[];
   showLightHelpers?: boolean;
   gizmoModeSignal?: { mode: GizmoMode; nonce: number } | null;
   showGrid: boolean;
@@ -87,6 +88,7 @@ interface SceneCanvasProps {
   language?: AppLanguage;
   exportRootRef: React.RefObject<THREE.Group>;
   onSelectShape: (id: string | null) => void;
+  onSelectShapes?: (ids: string[]) => void;
   onSelectOpening: (id: string | null) => void;
   onSelectCirculation: (id: string | null) => void;
   onSelectFurniture: (id: string | null) => void;
@@ -554,7 +556,7 @@ interface ExtrudedShapeMeshProps {
   wallOpenings: OpeningItem[];
   isSelected: boolean;
   wireframe?: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, shiftKey?: boolean) => void;
   onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
 }
 
@@ -798,7 +800,7 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
-    onSelect(item.id);
+    onSelect(item.id, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
   };
 
   const surfaceTex = useMemo(() => {
@@ -897,7 +899,7 @@ const SceneLightNode: React.FC<{
   light: SceneLightItem;
   isSelected: boolean;
   showHelper: boolean;
-  onSelect: (id: string) => void;
+  onSelect: (id: string, shiftKey?: boolean) => void;
   onRegisterObject: (key: string, obj: THREE.Object3D | null) => void;
 }> = ({ light, isSelected, showHelper, onSelect, onRegisterObject }) => {
   const groupRef = useRef<THREE.Group>(null);
@@ -1023,6 +1025,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   selectedModelId,
   selectedPartId,
   selectedLightId = null,
+  selectedIds = [],
   showLightHelpers = true,
   gizmoModeSignal = null,
   showGrid,
@@ -1033,6 +1036,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   language = 'zh-TW',
   exportRootRef,
   onSelectShape,
+  onSelectShapes,
   onSelectOpening,
   onSelectCirculation,
   onSelectFurniture,
@@ -1664,6 +1668,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       wallOpenings={wallOpenings}
                       isSelected={
                         item.id === selectedId ||
+                        selectedIds.includes(item.id) ||
                         Boolean(
                           activeShapeGroupId &&
                             item.groupId === activeShapeGroupId
@@ -1671,12 +1676,31 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       }
                       wireframe={isWireframe}
                       onRegisterObject={registerObject}
-                      onSelect={(id) => {
+                      onSelect={(id, shiftKey) => {
                         onSelectOpening(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);
-                        onSelectModel(null, null);
-                        onSelectShape(id);
+                        if (shiftKey && onSelectShapes) {
+                          const targetObj = shapes.find((s) => s.id === id);
+                          const targetIds = targetObj?.groupId
+                            ? shapes
+                                .filter((s) => s.groupId === targetObj.groupId && !s.hidden)
+                                .map((s) => s.id)
+                            : [id];
+                          const currentSet = new Set(
+                            selectedIds.length ? selectedIds : selectedId ? [selectedId] : []
+                          );
+                          const allIn = targetIds.every((tid) => currentSet.has(tid));
+                          if (allIn) {
+                            targetIds.forEach((tid) => currentSet.delete(tid));
+                          } else {
+                            targetIds.forEach((tid) => currentSet.add(tid));
+                          }
+                          onSelectShapes(Array.from(currentSet));
+                        } else {
+                          onSelectModel(null, null);
+                          onSelectShape(id);
+                        }
                       }}
                     />
                   );
@@ -1738,12 +1762,20 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       onPartsDetected={(id, parts) =>
                         onUpdateModel(id, { parts })
                       }
-                      onSelect={(id, partId) => {
-                        onSelectShape(null);
+                      onSelect={(id, partId, shiftKey) => {
                         onSelectOpening(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);
-                        onSelectModel(id, partId ?? null);
+                        if (shiftKey) {
+                          if (selectedModelId === id) {
+                            onSelectModel(null, null);
+                          } else {
+                            onSelectModel(id, partId ?? null);
+                          }
+                        } else {
+                          onSelectShape(null);
+                          onSelectModel(id, partId ?? null);
+                        }
                       }}
                       onSyncTime={(id, time, duration) =>
                         onUpdateModel(id, { currentTime: time, duration })

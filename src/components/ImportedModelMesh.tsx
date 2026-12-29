@@ -12,7 +12,7 @@ interface ImportedModelMeshProps {
   isSelected: boolean;
   selectedPartId: string | null;
   wireframe?: boolean;
-  onSelect: (id: string, partId?: string | null) => void;
+  onSelect: (id: string, partId?: string | null, shiftKey?: boolean) => void;
   onSyncTime?: (id: string, time: number, duration: number) => void;
   onPartsDetected?: (id: string, parts: ModelPartInfo[]) => void;
   onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
@@ -335,7 +335,7 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
         const hitPartId = e.object?.userData?.partId as string | undefined;
-        onSelect(item.id, hitPartId ?? null);
+        onSelect(item.id, hitPartId ?? null, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
       }}
     >
       <primitive object={loadedScene} />

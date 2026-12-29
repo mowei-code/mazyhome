@@ -10,13 +10,13 @@ export const LANG_STORAGE_KEY = 'mazyhome_app_language';
 export function loadStoredThemeMode(): ThemeMode {
   const saved = localStorage.getItem(THEME_STORAGE_KEY);
   if (saved === 'light' || saved === 'dark' || saved === 'system') return saved;
-  return 'dark';
+  return 'light';
 }
 
 export function loadStoredLanguage(): AppLanguage {
   const saved = localStorage.getItem(LANG_STORAGE_KEY);
   if (saved === 'zh-TW' || saved === 'en-US') return saved;
-  return 'zh-TW';
+  return 'en-US';
 }
 
 export function getSystemPrefersDark(): boolean {
@@ -350,7 +350,7 @@ export function translateItemName(name: string, lang: AppLanguage): string {
   return out.replace(/\s{2,}/g, ' ').trim();
 }
 
-export const LanguageContext = createContext<AppLanguage>('zh-TW');
+export const LanguageContext = createContext<AppLanguage>('en-US');
 
 const STATUS_MSG_EXACT_EN: Record<string, string> = {
   '已復原上一個動作': 'Undid last action',

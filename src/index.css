@@ -20,19 +20,19 @@ body,
   touch-action: pan-y;
 }
 
-/* ── 白天（淺色）主題樣式覆蓋（透過 html[data-theme="light"] 切換） ── */
+/* ── 白天（淺灰明亮）主題樣式覆蓋（透過 html[data-theme="light"] 切換） ── */
 html[data-theme='light'] body {
-  background-color: #f1f5f9;
+  background-color: #eceef0;
   color: #0f172a;
 }
 
 /* 涵蓋所有透明度的 slate-950 / 900 / 800 / 700 / 600 背景 */
 html[data-theme='light'] [class*='bg-slate-950'] {
-  background-color: #f1f5f9 !important;
+  background-color: #eceef0 !important;
 }
 
 html[data-theme='light'] [class*='bg-slate-900'] {
-  background-color: rgba(255, 255, 255, 0.96) !important;
+  background-color: rgba(238, 241, 244, 0.96) !important;
 }
 
 html[data-theme='light'] [class*='bg-slate-800'] {

@@ -171,7 +171,7 @@ function buildFurnitureOnlyPrompt(): string {
   return `你是一位資深室內設計平面配置識圖專家。這次任務**只辨識「室內家具與設備」**，請忽略牆體、尺寸線與文字。
 
 ### 關鍵座標規則（非常重要）
-- 所有座標均使用「圖片正規化座標」（左上角為 0,0，右下角為 1,1）。
+- 所有座標均使用「0.00 ~ 1.00 的小數正規化座標」（左上角為 0.0, 0.0，右下角為 1.0, 1.0，例如 {"x": 0.24, "y": 0.36}；**嚴禁**使用 0~1000 整數或像素座標）。
 - 只允許使用以下內建家具類型（嚴格禁止編造清單外的 type）：${furnitureCatalog}。
 - 格式：{ x, y, type, rotationDeg, widthCm, depthCm, label }。
 - 請逐房掃描，不要漏掉也不要重複多算：
@@ -437,10 +437,10 @@ export async function recognizeFloorplanImage(
       buildFurnitureOnlyPrompt(),
       base64Data,
       mimeType,
-      0
+      256
     );
 
-    normalized = {
+    normalized = normalizeRawCoordinates({
       summary: typeof wallPart.summary === 'string' ? wallPart.summary : '',
       estimatedImageWidthM:
         typeof wallPart.estimatedImageWidthM === 'number' &&
@@ -452,7 +452,7 @@ export async function recognizeFloorplanImage(
       walls: Array.isArray(wallPart.walls) ? wallPart.walls : [],
       openings: Array.isArray(wallPart.openings) ? wallPart.openings : [],
       furnitures: Array.isArray(furnPart.furnitures) ? furnPart.furnitures : [],
-    };
+    });
   } else {
     options?.onProgress?.('walls');
     const parsed = await callGeminiJson(
@@ -463,12 +463,12 @@ export async function recognizeFloorplanImage(
       mimeType,
       0
     );
-    normalized = {
+    normalized = normalizeRawCoordinates({
       summary: typeof parsed.summary === 'string' ? parsed.summary : '',
       walls: Array.isArray(parsed.walls) ? parsed.walls : [],
       openings: Array.isArray(parsed.openings) ? parsed.openings : [],
       furnitures: Array.isArray(parsed.furnitures) ? parsed.furnitures : [],
-    };
+    });
   }
 
   options?.onProgress?.('done');
@@ -500,11 +500,70 @@ function projectPointToSegment(
   return { t, distance: dist(p, proj) };
 }
 
+/**
+ * 自動偵測並正規化 AI 回傳的座標尺度：
+ * - 若 AI 誤回傳 Gemini 常見的 0..1000、百分比 0..100 或像素座標，自動縮放回 0..1，
+ *   避免 >1 的座標被 clamp 到 1.0 而全部擠在右下角角落。
+ */
+function inferCoordScale(values: number[]): number {
+  const valid = values.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  if (valid.length === 0) return 1;
+  const maxVal = Math.max(...valid);
+  if (maxVal <= 1.05) return 1;
+  if (maxVal <= 100.5) return 100;
+  if (maxVal <= 1000.5) return 1000;
+  return maxVal;
+}
+
+function normalizeRawCoordinates(
+  raw: FloorplanRecognitionRaw
+): FloorplanRecognitionRaw {
+  const wallVals: number[] = [];
+  for (const w of raw.walls || []) {
+    wallVals.push(w.x1, w.y1, w.x2, w.y2);
+  }
+  const wallScale = inferCoordScale(wallVals);
+
+  const openVals: number[] = [];
+  for (const o of raw.openings || []) {
+    openVals.push(o.x, o.y);
+  }
+  const openScale = inferCoordScale(openVals);
+
+  const furnVals: number[] = [];
+  for (const f of raw.furnitures || []) {
+    furnVals.push(f.x, f.y);
+  }
+  const furnScale = inferCoordScale(furnVals);
+
+  return {
+    ...raw,
+    walls: (raw.walls || []).map((w) => ({
+      ...w,
+      x1: typeof w.x1 === 'number' ? w.x1 / wallScale : w.x1,
+      y1: typeof w.y1 === 'number' ? w.y1 / wallScale : w.y1,
+      x2: typeof w.x2 === 'number' ? w.x2 / wallScale : w.x2,
+      y2: typeof w.y2 === 'number' ? w.y2 / wallScale : w.y2,
+    })),
+    openings: (raw.openings || []).map((o) => ({
+      ...o,
+      x: typeof o.x === 'number' ? o.x / openScale : o.x,
+      y: typeof o.y === 'number' ? o.y / openScale : o.y,
+    })),
+    furnitures: (raw.furnitures || []).map((f) => ({
+      ...f,
+      x: typeof f.x === 'number' ? f.x / furnScale : f.x,
+      y: typeof f.y === 'number' ? f.y / furnScale : f.y,
+    })),
+  };
+}
+
 /** 將正規化辨識結果轉為可編輯的 MazyHome 2D/3D 實體 */
 export function buildFloorplanEntities(
-  raw: FloorplanRecognitionRaw,
+  rawInput: FloorplanRecognitionRaw,
   opts: FloorplanBuildOptions
 ): FloorplanBuildResult {
+  const raw = normalizeRawCoordinates(rawInput);
   const realW = Math.max(2, opts.realWidthM || 10);
   const realH = realW * Math.max(0.3, Math.min(3, opts.aspectRatio || 0.75));
   const toWorld = (nx: number, ny: number): Point2D => ({
@@ -826,6 +885,16 @@ export function buildFloorplanEntities(
           dist(existing.position, pos) < 0.65
       );
       if (isDuplicate) return;
+
+      // 輕量防疊推開：若不同類型家具中心點完全重疊（< 0.3m），微調錯開避免穿插成一團
+      for (const existing of furnitures) {
+        const d = dist(existing.position, pos);
+        if (d < 0.32) {
+          const angle = (idx * 137.5 * Math.PI) / 180;
+          pos.x = Number((pos.x + Math.cos(angle) * 0.42).toFixed(3));
+          pos.y = Number((pos.y + Math.sin(angle) * 0.42).toFixed(3));
+        }
+      }
 
       furnitures.push({
         id: `fp_furn_${ts}_${idx}`,

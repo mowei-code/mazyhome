@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Armchair,
   Bath,
@@ -29,6 +29,8 @@ import {
   type ModelPartOverride,
 } from '../../types/scene';
 import { SubMenuCard } from './SubMenuCard';
+import { ColorWheelPopover } from './ColorWheelPopover';
+import { ALL_ARCH_MATERIALS } from '../../utils/proceduralMaterials';
 import { translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 import { useDimensionUnit } from '../../utils/dimensionUnit';
 
@@ -99,6 +101,8 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   );
   // 預設全部收合，點擊才展開父子節點
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
+  const [partColorOpen, setPartColorOpen] = useState(false);
+  const partColorBtnRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (selectedModelId) {
@@ -509,12 +513,15 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               </span>
               <button
                 type="button"
-                onClick={() =>
+                  onClick={() =>
                   updatePartOverride(activeModel, selectedPartId, {
                     positionOffset: [0, 0, 0],
                     rotationOffset: [0, 0, 0],
                     scaleFactor: [1, 1, 1],
                     color: undefined,
+                    materialId: undefined,
+                    uvScale: undefined,
+                    bumpScale: undefined,
                     roughness: undefined,
                     metalness: undefined,
                   })
@@ -530,16 +537,83 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
               <span className="text-slate-400">
                 {isEn ? 'Part Color' : '組件顏色'}
               </span>
-              <input
-                type="color"
-                value={activePartOverride?.color ?? '#cbd5e1'}
-                onChange={(e) =>
-                  updatePartOverride(activeModel, selectedPartId, {
-                    color: e.target.value,
-                  })
-                }
-                className="h-5 w-10 cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
-              />
+              <div className="flex items-center gap-1.5">
+                {['#ffffff', '#d6cfc2', '#7c5338', '#1e293b'].map((hex) => (
+                  <button
+                    key={hex}
+                    type="button"
+                    onClick={() =>
+                      updatePartOverride(activeModel, selectedPartId, {
+                        color: hex,
+                        materialId: '',
+                      })
+                    }
+                    className="h-4 w-4 rounded border border-slate-600 transition hover:scale-110"
+                    style={{ backgroundColor: hex }}
+                    title={hex}
+                  />
+                ))}
+                <button
+                  ref={partColorBtnRef}
+                  type="button"
+                  onClick={() => setPartColorOpen((v) => !v)}
+                  className="h-5 w-8 cursor-pointer rounded border border-slate-600 p-0.5 shadow-inner transition hover:border-indigo-400"
+                  style={{ backgroundColor: activePartOverride?.color ?? '#cbd5e1' }}
+                  title={isEn ? 'Open Color Picker' : '開啟色盤'}
+                />
+              </div>
+              {partColorOpen && (
+                <ColorWheelPopover
+                  color={activePartOverride?.color ?? '#cbd5e1'}
+                  anchorEl={partColorBtnRef.current}
+                  isEn={isEn}
+                  onChange={(hex) =>
+                    updatePartOverride(activeModel, selectedPartId, {
+                      color: hex,
+                      materialId: '',
+                    })
+                  }
+                  onClose={() => setPartColorOpen(false)}
+                />
+              )}
+            </div>
+
+            <div>
+              <span className="mb-0.5 block text-[10px] text-slate-400">
+                {isEn ? 'Part Material' : '組件材質紋理'}
+              </span>
+              <select
+                value={activePartOverride?.materialId ?? ''}
+                onChange={(e) => {
+                  const mid = e.target.value;
+                  if (!mid) {
+                    updatePartOverride(activeModel, selectedPartId, {
+                      materialId: '',
+                    });
+                    return;
+                  }
+                  const preset = ALL_ARCH_MATERIALS.find((m) => m.id === mid);
+                  if (preset) {
+                    updatePartOverride(activeModel, selectedPartId, {
+                      materialId: preset.id,
+                      color: preset.baseColor,
+                      roughness: preset.defaultRoughness,
+                      metalness: preset.metalness,
+                      bumpScale: preset.bumpScale,
+                    });
+                  }
+                }}
+                className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-200"
+              >
+                <option value="">
+                  {isEn ? 'Original / Solid Color' : '原始貼圖 / 純色'}
+                </option>
+                {ALL_ARCH_MATERIALS.map((mat) => (
+                  <option key={mat.id} value={mat.id}>
+                    {translateLabel(mat.label, language)}
+                  </option>
+                ))}
+              </select>
             </div>
 
             <div className="grid grid-cols-2 gap-1.5 text-[10px]">

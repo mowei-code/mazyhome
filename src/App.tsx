@@ -1466,9 +1466,11 @@ export function App() {
         const prevPart = nextOverrides[pid] ?? {};
         nextOverrides[pid] = {
           ...prevPart,
+          materialId: paint.materialId ?? '',
           ...(paint.color ? { color: paint.color } : {}),
           ...(paint.roughness !== undefined ? { roughness: paint.roughness } : {}),
           ...(paint.metalness !== undefined ? { metalness: paint.metalness } : {}),
+          ...(paint.bumpScale !== undefined ? { bumpScale: paint.bumpScale } : {}),
         };
       }
       setImportedModels((prev) =>
@@ -3492,10 +3494,44 @@ export function App() {
             setPendingFurniturePreset(null);
             setPendingMaterialPaint(paint);
             if (paint) {
+              // 若已在右側樹狀清單選中單一子零件（如 Leg_FL_1），立即套用該顏色或材質至該零件
+              if (selectedModelId && selectedPartId) {
+                const targetModel = importedModels.find((m) => m.id === selectedModelId);
+                if (targetModel) {
+                  const prevAll = targetModel.partOverrides ?? {};
+                  const prevPart = prevAll[selectedPartId] ?? {};
+                  setImportedModels((prev) =>
+                    prev.map((m) =>
+                      m.id === selectedModelId
+                        ? {
+                            ...m,
+                            partOverrides: {
+                              ...prevAll,
+                              [selectedPartId]: {
+                                ...prevPart,
+                                materialId: paint.materialId ?? '',
+                                ...(paint.color ? { color: paint.color } : {}),
+                                ...(paint.roughness !== undefined
+                                  ? { roughness: paint.roughness }
+                                  : {}),
+                                ...(paint.metalness !== undefined
+                                  ? { metalness: paint.metalness }
+                                  : {}),
+                                ...(paint.bumpScale !== undefined
+                                  ? { bumpScale: paint.bumpScale }
+                                  : {}),
+                              },
+                            },
+                          }
+                        : m
+                    )
+                  );
+                }
+              }
               setStatusMessage(
                 isEnRef.current
-                  ? `Paint brush "${paint.label}": click 2D/3D objects to apply (Right-click or Esc to cancel)`
-                  : `油漆刷「${paint.label}」：請點選 2D / 3D 物件上色（可連續點擊，右鍵或 Esc 取消）`
+                  ? `Paint brush "${paint.label}": click 2D/3D objects or GLB parts to apply (Right-click or Esc to cancel)`
+                  : `油漆刷「${paint.label}」：可直接點選 2D / 3D 物件或模型零件上色（右鍵或 Esc 取消）`
               );
             }
           }}

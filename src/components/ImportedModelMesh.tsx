@@ -5,6 +5,21 @@ import { FBXLoader } from 'three/examples/jsm/loaders/FBXLoader.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { USDZLoader } from 'three/examples/jsm/loaders/USDZLoader.js';
 import type { FloorLevel, ImportedModelItem, ModelPartInfo } from '../types/scene';
+import {
+  findMaterialPreset,
+  getScaledTexturePair,
+} from '../utils/proceduralMaterials';
+
+function findNearestPartId(obj: THREE.Object3D | null): string | null {
+  let curr: THREE.Object3D | null = obj;
+  while (curr) {
+    if (typeof curr.userData?.partId === 'string' && curr.userData.partId) {
+      return curr.userData.partId;
+    }
+    curr = curr.parent;
+  }
+  return null;
+}
 
 interface ImportedModelMeshProps {
   item: ImportedModelItem;
@@ -12,6 +27,7 @@ interface ImportedModelMeshProps {
   isSelected: boolean;
   selectedPartId: string | null;
   wireframe?: boolean;
+  isPainting?: boolean;
   onSelect: (id: string, partId?: string | null, shiftKey?: boolean) => void;
   onSyncTime?: (id: string, time: number, duration: number) => void;
   onPartsDetected?: (id: string, parts: ModelPartInfo[]) => void;
@@ -30,6 +46,7 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
   isSelected,
   selectedPartId,
   wireframe = false,
+  isPainting = false,
   onSelect,
   onSyncTime,
   onPartsDetected,
@@ -82,6 +99,9 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
                 clonedMat.userData.origColor = clonedMat.color.getHexString();
                 clonedMat.userData.origRoughness = clonedMat.roughness;
                 clonedMat.userData.origMetalness = clonedMat.metalness;
+                clonedMat.userData.origMap = clonedMat.map ?? null;
+                clonedMat.userData.origBumpMap = clonedMat.bumpMap ?? null;
+                clonedMat.userData.origBumpScale = clonedMat.bumpScale ?? 0.015;
                 return clonedMat;
               }
               const std = new THREE.MeshStandardMaterial({
@@ -93,6 +113,9 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
               std.userData.origColor = std.color.getHexString();
               std.userData.origRoughness = std.roughness;
               std.userData.origMetalness = std.metalness;
+              std.userData.origMap = std.map ?? null;
+              std.userData.origBumpMap = null;
+              std.userData.origBumpScale = 0.015;
               return std;
             });
             node.material = Array.isArray(node.material)
@@ -199,8 +222,16 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
             if (m.userData.origColor) m.color.set(`#${m.userData.origColor}`);
             m.roughness = (m.userData.origRoughness as number | undefined) ?? 0.65;
             m.metalness = (m.userData.origMetalness as number | undefined) ?? 0.1;
+            if ('origMap' in m.userData) {
+              m.map = (m.userData.origMap as THREE.Texture | null) ?? null;
+            }
+            if ('origBumpMap' in m.userData) {
+              m.bumpMap = (m.userData.origBumpMap as THREE.Texture | null) ?? null;
+              m.bumpScale = (m.userData.origBumpScale as number | undefined) ?? 0.015;
+            }
             m.emissive.set('#000000');
             m.emissiveIntensity = 0;
+            m.needsUpdate = true;
           }
         });
       }
@@ -236,7 +267,21 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       }
 
       const isPartSel = isSelected && selectedPartId === partId;
-      if (ov?.color !== undefined || ov?.roughness !== undefined || ov?.metalness !== undefined || isPartSel) {
+      if (
+        ov?.color !== undefined ||
+        ov?.materialId !== undefined ||
+        ov?.roughness !== undefined ||
+        ov?.metalness !== undefined ||
+        isPartSel
+      ) {
+        const texPair =
+          ov?.materialId && ov.materialId.length > 0
+            ? getScaledTexturePair(ov.materialId, ov.uvScale ?? 1)
+            : null;
+        const preset =
+          ov?.materialId && ov.materialId.length > 0
+            ? findMaterialPreset(ov.materialId)
+            : null;
         obj.traverse((child) => {
           if (child instanceof THREE.Mesh) {
             const mats = Array.isArray(child.material) ? child.material : [child.material];
@@ -245,13 +290,32 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
                 m instanceof THREE.MeshStandardMaterial ||
                 m instanceof THREE.MeshPhysicalMaterial
               ) {
-                if (ov?.color) m.color.set(ov.color);
+                if (ov?.materialId === '') {
+                  m.map = null;
+                  m.bumpMap = null;
+                } else if (texPair) {
+                  m.map = texPair.map;
+                  m.bumpMap = texPair.bumpMap;
+                  m.bumpScale = ov?.bumpScale ?? preset?.bumpScale ?? 0.015;
+                }
+                if (ov?.color) {
+                  const tint =
+                    texPair &&
+                    preset &&
+                    ov.color.toLowerCase() === preset.baseColor.toLowerCase()
+                      ? '#ffffff'
+                      : ov.color;
+                  m.color.set(tint);
+                } else if (texPair) {
+                  m.color.set('#ffffff');
+                }
                 if (ov?.roughness !== undefined) m.roughness = ov.roughness;
                 if (ov?.metalness !== undefined) m.metalness = ov.metalness;
                 if (isPartSel) {
                   m.emissive.set('#312e81');
                   m.emissiveIntensity = 0.35;
                 }
+                m.needsUpdate = true;
               }
             });
           }
@@ -338,12 +402,17 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       scale={[sx, sy, sz]}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
+        if (isPainting) {
+          const hitPartId = findNearestPartId(e.object);
+          onSelect(item.id, hitPartId, false);
+          return;
+        }
         // 單擊預設選取整個匯入模型（確保 3D 位移/比例/旋轉同步至 2D）；雙擊或從右側清單點選才進入單一子組件編輯
         onSelect(item.id, null, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
       }}
       onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
-        const hitPartId = e.object?.userData?.partId as string | undefined;
+        const hitPartId = findNearestPartId(e.object);
         if (hitPartId) {
           onSelect(item.id, hitPartId, false);
         }

@@ -1857,6 +1857,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       isSelected={model.id === selectedModelId}
                       selectedPartId={selectedPartId}
                       wireframe={isWireframe}
+                      isPainting={Boolean(pendingMaterialPaint)}
                       onRegisterObject={registerObject}
                       onPartsDetected={(id, parts) =>
                         onUpdateModel(id, { parts })

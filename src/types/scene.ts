@@ -910,6 +910,9 @@ export interface ModelPartInfo {
 export interface ModelPartOverride {
   visible?: boolean;
   color?: string;
+  materialId?: string;
+  uvScale?: number;
+  bumpScale?: number;
   roughness?: number;
   metalness?: number;
   positionOffset?: [number, number, number];

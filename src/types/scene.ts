@@ -927,6 +927,9 @@ export interface ImportedModelItem {
   position: Point2D;
   rotationDeg: number;
   scale: number;
+  scaleX?: number;
+  scaleY?: number;
+  scaleZ?: number;
   widthM: number;
   depthM: number;
   heightM: number;

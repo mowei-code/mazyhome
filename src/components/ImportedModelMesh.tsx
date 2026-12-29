@@ -323,6 +323,9 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
   if (!loadedScene || item.hidden) return null;
 
   const rotY = (-item.rotationDeg * Math.PI) / 180;
+  const sx = item.scaleX ?? item.scale ?? 1;
+  const sy = item.scaleY ?? item.scale ?? 1;
+  const sz = item.scaleZ ?? item.scale ?? 1;
 
   return (
     <group
@@ -331,7 +334,7 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       userData={{ animations: clips }}
       position={[item.position.x, floorTopY, item.position.y]}
       rotation={[0, rotY, 0]}
-      scale={[item.scale, item.scale, item.scale]}
+      scale={[sx, sy, sz]}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
         const hitPartId = e.object?.userData?.partId as string | undefined;
@@ -343,13 +346,13 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
         <mesh
           name="__selection-helper__"
           userData={{ isExportHelper: true }}
-          position={[0, item.heightM / (2 * item.scale), 0]}
+          position={[0, item.heightM / 2, 0]}
         >
           <boxGeometry
             args={[
-              item.widthM / item.scale + 0.08,
-              item.heightM / item.scale + 0.08,
-              item.depthM / item.scale + 0.08,
+              item.widthM + 0.08 / Math.max(0.05, sx),
+              item.heightM + 0.08 / Math.max(0.05, sy),
+              item.depthM + 0.08 / Math.max(0.05, sz),
             ]}
           />
           <meshStandardMaterial

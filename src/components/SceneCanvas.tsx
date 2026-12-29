@@ -1370,11 +1370,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           },
         });
       } else {
-        const avgScale =
-          (activeGizmoTarget.scale.x +
-            activeGizmoTarget.scale.y +
-            activeGizmoTarget.scale.z) /
-          3;
+        const sx = Math.max(0.01, Number(activeGizmoTarget.scale.x.toFixed(3)));
+        const sy = Math.max(0.01, Number(activeGizmoTarget.scale.y.toFixed(3)));
+        const sz = Math.max(0.01, Number(activeGizmoTarget.scale.z.toFixed(3)));
+        const avgScale = (sx + sy + sz) / 3;
         const yaw = getYawFromQuaternion(activeGizmoTarget.quaternion);
         onUpdateModel(model.id, {
           position: {
@@ -1383,6 +1382,9 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           },
           rotationDeg: Math.round((-yaw * 180) / Math.PI),
           scale: Math.max(0.01, Number(avgScale.toFixed(3))),
+          scaleX: sx,
+          scaleY: sy,
+          scaleZ: sz,
         });
       }
       return;

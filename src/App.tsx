@@ -4,6 +4,7 @@ import { Canvas2DEditor } from './components/Canvas2DEditor';
 import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
 import type { TourConfig } from './components/TourController';
+import type { PendingMaterialPaint } from './utils/toolCursors';
 import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
@@ -282,6 +283,8 @@ export function App() {
     useState<CirculationPreset | null>(null);
   const [pendingFurniturePreset, setPendingFurniturePreset] =
     useState<FurniturePreset | null>(null);
+  const [pendingMaterialPaint, setPendingMaterialPaint] =
+    useState<PendingMaterialPaint | null>(null);
 
   const [activeTool, setActiveTool] = useState<DrawTool>('select');
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -969,12 +972,11 @@ export function App() {
       setOpenings((prev) => [...prev, newOpening]);
       setSelectedId(null);
       setSelectedOpeningId(newOpening.id);
-      setPendingOpeningPreset(null);
-      setActiveTool('select');
+      // 保留 pendingOpeningPreset，讓使用者可持續在牆上點選放置，直到右鍵或 Esc 取消
       setStatusMessage(
         isEnRef.current
-          ? `Cut opening and placed "${translateLabel(preset.label, 'en-US')}"`
-          : `已於牆體挖洞並放置「${newOpening.name}」`
+          ? `Placed "${translateLabel(preset.label, 'en-US')}" (Click next wall or Right-click/Esc to stop)`
+          : `已放置「${newOpening.name}」（可繼續點擊其他牆體放置，按右鍵或 Esc 取消）`
       );
     },
     [openings]
@@ -1310,8 +1312,7 @@ export function App() {
       setSelectedId(null);
       setSelectedOpeningId(null);
       setSelectedCirculationId(newItem.id);
-      setPendingCirculationPreset(null);
-      setActiveTool('select');
+      // 保留 pendingCirculationPreset，讓使用者可持續放置，直到右鍵或 Esc 取消
 
       // 若上層樓層尚無樓板，自動生成上層樓板以即時呈現樓梯井/電梯井開孔
       const upperFloor = floors[floorIdx + 1];
@@ -1398,15 +1399,90 @@ export function App() {
       setSelectedOpeningId(null);
       setSelectedCirculationId(null);
       setSelectedFurnitureId(newFur.id);
-      setPendingFurniturePreset(null);
-      setActiveTool('select');
+      // 保留 pendingFurniturePreset，讓使用者可持續擺放，直到右鍵或 Esc 取消
       setStatusMessage(
         isEnRef.current
-          ? `Placed "${translateLabel(preset.label, 'en-US')}"`
-          : `已擺放「${newFur.name}」`
+          ? `Placed "${translateLabel(preset.label, 'en-US')}" (Click to place more, Right-click/Esc to stop)`
+          : `已擺放「${newFur.name}」（可繼續點擊擺放，按右鍵或 Esc 取消）`
       );
     },
     [activeFloorId, furnitures]
+  );
+
+  const handlePaintShape = useCallback(
+    (shapeId: string) => {
+      if (!pendingMaterialPaint) return;
+      const paint = pendingMaterialPaint;
+      const applyPatch = (s: Shape2DItem): Partial<Shape2DItem> => {
+        if (paint.materialId) {
+          return {
+            materialId: paint.materialId,
+            color: paint.color ?? s.color,
+            roughness: paint.roughness ?? s.roughness,
+            metalness: paint.metalness ?? s.metalness,
+            bumpScale: paint.bumpScale ?? s.bumpScale,
+            materialKind: paint.materialKind ?? s.materialKind,
+          };
+        }
+        return { color: paint.color ?? s.color };
+      };
+
+      // 若目前為多選／全選狀態，且點擊到的物件屬於已選取集合，則全部已選取物件一起同步變色／換材質
+      const multiSet = new Set(selectedIds);
+      const isBatchTarget = multiSet.size > 1 && multiSet.has(shapeId);
+      const targetIds = isBatchTarget ? multiSet : new Set([shapeId]);
+
+      replaceCurrentShapes((curr) =>
+        curr.map((s) => (targetIds.has(s.id) ? { ...s, ...applyPatch(s) } : s))
+      );
+
+      setStatusMessage(
+        isEnRef.current
+          ? isBatchTarget
+            ? `Applied "${paint.label}" to ${targetIds.size} selected objects`
+            : `Applied "${paint.label}"`
+          : isBatchTarget
+            ? `已將「${paint.label}」統一套用至 ${targetIds.size} 個已選取物件`
+            : `已將「${paint.label}」套用至物件（可繼續點選其他物件，右鍵/Esc 取消）`
+      );
+    },
+    [pendingMaterialPaint, selectedIds, replaceCurrentShapes]
+  );
+
+  const handlePaintModelPart = useCallback(
+    (modelId: string, partId: string | null) => {
+      if (!pendingMaterialPaint) return;
+      const paint = pendingMaterialPaint;
+      const model = importedModels.find((m) => m.id === modelId);
+      if (!model) return;
+      const targetPartIds = partId
+        ? [partId]
+        : (model.parts ?? []).map((p) => p.id);
+      if (targetPartIds.length === 0) return;
+
+      const prevAll = model.partOverrides ?? {};
+      const nextOverrides = { ...prevAll };
+      for (const pid of targetPartIds) {
+        const prevPart = nextOverrides[pid] ?? {};
+        nextOverrides[pid] = {
+          ...prevPart,
+          ...(paint.color ? { color: paint.color } : {}),
+          ...(paint.roughness !== undefined ? { roughness: paint.roughness } : {}),
+          ...(paint.metalness !== undefined ? { metalness: paint.metalness } : {}),
+        };
+      }
+      setImportedModels((prev) =>
+        prev.map((m) =>
+          m.id === modelId ? { ...m, partOverrides: nextOverrides } : m
+        )
+      );
+      setStatusMessage(
+        isEnRef.current
+          ? `Applied "${paint.label}" to ${model.name}`
+          : `已將「${paint.label}」套用至「${model.name}」`
+      );
+    },
+    [pendingMaterialPaint, importedModels, setImportedModels]
   );
 
   const handleUpdateFurniture = useCallback(
@@ -2975,6 +3051,9 @@ export function App() {
             onCancelPendingOpening={() => setPendingOpeningPreset(null)}
             onCancelPendingCirculation={() => setPendingCirculationPreset(null)}
             onCancelPendingFurniture={() => setPendingFurniturePreset(null)}
+            pendingMaterialPaint={pendingMaterialPaint}
+            onPaintShape={handlePaintShape}
+            onCancelMaterialPaint={() => setPendingMaterialPaint(null)}
             onPlaceOpening={handlePlaceOpening}
             onPlaceCirculation={handlePlaceCirculation}
             onPlaceFurniture={handlePlaceFurniture}
@@ -3131,6 +3210,10 @@ export function App() {
             showLightHelpers={showLightHelpers}
             gizmoModeSignal={gizmoModeSignal}
             tourConfig={tourConfig}
+            pendingMaterialPaint={pendingMaterialPaint}
+            onPaintShape={handlePaintShape}
+            onPaintModelPart={handlePaintModelPart}
+            onCancelMaterialPaint={() => setPendingMaterialPaint(null)}
             showGrid={showGrid}
             showAxes={showAxes}
             lightConfig={lightConfig}
@@ -3365,6 +3448,7 @@ export function App() {
           onSelectOpeningPreset={(preset) => {
             setPendingCirculationPreset(null);
             setPendingFurniturePreset(null);
+            setPendingMaterialPaint(null);
             setPendingOpeningPreset(preset);
             if (preset) {
               setStatusMessage(
@@ -3377,6 +3461,7 @@ export function App() {
           onSelectCirculationPreset={(preset) => {
             setPendingOpeningPreset(null);
             setPendingFurniturePreset(null);
+            setPendingMaterialPaint(null);
             setPendingCirculationPreset(preset);
             if (preset) {
               setStatusMessage(
@@ -3389,12 +3474,27 @@ export function App() {
           onSelectFurniturePreset={(preset) => {
             setPendingOpeningPreset(null);
             setPendingCirculationPreset(null);
+            setPendingMaterialPaint(null);
             setPendingFurniturePreset(preset);
             if (preset) {
               setStatusMessage(
                 isEnRef.current
                   ? `Selected "${translateLabel(preset.label, 'en-US')}": click left canvas to place (auto-aligns to walls)`
                   : `已選擇「${preset.label}」，請點擊左側畫布擺放（靠近牆體自動對齊）`
+              );
+            }
+          }}
+          pendingMaterialPaint={pendingMaterialPaint}
+          onSelectMaterialPaint={(paint) => {
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(null);
+            setPendingFurniturePreset(null);
+            setPendingMaterialPaint(paint);
+            if (paint) {
+              setStatusMessage(
+                isEnRef.current
+                  ? `Paint brush "${paint.label}": click 2D/3D objects to apply (Right-click or Esc to cancel)`
+                  : `油漆刷「${paint.label}」：請點選 2D / 3D 物件上色（可連續點擊，右鍵或 Esc 取消）`
               );
             }
           }}

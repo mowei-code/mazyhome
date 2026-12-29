@@ -2,6 +2,13 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Compass2DOverlay } from './Compass2DOverlay';
 import type { SolidBooleanOp } from '../utils/solidBoolean';
 import {
+  getCirculationCursor,
+  getFurnitureCursor,
+  getOpeningCursor,
+  getPaintBrushCursor,
+  type PendingMaterialPaint,
+} from '../utils/toolCursors';
+import {
   ArrowDownToLine,
   ArrowLeftRight,
   ArrowUpDown,
@@ -151,6 +158,9 @@ interface Canvas2DEditorProps {
   onCancelPendingOpening: () => void;
   onCancelPendingCirculation: () => void;
   onCancelPendingFurniture: () => void;
+  pendingMaterialPaint?: PendingMaterialPaint | null;
+  onPaintShape?: (shapeId: string) => void;
+  onCancelMaterialPaint?: () => void;
   onPlaceOpening: (preset: OpeningPreset, snap: WallSnapResult) => void;
   onPlaceCirculation: (
     preset: CirculationPreset,
@@ -459,6 +469,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   onCancelPendingOpening,
   onCancelPendingCirculation,
   onCancelPendingFurniture,
+  pendingMaterialPaint = null,
+  onPaintShape,
+  onCancelMaterialPaint,
   onPlaceOpening,
   onPlaceCirculation,
   onPlaceFurniture,
@@ -881,6 +894,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        if (pendingMaterialPaint) {
+          onCancelMaterialPaint?.();
+          return;
+        }
         if (pendingOpeningPreset) {
           onCancelPendingOpening();
           setPendingWallSnap(null);
@@ -913,8 +930,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     activeTool,
     polyPoints,
     isDirectWall,
+    pendingMaterialPaint,
+    onCancelMaterialPaint,
     pendingOpeningPreset,
     onCancelPendingOpening,
+    pendingCirculationPreset,
+    onCancelPendingCirculation,
+    pendingFurniturePreset,
+    onCancelPendingFurniture,
     onCreateShape,
   ]);
 
@@ -2350,6 +2373,21 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       }, 500);
     }
 
+    // 0. 油漆刷上色／更換材質模式：點選 2D 物件直接套用（不移動物件，未取消前可連續點擊）
+    if (pendingMaterialPaint && onPaintShape) {
+      const hit = [...activeFloorShapes].reverse().find((s) => {
+        if (s.isWall && s.isOpenPath) {
+          const tol = Math.max(0.18, (s.wallThickness ?? 0.15) / 2 + 0.1);
+          return isPointNearPolyline(rawWorld, s.points, tol);
+        }
+        return isPointInPolygon(rawWorld, s.points);
+      });
+      if (hit) {
+        onPaintShape(hit.id);
+      }
+      return;
+    }
+
     // 1. 門窗放置模式：按下當下即時計算吸附位置（支援 iPad 無 hover 直接點擊牆體放置）
     if (pendingOpeningPreset) {
       const immediateSnap =
@@ -3303,9 +3341,28 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     }
   };
 
-  /** 滑鼠右鍵：先檢查是否點擊到頂點刪點，否則彈出物件功能選單 */
+  /** 滑鼠右鍵：若正處於油漆刷或連續放置模式則先取消；否則檢查删點或彈出選單 */
   const handleContextMenu = (e: React.MouseEvent<HTMLCanvasElement>) => {
     e.preventDefault();
+    if (pendingMaterialPaint) {
+      onCancelMaterialPaint?.();
+      return;
+    }
+    if (pendingOpeningPreset) {
+      onCancelPendingOpening();
+      setPendingWallSnap(null);
+      return;
+    }
+    if (pendingCirculationPreset) {
+      onCancelPendingCirculation();
+      setPendingCircPreview(null);
+      return;
+    }
+    if (pendingFurniturePreset) {
+      onCancelPendingFurniture();
+      setPendingFurniturePreview(null);
+      return;
+    }
     const { sx, sy, rawWorld } = getCoords(e);
 
     if (activeTool === 'select' && selectedId) {
@@ -3368,11 +3425,27 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         }}
         onDoubleClick={handleDoubleClick}
         onContextMenu={handleContextMenu}
+        style={{
+          cursor: isPanning
+            ? 'grabbing'
+            : pendingMaterialPaint
+              ? getPaintBrushCursor(pendingMaterialPaint.color)
+              : pendingOpeningPreset
+                ? getOpeningCursor()
+                : pendingCirculationPreset
+                  ? getCirculationCursor(pendingCirculationPreset.type === 'elevator')
+                  : pendingFurniturePreset
+                    ? getFurnitureCursor()
+                    : undefined,
+        }}
         className={`block h-full w-full touch-none ${
           isPanning
             ? 'cursor-grabbing'
-            : pendingOpeningPreset
-              ? 'cursor-cell'
+            : pendingMaterialPaint ||
+                pendingOpeningPreset ||
+                pendingCirculationPreset ||
+                pendingFurniturePreset
+              ? ''
               : activeTool === 'select'
                 ? 'cursor-default'
                 : 'cursor-crosshair'

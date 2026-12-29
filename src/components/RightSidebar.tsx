@@ -34,6 +34,7 @@ import { RoofCeilingTab } from './sidebar/RoofCeilingTab';
 import { StructureWallTab } from './sidebar/StructureWallTab';
 import { I18N, type AppLanguage } from '../utils/i18n';
 import type { TourConfig } from './TourController';
+import type { PendingMaterialPaint } from '../utils/toolCursors';
 
 export type SidebarTab =
   | 'structure'
@@ -105,6 +106,8 @@ interface RightSidebarProps {
   onStartDrawFloorZone: () => void;
   tourConfig: TourConfig;
   onChangeTourConfig: (patch: Partial<TourConfig>) => void;
+  pendingMaterialPaint?: PendingMaterialPaint | null;
+  onSelectMaterialPaint?: (paint: PendingMaterialPaint | null) => void;
 }
 
 /**
@@ -172,6 +175,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onStartDrawFloorZone,
   tourConfig,
   onChangeTourConfig,
+  pendingMaterialPaint = null,
+  onSelectMaterialPaint,
 }) => {
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const swipeStartRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
@@ -442,6 +447,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             }
             selectedPartId={selectedPartId}
             wallSettings={wallSettings}
+            pendingMaterialPaint={pendingMaterialPaint}
+            onSelectMaterialPaint={onSelectMaterialPaint}
             onUpdateShape={onUpdateShape}
             onUpdateModel={onUpdateModel}
             onChangeWallSettings={onChangeWallSettings}

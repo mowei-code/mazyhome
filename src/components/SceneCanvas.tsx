@@ -12,12 +12,9 @@ import {
   Scaling,
 } from 'lucide-react';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
-import {
-  TourController,
-  type ActiveElevatorHudInfo,
-  type TourConfig,
-} from './TourController';
+import { TourController, type ActiveElevatorHudInfo, type TourConfig } from './TourController';
 import type { ElevatorTourState } from './CirculationMesh';
+import { getPaintBrushCursor, type PendingMaterialPaint } from '../utils/toolCursors';
 import type {
   FloorLevel,
   FurnitureItem,
@@ -87,6 +84,10 @@ interface SceneCanvasProps {
   showLightHelpers?: boolean;
   gizmoModeSignal?: { mode: GizmoMode; nonce: number } | null;
   tourConfig?: TourConfig;
+  pendingMaterialPaint?: PendingMaterialPaint | null;
+  onPaintShape?: (shapeId: string) => void;
+  onPaintModelPart?: (modelId: string, partId: string | null) => void;
+  onCancelMaterialPaint?: () => void;
   showGrid: boolean;
   showAxes: boolean;
   lightConfig: LightConfig;
@@ -1084,6 +1085,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   showLightHelpers = true,
   gizmoModeSignal = null,
   tourConfig,
+  pendingMaterialPaint = null,
+  onPaintShape,
+  onPaintModelPart,
+  onCancelMaterialPaint,
   showGrid,
   showAxes,
   lightConfig,
@@ -1567,7 +1572,21 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   }, [floors, shapes]);
 
   return (
-    <div ref={containerRef} className="relative h-full w-full touch-none bg-slate-950">
+    <div
+      ref={containerRef}
+      className="relative h-full w-full touch-none bg-slate-950"
+      style={{
+        cursor: pendingMaterialPaint
+          ? getPaintBrushCursor(pendingMaterialPaint.color)
+          : undefined,
+      }}
+      onContextMenu={(e) => {
+        if (pendingMaterialPaint) {
+          e.preventDefault();
+          onCancelMaterialPaint?.();
+        }
+      }}
+    >
       <Canvas
         shadows
         dpr={[1, 2]}
@@ -1750,6 +1769,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       wireframe={isWireframe}
                       onRegisterObject={registerObject}
                       onSelect={(id, shiftKey) => {
+                        if (pendingMaterialPaint && onPaintShape) {
+                          onPaintShape(id);
+                          return;
+                        }
                         onSelectOpening(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);
@@ -1837,6 +1860,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                         onUpdateModel(id, { parts })
                       }
                       onSelect={(id, partId, shiftKey) => {
+                        if (pendingMaterialPaint && onPaintModelPart) {
+                          onPaintModelPart(id, partId ?? null);
+                          return;
+                        }
                         onSelectOpening(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);

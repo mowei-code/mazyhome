@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Palette, RotateCcw, Sliders, Sparkles } from 'lucide-react';
+import { Paintbrush, Palette, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
 import type {
   ImportedModelItem,
   MaterialKind,
@@ -12,12 +12,15 @@ import {
   type ProceduralMaterialPreset,
 } from '../../utils/proceduralMaterials';
 import { useLanguage } from '../../utils/i18n';
+import type { PendingMaterialPaint } from '../../utils/toolCursors';
 
 interface MaterialsTabProps {
   selectedShape: Shape2DItem | null;
   selectedModel: ImportedModelItem | null;
   selectedPartId: string | null;
   wallSettings: WallSettings;
+  pendingMaterialPaint?: PendingMaterialPaint | null;
+  onSelectMaterialPaint?: (paint: PendingMaterialPaint | null) => void;
   onUpdateShape: (id: string, patch: Partial<Shape2DItem>) => void;
   onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
   onChangeWallSettings: (patch: Partial<WallSettings>) => void;
@@ -72,6 +75,8 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
   selectedModel,
   selectedPartId,
   wallSettings,
+  pendingMaterialPaint = null,
+  onSelectMaterialPaint,
   onUpdateShape,
   onUpdateModel,
   onChangeWallSettings,
@@ -146,6 +151,21 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
       : 0.015;
 
   const applyColor = (color: string) => {
+    if (onSelectMaterialPaint) {
+      if (
+        pendingMaterialPaint &&
+        !pendingMaterialPaint.materialId &&
+        pendingMaterialPaint.color?.toLowerCase() === color.toLowerCase()
+      ) {
+        onSelectMaterialPaint(null);
+      } else {
+        onSelectMaterialPaint({
+          color,
+          label: color.toUpperCase(),
+        });
+      }
+      return;
+    }
     if (targetMode === 'shape' && selectedShape) {
       onUpdateShape(selectedShape.id, { color });
     } else if (targetMode === 'part' && selectedModel && selectedPartId) {
@@ -163,6 +183,25 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
   };
 
   const applyPreset = (preset: ProceduralMaterialPreset) => {
+    if (onSelectMaterialPaint) {
+      if (pendingMaterialPaint?.materialId === preset.id) {
+        onSelectMaterialPaint(null);
+      } else {
+        onSelectMaterialPaint({
+          materialId: preset.id,
+          color: preset.baseColor,
+          roughness: preset.defaultRoughness,
+          metalness: preset.metalness,
+          bumpScale: preset.bumpScale,
+          materialKind:
+            preset.id.includes('glass') || preset.metalness > 0.7
+              ? 'physical'
+              : 'standard',
+          label: translateLabel(preset.label),
+        });
+      }
+      return;
+    }
     if (targetMode === 'shape' && selectedShape) {
       onUpdateShape(selectedShape.id, {
         materialId: preset.id,
@@ -209,6 +248,32 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
 
   return (
     <div className="space-y-3 text-xs">
+      {/* 油漆刷上色模式提示列 */}
+      {pendingMaterialPaint && (
+        <div className="flex items-center justify-between gap-2 rounded-lg border border-sky-400/60 bg-sky-500/15 px-2.5 py-2 text-sky-200">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <Paintbrush className="h-3.5 w-3.5 shrink-0 text-sky-300" />
+            <div className="min-w-0">
+              <div className="truncate text-[11px] font-semibold">
+                {tr('油漆刷：', 'Brush: ')}
+                {pendingMaterialPaint.label}
+              </div>
+              <div className="text-[10px] opacity-80">
+                {tr('請點擊 2D / 3D 物件上色（右鍵/Esc 取消）', 'Click 2D/3D object to paint (Right-click/Esc cancel)')}
+              </div>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => onSelectMaterialPaint?.(null)}
+            className="shrink-0 rounded p-1 text-sky-200 hover:bg-sky-500/25"
+            title={tr('取消油漆刷', 'Cancel Brush')}
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      )}
+
       {/* 目前著色目標指示 */}
       <div className="flex items-center justify-between rounded-lg border border-indigo-500/40 bg-indigo-950/25 px-2.5 py-2">
         <div className="min-w-0">
@@ -310,7 +375,9 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
 
         <div className="grid max-h-56 grid-cols-2 gap-1.5 overflow-y-auto pr-0.5">
           {filteredMaterials.map((preset) => {
-            const isSelected = currentMaterialId === preset.id;
+            const isBrushSelected =
+              pendingMaterialPaint?.materialId === preset.id;
+            const isSelected = isBrushSelected || currentMaterialId === preset.id;
             return (
               <button
                 key={preset.id}

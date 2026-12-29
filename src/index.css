@@ -130,6 +130,12 @@ html[data-theme='light'] .text-amber-300 {
   color: #b45309 !important;
 }
 
+html[data-theme='light'] .text-yellow-100,
+html[data-theme='light'] .text-yellow-200,
+html[data-theme='light'] .text-yellow-300 {
+  color: #a16207 !important;
+}
+
 html[data-theme='light'] .text-rose-200,
 html[data-theme='light'] .text-rose-300 {
   color: #be123c !important;

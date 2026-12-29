@@ -427,6 +427,17 @@ export const TourController: React.FC<TourControllerProps> = ({
     const isMoving =
       config.motionMode === 'walk' && (moveForward !== 0 || moveRight !== 0);
 
+    // 環視模式：鍵盤 A/D 左右旋轉視角、W/S 上下抬頭低頭看天花板與地板（同時支援滑鼠拖曳）
+    if (config.motionMode === 'look' && (moveForward !== 0 || moveRight !== 0)) {
+      const lookSpeed = 1.65; // 弧度/秒
+      yawRef.current -= moveRight * lookSpeed * dt;
+      pitchRef.current = THREE.MathUtils.clamp(
+        pitchRef.current + moveForward * lookSpeed * 0.75 * dt,
+        -Math.PI / 2.4,
+        Math.PI / 2.4
+      );
+    }
+
     if (isMoving) {
       const speed = 2.6; // 公尺/秒
       const yaw = yawRef.current;
@@ -655,23 +666,42 @@ export const TourController: React.FC<TourControllerProps> = ({
       if (orbitRef.current) {
         orbitRef.current.target.copy(lookAtPos);
       }
-    } else if (config.motionMode === 'walk') {
-      // 第三人稱走路：攝影機跟隨在透明人體後方並朝向前方
+    } else if (config.perspective === 'third-person') {
+      // 第三人稱（走路與環視皆繞著透明人體平滑跟隨／360° 環視）
       const followDist = 3.3;
-      const camPos = new THREE.Vector3(
-        posRef.current.x - lookDir.x * followDist,
-        Math.max(0.4, posRef.current.y + 1.75 - lookDir.y * followDist * 0.6),
-        posRef.current.z - lookDir.z * followDist
-      );
-      const focus = new THREE.Vector3(
-        posRef.current.x,
-        posRef.current.y + 1.25,
-        posRef.current.z
-      );
-      camera.position.lerp(camPos, Math.min(1, dt * 10));
-      camera.lookAt(focus);
-      if (orbitRef.current) {
-        orbitRef.current.target.copy(focus);
+      if (config.motionMode === 'walk') {
+        const camPos = new THREE.Vector3(
+          posRef.current.x - lookDir.x * followDist,
+          Math.max(0.4, posRef.current.y + 1.75 - lookDir.y * followDist * 0.6),
+          posRef.current.z - lookDir.z * followDist
+        );
+        const focus = new THREE.Vector3(
+          posRef.current.x,
+          posRef.current.y + 1.25,
+          posRef.current.z
+        );
+        camera.position.lerp(camPos, Math.min(1, dt * 10));
+        camera.lookAt(focus);
+        if (orbitRef.current) {
+          orbitRef.current.target.copy(focus);
+        }
+      } else if (orbitRef.current) {
+        // 第三人稱環視：若用 WASD 環視則同步轉動攝影機，並保持 OrbitControls 焦點在人體身上
+        const focus = new THREE.Vector3(
+          posRef.current.x,
+          posRef.current.y + 1.25,
+          posRef.current.z
+        );
+        orbitRef.current.target.lerp(focus, Math.min(1, dt * 10));
+        if (moveForward !== 0 || moveRight !== 0) {
+          const camPos = new THREE.Vector3(
+            posRef.current.x - lookDir.x * followDist,
+            Math.max(0.4, posRef.current.y + 1.75 - lookDir.y * followDist * 0.6),
+            posRef.current.z - lookDir.z * followDist
+          );
+          camera.position.lerp(camPos, Math.min(1, dt * 10));
+        }
+        orbitRef.current.update();
       }
     }
   });

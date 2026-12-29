@@ -714,8 +714,12 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
 
           <p className="rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 text-[10px] leading-relaxed text-slate-400">
             {isEn
-              ? 'WASD: Walk front/back/left/right · Drag: Look around. Approaching doors opens them automatically; entering elevators opens & rides up/down; walking onto stairs climbs up/down.'
-              : '鍵盤 WASD 操控前後左右 · 滑鼠拖曳旋轉視角。靠近門會自動打開；走進電梯會開門並自動升降；走上樓梯可上下樓層。'}
+              ? tourConfig.motionMode === 'look'
+                ? 'Look Mode: Drag mouse or press A/D (turn left/right) & W/S (look up/down) to inspect 360°.'
+                : 'Walk Mode: WASD to move · Drag mouse to turn. Doors open automatically; elevators show floor buttons; stairs climb up/down.'
+              : tourConfig.motionMode === 'look'
+                ? '環視模式：滑鼠拖曳，或按鍵盤 A/D 左右轉頭、W/S 上下抬頭低頭環視四周。'
+                : '走路模式：鍵盤 WASD 前後左右行走 · 滑鼠拖曳轉向。靠近門自動打開；進電梯可選樓層；走上樓梯可上下樓。'}
           </p>
         </div>
       </SubMenuCard>

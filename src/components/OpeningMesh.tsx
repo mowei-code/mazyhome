@@ -1,5 +1,6 @@
-import React from 'react';
-import type { ThreeEvent } from '@react-three/fiber';
+import React, { useRef } from 'react';
+import * as THREE from 'three';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { OpeningItem, Shape2DItem } from '../types/scene';
 import { getOpeningWorldPose } from '../utils/openingPlacement';
 
@@ -7,6 +8,7 @@ interface OpeningMeshProps {
   opening: OpeningItem;
   wall: Shape2DItem;
   isSelected: boolean;
+  isTourOpen?: boolean;
   onSelect: (id: string) => void;
 }
 
@@ -18,19 +20,69 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
   opening,
   wall,
   isSelected,
+  isTourOpen = false,
   onSelect,
 }) => {
+  const openProgressRef = useRef(0);
+  const singleLeafRef = useRef<THREE.Group>(null);
+  const doubleLeftRef = useRef<THREE.Group>(null);
+  const doubleRightRef = useRef<THREE.Group>(null);
+  const slidingLeftRef = useRef<THREE.Mesh>(null);
+  const slidingRightRef = useRef<THREE.Mesh>(null);
+  const foldingRef = useRef<THREE.Group>(null);
+
   const pose = getOpeningWorldPose(opening, wall);
+  const w = opening.widthCm / 100;
+  const frameThick = 0.05;
+
+  useFrame((_, delta) => {
+    const target = isTourOpen ? 1 : 0;
+    openProgressRef.current = THREE.MathUtils.lerp(
+      openProgressRef.current,
+      target,
+      Math.min(1, delta * 6)
+    );
+    const p = openProgressRef.current;
+
+    if (opening.type === 'single-door' && singleLeafRef.current) {
+      const swingSign =
+        (opening.swingHinge === 'left' ? 1 : -1) *
+        (opening.swingSide === 'inward' ? -1 : 1);
+      const baseAngle = swingSign * (Math.PI / 7);
+      const openAngle = swingSign * (Math.PI / 2);
+      singleLeafRef.current.rotation.y = THREE.MathUtils.lerp(baseAngle, openAngle, p);
+    } else if (opening.type === 'double-door') {
+      const openAngle = Math.PI * 0.48;
+      if (doubleLeftRef.current) {
+        doubleLeftRef.current.rotation.y = THREE.MathUtils.lerp(0, openAngle, p);
+      }
+      if (doubleRightRef.current) {
+        doubleRightRef.current.rotation.y = THREE.MathUtils.lerp(0, -openAngle, p);
+      }
+    } else if (opening.type === 'sliding-door') {
+      const leafW = Math.max(0.25, (w - frameThick * 2) * 0.54);
+      const innerHalf = (w - frameThick * 2) / 2;
+      if (slidingLeftRef.current) {
+        slidingLeftRef.current.position.x =
+          -innerHalf + leafW / 2 - p * (leafW * 0.72);
+      }
+      if (slidingRightRef.current) {
+        slidingRightRef.current.position.x =
+          innerHalf - leafW / 2 + p * (leafW * 0.72);
+      }
+    } else if (opening.type === 'folding-door' && foldingRef.current) {
+      foldingRef.current.scale.x = THREE.MathUtils.lerp(1, 0.22, p);
+    }
+  });
+
   if (!pose) return null;
 
   // 純牆體開孔無實體門窗框
   if (opening.type === 'wall-opening') return null;
 
-  const w = opening.widthCm / 100;
   const h = opening.heightCm / 100;
   const sill = opening.sillHeightCm / 100;
   const t = pose.wallThickness + 0.02;
-  const frameThick = 0.05;
 
   const handleClick = (e: ThreeEvent<MouseEvent>) => {
     e.stopPropagation();
@@ -82,7 +134,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         const swingAngle = swingSign * (Math.PI / 7);
 
         return (
-          <group position={[hingeX, leafH / 2, 0]} rotation={[0, swingAngle, 0]} name="門扇軸心">
+          <group ref={singleLeafRef} position={[hingeX, leafH / 2, 0]} rotation={[0, swingAngle, 0]} name="門扇軸心">
             <mesh
               position={[opening.swingHinge === 'left' ? leafW / 2 : -leafW / 2, 0, 0]}
               castShadow
@@ -109,28 +161,33 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         );
       })()}
 
-      {/* 雙開門（雙扇木門微縫 + 門把） */}
+      {/* 雙開門（雙扇木門微縫 + 門把，導覽時可自動推開） */}
       {opening.type === 'double-door' && (() => {
         const leafW = Math.max(0.2, (w - frameThick * 2) / 2);
         const leafH = Math.max(0.2, h - frameThick);
+        const innerW = Math.max(0.4, w - frameThick * 2);
         return (
           <group name="雙開門扇">
-            <mesh position={[-leafW / 2 - 0.005, leafH / 2, 0]} castShadow receiveShadow>
-              <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
-              <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
-            </mesh>
-            <mesh position={[leafW / 2 + 0.005, leafH / 2, 0]} castShadow receiveShadow>
-              <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
-              <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
-            </mesh>
-            <mesh position={[-0.08, leafH * 0.46, 0.035]} castShadow>
-              <sphereGeometry args={[0.022, 10, 10]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
-            </mesh>
-            <mesh position={[0.08, leafH * 0.46, 0.035]} castShadow>
-              <sphereGeometry args={[0.022, 10, 10]} />
-              <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
-            </mesh>
+            <group ref={doubleLeftRef} position={[-innerW / 2, leafH / 2, 0]}>
+              <mesh position={[leafW / 2, 0, 0]} castShadow receiveShadow>
+                <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
+                <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+              </mesh>
+              <mesh position={[leafW - 0.08, -0.04, 0.035]} castShadow>
+                <sphereGeometry args={[0.022, 10, 10]} />
+                <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
+              </mesh>
+            </group>
+            <group ref={doubleRightRef} position={[innerW / 2, leafH / 2, 0]}>
+              <mesh position={[-leafW / 2, 0, 0]} castShadow receiveShadow>
+                <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
+                <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+              </mesh>
+              <mesh position={[-leafW + 0.08, -0.04, 0.035]} castShadow>
+                <sphereGeometry args={[0.022, 10, 10]} />
+                <meshStandardMaterial color="#e2e8f0" roughness={0.25} metalness={0.85} />
+              </mesh>
+            </group>
           </group>
         );
       })()}
@@ -142,7 +199,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         return (
           <group name="推拉門扇">
             {/* 後軌左門扇 */}
-            <mesh position={[-(w - frameThick * 2) / 2 + leafW / 2, leafH / 2, -0.025]} castShadow>
+            <mesh ref={slidingLeftRef} position={[-(w - frameThick * 2) / 2 + leafW / 2, leafH / 2, -0.025]} castShadow>
               <boxGeometry args={[leafW, leafH, 0.026]} />
               <meshPhysicalMaterial
                 color="#bae6fd"
@@ -154,7 +211,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
               />
             </mesh>
             {/* 前軌右門扇 */}
-            <mesh position={[(w - frameThick * 2) / 2 - leafW / 2, leafH / 2, 0.025]} castShadow>
+            <mesh ref={slidingRightRef} position={[(w - frameThick * 2) / 2 - leafW / 2, leafH / 2, 0.025]} castShadow>
               <boxGeometry args={[leafW, leafH, 0.026]} />
               <meshPhysicalMaterial
                 color="#bae6fd"
@@ -186,7 +243,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         const panelW = innerW / panels;
         const foldAngle = Math.PI / 11;
         return (
-          <group name="摺疊門扇">
+          <group ref={foldingRef} name="摺疊門扇">
             {Array.from({ length: panels }, (_, i) => {
               const cx = -innerW / 2 + panelW * (i + 0.5);
               const sign = i % 2 === 0 ? 1 : -1;

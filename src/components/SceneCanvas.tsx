@@ -12,6 +12,12 @@ import {
   Scaling,
 } from 'lucide-react';
 import { Brush, Evaluator, SUBTRACTION } from 'three-bvh-csg';
+import {
+  TourController,
+  type ActiveElevatorHudInfo,
+  type TourConfig,
+} from './TourController';
+import type { ElevatorTourState } from './CirculationMesh';
 import type {
   FloorLevel,
   FurnitureItem,
@@ -80,6 +86,7 @@ interface SceneCanvasProps {
   selectedIds?: string[];
   showLightHelpers?: boolean;
   gizmoModeSignal?: { mode: GizmoMode; nonce: number } | null;
+  tourConfig?: TourConfig;
   showGrid: boolean;
   showAxes: boolean;
   lightConfig: LightConfig;
@@ -1076,6 +1083,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   selectedIds = [],
   showLightHelpers = true,
   gizmoModeSignal = null,
+  tourConfig,
   showGrid,
   showAxes,
   lightConfig,
@@ -1103,6 +1111,17 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   const compassRef = useRef<HTMLDivElement>(null);
   const pendingOrbitDeltaRef = useRef({ yaw: 0, pitch: 0 });
   const objectRegistryRef = useRef<Map<string, THREE.Object3D>>(new Map());
+  const [tourOpenDoorIds, setTourOpenDoorIds] = useState<Set<string>>(() => new Set());
+  const [elevatorTourStates, setElevatorTourStates] = useState<
+    Record<string, ElevatorTourState>
+  >({});
+  const [activeElevatorHud, setActiveElevatorHud] =
+    useState<ActiveElevatorHudInfo | null>(null);
+  const [targetElevatorFloorSignal, setTargetElevatorFloorSignal] = useState<{
+    elevatorId: string;
+    offsetY: number;
+    nonce: number;
+  } | null>(null);
 
   const [gizmoMode, setGizmoMode] = useState<GizmoMode>('translate');
   const [isWireframe, setIsWireframe] = useState(false);
@@ -1769,6 +1788,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       opening={opening}
                       wall={wall}
                       isSelected={opening.id === selectedOpeningId}
+                      isTourOpen={tourOpenDoorIds.has(opening.id)}
                       onSelect={(id) => {
                         onSelectShape(null);
                         onSelectCirculation(null);
@@ -1857,6 +1877,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                 floors={floors}
                 isSelected={item.id === selectedCirculationId}
                 wireframe={isWireframe}
+                elevatorTourState={elevatorTourStates[item.id]}
                 onRegisterObject={registerObject}
                 onSelect={(id) => {
                   onSelectShape(null);
@@ -1870,8 +1891,25 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           })}
         </group>
 
+        {/* 3D 導覽透明人體模型與門／電梯／樓梯互動控制（置於 export-root 之外） */}
+        {tourConfig && (
+          <TourController
+            config={tourConfig}
+            floors={floors}
+            shapes={shapes}
+            openings={openings}
+            circulations={circulations}
+            exportRootRef={exportRootRef}
+            orbitRef={orbitRef}
+            targetElevatorFloorSignal={targetElevatorFloorSignal}
+            onOpenDoorsChange={setTourOpenDoorIds}
+            onElevatorStatesChange={setElevatorTourStates}
+            onActiveElevatorHudChange={setActiveElevatorHud}
+          />
+        )}
+
         {/* 3D 變形軸桿 Gizmo（置於 export-root 之外，匯出時絕對不會被包含） */}
-        {activeGizmoTarget && gizmoMode !== 'none' && (
+        {activeGizmoTarget && gizmoMode !== 'none' && !tourConfig?.active && (
           <TransformControls
             object={activeGizmoTarget}
             mode={gizmoMode}
@@ -1888,6 +1926,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         <OrbitControls
           ref={orbitRef}
           makeDefault
+          enabled={
+            !tourConfig?.active ||
+            (tourConfig.perspective === 'third-person' &&
+              tourConfig.motionMode === 'look')
+          }
           enableDamping
           dampingFactor={0.08}
           touches={{
@@ -1898,6 +1941,43 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           maxPolarAngle={Math.PI - 0.05}
         />
       </Canvas>
+
+      {/* 進入電梯時自動彈出的樓層選擇 HUD（由上到下排列，支援滑鼠與觸控點擊） */}
+      {tourConfig?.active && activeElevatorHud && (
+        <div
+          className="absolute right-4 top-1/2 z-30 flex -translate-y-1/2 flex-col gap-1.5 rounded-2xl border border-sky-400/50 bg-slate-900/90 p-2.5 shadow-2xl backdrop-blur-md"
+          onPointerDown={(e) => e.stopPropagation()}
+        >
+          <div className="border-b border-slate-700/80 pb-1 text-center text-[10px] font-semibold tracking-wider text-sky-300">
+            {language === 'en-US' ? 'ELEVATOR' : '電梯樓層'}
+          </div>
+          <div className="flex flex-col gap-1.5">
+            {activeElevatorHud.floorOptions.map((opt) => {
+              const isCurrent = opt.levelIndex === activeElevatorHud.currentLevelIndex;
+              return (
+                <button
+                  key={opt.levelIndex}
+                  type="button"
+                  onClick={() =>
+                    setTargetElevatorFloorSignal({
+                      elevatorId: activeElevatorHud.elevatorId,
+                      offsetY: opt.offsetY,
+                      nonce: Date.now(),
+                    })
+                  }
+                  className={`flex h-9 min-w-[54px] items-center justify-center rounded-xl border px-3 text-xs font-bold transition active:scale-95 ${
+                    isCurrent
+                      ? 'border-sky-400 bg-sky-500 text-white shadow-md shadow-sky-500/30'
+                      : 'border-slate-700 bg-slate-800/90 text-slate-200 hover:border-sky-400/70 hover:bg-slate-700'
+                  }`}
+                >
+                  {opt.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
       {/* 3D 瀏覽器右上角視角導覽方塊 (ViewCube + 小房子回透視原點 + 東南西北羅盤) */}
       <ViewCube

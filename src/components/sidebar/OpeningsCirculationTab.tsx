@@ -1,11 +1,18 @@
 import React, { useEffect, useState } from 'react';
 import {
   ArrowUpDown,
+  Compass,
   DoorOpen,
+  Eye,
   FlipHorizontal2,
+  Footprints,
+  RotateCcw,
   RotateCw,
   Trash2,
+  User,
+  Users,
 } from 'lucide-react';
+import type { TourConfig } from '../TourController';
 import {
   CIRCULATION_MATERIALS,
   CIRCULATION_PRESETS,
@@ -35,6 +42,8 @@ interface OpeningsCirculationTabProps {
   onDeleteOpening: (id: string) => void;
   onUpdateCirculation: (id: string, patch: Partial<VerticalItem>) => void;
   onDeleteCirculation: (id: string) => void;
+  tourConfig: TourConfig;
+  onChangeTourConfig: (patch: Partial<TourConfig>) => void;
 }
 
 /**
@@ -53,10 +62,12 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
   onDeleteOpening,
   onUpdateCirculation,
   onDeleteCirculation,
+  tourConfig,
+  onChangeTourConfig,
 }) => {
   const isEn = language === 'en-US';
   const { unit, step, fineStep, fromCm, toCm } = useDimensionUnit();
-  const [openSection, setOpenSection] = useState<'openings' | 'circulations' | null>('openings');
+  const [openSection, setOpenSection] = useState<'openings' | 'circulations' | 'tour' | null>('openings');
 
   // 選取特定物件時自動展開對應次目錄
   useEffect(() => {
@@ -553,6 +564,160 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
             )}
           </div>
         )}
+      </SubMenuCard>
+
+      {/* 次目錄 3：3D 導覽（第一／第三人稱、走路／環視、WASD 控制透明人體模型互動） */}
+      <SubMenuCard
+        title={isEn ? '3D Tour' : '導覽'}
+        icon={<Footprints className="h-3.5 w-3.5 text-sky-400" />}
+        badge={tourConfig.active ? (isEn ? 'ON' : '進行中') : undefined}
+        isOpen={openSection === 'tour'}
+        onToggle={() =>
+          setOpenSection((prev) => (prev === 'tour' ? null : 'tour'))
+        }
+      >
+        <div className="space-y-2.5">
+          {/* 導覽功能開關與重置站位 */}
+          <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-2">
+            <span className="text-[11px] font-medium text-slate-200">
+              {isEn ? 'Enable 3D Tour' : '開啟導覽模式'}
+            </span>
+            <div className="flex items-center gap-1.5">
+              {tourConfig.active && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChangeTourConfig({ resetNonce: tourConfig.resetNonce + 1 })
+                  }
+                  className="flex items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:border-sky-400 hover:text-sky-300"
+                  title={isEn ? 'Reset to Front' : '回到作品前方'}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </button>
+              )}
+              <button
+                type="button"
+                role="switch"
+                aria-checked={tourConfig.active}
+                onClick={() =>
+                  onChangeTourConfig({ active: !tourConfig.active })
+                }
+                className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition ${
+                  tourConfig.active
+                    ? 'border-sky-400 bg-sky-500'
+                    : 'border-slate-600 bg-slate-700'
+                }`}
+                title={
+                  tourConfig.active
+                    ? isEn
+                      ? 'Turn Off Tour'
+                      : '關閉導覽'
+                    : isEn
+                      ? 'Turn On Tour'
+                      : '開啟導覽'
+                }
+              >
+                <span
+                  className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition ${
+                    tourConfig.active ? 'translate-x-4' : 'translate-x-0.5'
+                  }`}
+                />
+              </button>
+            </div>
+          </div>
+
+          {/* 視角切換：第一人稱 / 第三人稱 */}
+          <div className="space-y-1">
+            <span className="block text-[10px] font-medium text-slate-400">
+              {isEn ? 'Camera View' : '視角切換'}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeTourConfig({
+                    active: true,
+                    perspective: 'first-person',
+                  })
+                }
+                className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                  tourConfig.perspective === 'first-person'
+                    ? 'border-sky-400 bg-sky-600/25 text-sky-200'
+                    : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <User className="h-3.5 w-3.5" />
+                {isEn ? '1st Person' : '第一人稱'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeTourConfig({
+                    active: true,
+                    perspective: 'third-person',
+                  })
+                }
+                className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                  tourConfig.perspective === 'third-person'
+                    ? 'border-sky-400 bg-sky-600/25 text-sky-200'
+                    : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <Users className="h-3.5 w-3.5" />
+                {isEn ? '3rd Person' : '第三人稱'}
+              </button>
+            </div>
+          </div>
+
+          {/* 操作模式：走路 / 環視 */}
+          <div className="space-y-1">
+            <span className="block text-[10px] font-medium text-slate-400">
+              {isEn ? 'Control Mode' : '操作模式'}
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeTourConfig({
+                    active: true,
+                    motionMode: 'walk',
+                  })
+                }
+                className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                  tourConfig.motionMode === 'walk'
+                    ? 'border-emerald-400 bg-emerald-600/25 text-emerald-200'
+                    : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <Compass className="h-3.5 w-3.5" />
+                {isEn ? 'Walk (WASD)' : '走路'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onChangeTourConfig({
+                    active: true,
+                    motionMode: 'look',
+                  })
+                }
+                className={`flex items-center justify-center gap-1.5 rounded-lg border px-2 py-1.5 text-[11px] font-medium transition ${
+                  tourConfig.motionMode === 'look'
+                    ? 'border-amber-400 bg-amber-600/25 text-amber-200'
+                    : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                }`}
+              >
+                <Eye className="h-3.5 w-3.5" />
+                {isEn ? 'Look Around' : '環視'}
+              </button>
+            </div>
+          </div>
+
+          <p className="rounded-lg border border-slate-800 bg-slate-900/70 px-2.5 py-2 text-[10px] leading-relaxed text-slate-400">
+            {isEn
+              ? 'WASD: Walk front/back/left/right · Drag: Look around. Approaching doors opens them automatically; entering elevators opens & rides up/down; walking onto stairs climbs up/down.'
+              : '鍵盤 WASD 操控前後左右 · 滑鼠拖曳旋轉視角。靠近門會自動打開；走進電梯會開門並自動升降；走上樓梯可上下樓層。'}
+          </p>
+        </div>
       </SubMenuCard>
     </div>
   );

@@ -33,6 +33,7 @@ import { OpeningsCirculationTab } from './sidebar/OpeningsCirculationTab';
 import { RoofCeilingTab } from './sidebar/RoofCeilingTab';
 import { StructureWallTab } from './sidebar/StructureWallTab';
 import { I18N, type AppLanguage } from '../utils/i18n';
+import type { TourConfig } from './TourController';
 
 export type SidebarTab =
   | 'structure'
@@ -102,6 +103,8 @@ interface RightSidebarProps {
   onToggleShowAllFloors: () => void;
   onGenerateSlabForActiveFloor: () => void;
   onStartDrawFloorZone: () => void;
+  tourConfig: TourConfig;
+  onChangeTourConfig: (patch: Partial<TourConfig>) => void;
 }
 
 /**
@@ -167,6 +170,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onToggleShowAllFloors,
   onGenerateSlabForActiveFloor,
   onStartDrawFloorZone,
+  tourConfig,
+  onChangeTourConfig,
 }) => {
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const swipeStartRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
@@ -397,6 +402,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             onDeleteOpening={onDeleteOpening}
             onUpdateCirculation={onUpdateCirculation}
             onDeleteCirculation={onDeleteCirculation}
+            tourConfig={tourConfig}
+            onChangeTourConfig={onChangeTourConfig}
           />
         )}
 

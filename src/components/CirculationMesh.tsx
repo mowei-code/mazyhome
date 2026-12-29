@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
-import type { ThreeEvent } from '@react-three/fiber';
+import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import {
   CIRCULATION_MATERIALS,
   type FloorLevel,
@@ -11,11 +11,17 @@ import {
   getFloorClimbInfo,
 } from '../utils/circulationGeometry';
 
+export interface ElevatorTourState {
+  doorOpen: boolean;
+  carOffsetY: number;
+}
+
 interface CirculationMeshProps {
   item: VerticalItem;
   floors: FloorLevel[];
   isSelected: boolean;
   wireframe?: boolean;
+  elevatorTourState?: ElevatorTourState;
   onSelect: (id: string) => void;
   onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
 }
@@ -41,10 +47,14 @@ export const CirculationMesh: React.FC<CirculationMeshProps> = ({
   floors,
   isSelected,
   wireframe = false,
+  elevatorTourState,
   onSelect,
   onRegisterObject,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
+  const elevatorCarRef = useRef<THREE.Group>(null);
+  const elevatorDoorRefs = useRef<Array<{ left: THREE.Mesh | null; right: THREE.Mesh | null }>>([]);
+  const elevatorDoorProgressRef = useRef(0);
 
   useEffect(() => {
     if (!onRegisterObject) return;
@@ -101,6 +111,35 @@ export const CirculationMesh: React.FC<CirculationMeshProps> = ({
   const m = item.mirror ? -1 : 1;
   const stepColor = isSelected ? '#818cf8' : matSpec.stepColor;
   const frameColor = matSpec.frameColor;
+
+  // 電梯門開關與車廂升降平滑動畫（導覽觸發）
+  useFrame((_, delta) => {
+    if (item.type !== 'elevator') return;
+    const targetOpen = elevatorTourState?.doorOpen ? 1 : 0;
+    elevatorDoorProgressRef.current = THREE.MathUtils.lerp(
+      elevatorDoorProgressRef.current,
+      targetOpen,
+      Math.min(1, delta * 5)
+    );
+    const p = elevatorDoorProgressRef.current;
+    const w = metrics.widthM;
+    for (const pair of elevatorDoorRefs.current) {
+      if (pair?.left) {
+        pair.left.position.x = -w * 0.22 - p * (w * 0.26);
+      }
+      if (pair?.right) {
+        pair.right.position.x = w * 0.22 + p * (w * 0.26);
+      }
+    }
+    if (elevatorCarRef.current) {
+      const targetY = 0.15 + (elevatorTourState?.carOffsetY ?? 0);
+      elevatorCarRef.current.position.y = THREE.MathUtils.lerp(
+        elevatorCarRef.current.position.y,
+        targetY,
+        Math.min(1, delta * 4.5)
+      );
+    }
+  });
 
   // 螺旋梯扇形踏階幾何
   const spiralStepGeo = useMemo(() => {
@@ -305,7 +344,16 @@ export const CirculationMesh: React.FC<CirculationMeshProps> = ({
         {/* 各樓層出入口標準雙開對開門 */}
         {floorDoorOffsets.map((yOff, idx) => (
           <group key={idx} position={[0, yOff, hw - 0.03]} name={`樓層門-${idx + 1}`}>
-            <mesh position={[-w * 0.22, 1.05, 0]} castShadow>
+            <mesh
+              ref={(el) => {
+                if (!elevatorDoorRefs.current[idx]) {
+                  elevatorDoorRefs.current[idx] = { left: null, right: null };
+                }
+                elevatorDoorRefs.current[idx].left = el;
+              }}
+              position={[-w * 0.22, 1.05, 0]}
+              castShadow
+            >
               <boxGeometry args={[w * 0.42, 2.1, 0.04]} />
               <meshStandardMaterial
                 color={isSelected ? '#818cf8' : '#94a3b8'}
@@ -313,7 +361,16 @@ export const CirculationMesh: React.FC<CirculationMeshProps> = ({
                 metalness={0.7}
               />
             </mesh>
-            <mesh position={[w * 0.22, 1.05, 0]} castShadow>
+            <mesh
+              ref={(el) => {
+                if (!elevatorDoorRefs.current[idx]) {
+                  elevatorDoorRefs.current[idx] = { left: null, right: null };
+                }
+                elevatorDoorRefs.current[idx].right = el;
+              }}
+              position={[w * 0.22, 1.05, 0]}
+              castShadow
+            >
               <boxGeometry args={[w * 0.42, 2.1, 0.04]} />
               <meshStandardMaterial
                 color={isSelected ? '#818cf8' : '#94a3b8'}
@@ -325,7 +382,7 @@ export const CirculationMesh: React.FC<CirculationMeshProps> = ({
         ))}
 
         {/* 內部電梯車廂模型 */}
-        <group position={[0, 0.15, 0]} name="電梯車廂">
+        <group ref={elevatorCarRef} position={[0, 0.15, 0]} name="電梯車廂">
           <mesh position={[0, 1.1, 0]} castShadow>
             <boxGeometry args={[w - 0.28, 2.15, w - 0.28]} />
             <meshStandardMaterial

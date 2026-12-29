@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { Canvas2DEditor } from './components/Canvas2DEditor';
 import { RightSidebar, type SidebarTab } from './components/RightSidebar';
 import { SceneCanvas } from './components/SceneCanvas';
+import type { TourConfig } from './components/TourController';
 import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
@@ -250,6 +251,25 @@ export function App() {
     mode: 'none' | 'translate' | 'rotate' | 'scale';
     nonce: number;
   } | null>(null);
+  const [tourConfig, setTourConfig] = useState<TourConfig>({
+    active: false,
+    perspective: 'third-person',
+    motionMode: 'walk',
+    resetNonce: 0,
+  });
+
+  const handleChangeTourConfig = useCallback(
+    (patch: Partial<TourConfig>) => {
+      setTourConfig((prev) => {
+        const next = { ...prev, ...patch };
+        if (next.active && viewMode === '2d') {
+          setViewMode('split');
+        }
+        return next;
+      });
+    },
+    [viewMode]
+  );
   const [copiedShape, setCopiedShape] = useState<Shape2DItem | null>(null);
   const [copiedModel, setCopiedModel] = useState<ImportedModelItem | null>(null);
   const [viewCommand, setViewCommand] = useState<{
@@ -3110,6 +3130,7 @@ export function App() {
             selectedLightId={selectedLightId}
             showLightHelpers={showLightHelpers}
             gizmoModeSignal={gizmoModeSignal}
+            tourConfig={tourConfig}
             showGrid={showGrid}
             showAxes={showAxes}
             lightConfig={lightConfig}
@@ -3397,6 +3418,8 @@ export function App() {
                 : '請在左側 2D 畫布拖曳框選繪製分區地板'
             );
           }}
+          tourConfig={tourConfig}
+          onChangeTourConfig={handleChangeTourConfig}
         />
       </div>
 

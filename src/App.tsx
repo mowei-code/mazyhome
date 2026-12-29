@@ -3608,6 +3608,7 @@ export function App() {
           furnitures,
           floors,
           lightConfig,
+          sceneLights,
         }}
         hasSceneContent={
           shapes.some((s) => !s.hidden && !s.isAnnotation) ||

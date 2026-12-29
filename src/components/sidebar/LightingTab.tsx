@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Eye,
   EyeOff,
@@ -17,6 +17,7 @@ import type {
 } from '../../types/scene';
 import { useLanguage } from '../../utils/i18n';
 import { useDimensionUnit } from '../../utils/dimensionUnit';
+import { ColorWheelPopover } from './ColorWheelPopover';
 
 interface LightingTabProps {
   lightConfig: LightConfig;
@@ -50,9 +51,11 @@ export const LightingTab: React.FC<LightingTabProps> = ({
   onUpdateLight,
   onDeleteLight,
 }) => {
-  const { tr } = useLanguage();
+  const { isEn, tr } = useLanguage();
   const { unit, step, fromMeters, toMeters } = useDimensionUnit();
   const selectedLight = sceneLights.find((l) => l.id === selectedLightId) ?? null;
+  const [colorPickerOpen, setColorPickerOpen] = useState(false);
+  const colorSwatchRef = useRef<HTMLButtonElement>(null);
 
   return (
     <div className="space-y-3 text-xs">
@@ -321,14 +324,25 @@ export const LightingTab: React.FC<LightingTabProps> = ({
                 </button>
               ))}
             </div>
-            <input
-              type="color"
-              value={selectedLight.color}
-              onChange={(e) =>
-                onUpdateLight(selectedLight.id, { color: e.target.value })
-              }
-              className="h-6 w-8 cursor-pointer rounded border border-slate-700 bg-slate-800 p-0.5"
+            <button
+              ref={colorSwatchRef}
+              type="button"
+              onClick={() => setColorPickerOpen((v) => !v)}
+              title={tr('開啟色盤自訂燈光顏色', 'Open Color Picker')}
+              className="h-6 w-8 cursor-pointer rounded border border-slate-600 p-0.5 shadow-inner transition hover:border-amber-400"
+              style={{ backgroundColor: selectedLight.color }}
             />
+            {colorPickerOpen && (
+              <ColorWheelPopover
+                color={selectedLight.color}
+                anchorEl={colorSwatchRef.current}
+                isEn={isEn}
+                onChange={(hex) =>
+                  onUpdateLight(selectedLight.id, { color: hex })
+                }
+                onClose={() => setColorPickerOpen(false)}
+              />
+            )}
           </div>
 
           {/* 亮度與照射距離 */}
@@ -426,7 +440,7 @@ export const LightingTab: React.FC<LightingTabProps> = ({
             </div>
           )}
 
-          {/* 3D 座標與陰影 */}
+          {/* 3D 座標與旋轉角度 */}
           <div className="grid grid-cols-3 gap-1.5">
             {(['X', 'Y', 'Z'] as const).map((axis, idx) => (
               <div key={axis}>
@@ -449,6 +463,54 @@ export const LightingTab: React.FC<LightingTabProps> = ({
               </div>
             ))}
           </div>
+
+          {selectedLight.type === 'spot' && (
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] text-slate-400">
+                <span>{tr('光軸旋轉角度 (°)', 'Light Rotation (°)')}</span>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateLight(selectedLight.id, { rotation: [0, 0, 0] })
+                  }
+                  className="text-[10px] text-amber-300 hover:underline"
+                >
+                  {tr('朝下歸零', 'Reset Down')}
+                </button>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5">
+                {(['Rx°', 'Ry°', 'Rz°'] as const).map((label, idx) => {
+                  const deg = Math.round(
+                    ((selectedLight.rotation[idx] ?? 0) * 180) / Math.PI
+                  );
+                  return (
+                    <div key={label}>
+                      <span className="mb-0.5 block text-[10px] text-slate-400">
+                        {label}
+                      </span>
+                      <input
+                        type="number"
+                        min={-180}
+                        max={180}
+                        step={5}
+                        value={deg}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          if (!Number.isFinite(val)) return;
+                          const nextRot: [number, number, number] = [
+                            ...selectedLight.rotation,
+                          ];
+                          nextRot[idx] = Number(((val * Math.PI) / 180).toFixed(4));
+                          onUpdateLight(selectedLight.id, { rotation: nextRot });
+                        }}
+                        className="w-full rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[11px] text-slate-100"
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
 
           <label className="flex cursor-pointer items-center justify-between rounded border border-slate-800 bg-slate-900/70 px-2 py-1.5 text-[10px] text-slate-300">
             <span>{tr('投射即時陰影 (Cast Shadow)', 'Cast Shadow')}</span>

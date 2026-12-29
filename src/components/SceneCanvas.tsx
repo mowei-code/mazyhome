@@ -914,10 +914,23 @@ const SceneLightNode: React.FC<{
   useEffect(() => {
     if (spotLightRef.current && spotTargetRef.current) {
       spotLightRef.current.target = spotTargetRef.current;
+      spotTargetRef.current.updateMatrixWorld();
     }
-  }, [light.type]);
+  }, [light.type, light.enabled, light.rotation]);
 
-  const coneRadius = Math.tan((light.angleDeg * Math.PI) / 180) * 0.55;
+  useFrame(() => {
+    if (spotLightRef.current && spotTargetRef.current) {
+      if (spotLightRef.current.target !== spotTargetRef.current) {
+        spotLightRef.current.target = spotTargetRef.current;
+      }
+      spotTargetRef.current.updateMatrixWorld(true);
+    }
+  });
+
+  // 雷達錐體長度與半徑隨照射範圍 (distance) 與光束角度 (angleDeg) 即時縮放
+  const coneLength = Math.max(0.45, light.distance * 0.35);
+  const coneRadius = Math.tan((light.angleDeg * Math.PI) / 180) * coneLength;
+  const helperOpacity = Math.min(0.95, 0.32 + light.intensity * 0.04);
 
   return (
     <group
@@ -953,15 +966,25 @@ const SceneLightNode: React.FC<{
       {light.type === 'spot' && (
         <>
           {showHelper && (
-            <mesh position={[0, -0.28, 0]}>
-              <coneGeometry args={[coneRadius, 0.55, 16, 1, true]} />
-              <meshBasicMaterial
-                color={isSelected ? '#fde047' : light.color}
-                wireframe
-                transparent
-                opacity={isSelected ? 0.65 : 0.28}
-              />
-            </mesh>
+            <group>
+              <mesh position={[0, -coneLength / 2, 0]}>
+                <coneGeometry args={[coneRadius, coneLength, 20, 1, true]} />
+                <meshBasicMaterial
+                  color={isSelected ? '#fde047' : light.color}
+                  wireframe
+                  transparent
+                  opacity={isSelected ? helperOpacity : Math.min(0.45, helperOpacity * 0.6)}
+                />
+              </mesh>
+              <mesh position={[0, -coneLength / 2, 0]}>
+                <cylinderGeometry args={[0.012, 0.012, coneLength, 6]} />
+                <meshBasicMaterial
+                  color={isSelected ? '#facc15' : light.color}
+                  transparent
+                  opacity={isSelected ? 0.85 : 0.45}
+                />
+              </mesh>
+            </group>
           )}
           <object3D ref={spotTargetRef} position={[0, -1, 0]} />
         </>
@@ -971,11 +994,11 @@ const SceneLightNode: React.FC<{
         <spotLight
           ref={spotLightRef}
           color={light.color}
-          intensity={light.intensity * 3}
+          intensity={light.intensity * 8}
           distance={light.distance}
           angle={(light.angleDeg * Math.PI) / 180}
           penumbra={light.penumbra}
-          decay={1.4}
+          decay={1.2}
           castShadow={light.castShadow}
         />
       )}
@@ -1577,7 +1600,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         {showAxes && <axesHelper args={[3]} />}
 
         {/* 獨立的匯出根節點：依樓層垂直疊加 */}
-        <group name="export-root" ref={exportRootRef}>
+        <group
+          name="export-root"
+          ref={exportRootRef}
+          userData={{ sceneLights, lightConfig }}
+        >
           {floors.map((floor) => {
             const elevY = getFloorElevationM(floors, floor.id);
             const isFloorVisible =

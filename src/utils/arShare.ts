@@ -5,6 +5,7 @@ import {
   type LightConfig,
   type OpeningItem,
   type Point2D,
+  type SceneLightItem,
   type Shape2DItem,
   type ShapeType,
   type VerticalItem,
@@ -19,6 +20,7 @@ export interface ArScenePayload {
   furnitures: FurnitureItem[];
   floors: FloorLevel[];
   lightConfig?: LightConfig;
+  sceneLights?: SceneLightItem[];
 }
 
 const r2 = (n: number): number => Math.round(n * 100) / 100;
@@ -49,6 +51,8 @@ interface CompactPayloadV2 {
   ci?: VerticalItem[];
   fu?: FurnitureItem[];
   fl?: Array<{ id: string; idx: number; h: number; fe: boolean }>;
+  lc?: LightConfig;
+  sl?: SceneLightItem[];
 }
 
 function bytesToBase64Url(bytes: Uint8Array): string {
@@ -159,6 +163,10 @@ export async function encodeArScenePayload(
   if (payload.openings.length > 0) compactV2.op = payload.openings;
   if (payload.circulations.length > 0) compactV2.ci = payload.circulations;
   if (payload.furnitures.length > 0) compactV2.fu = payload.furnitures;
+  if (payload.lightConfig) compactV2.lc = payload.lightConfig;
+  if (payload.sceneLights && payload.sceneLights.length > 0) {
+    compactV2.sl = payload.sceneLights.filter((l) => l.enabled);
+  }
 
   const activeFloor = payload.floors[0];
   if (
@@ -229,6 +237,8 @@ export async function decodeArScenePayload(
         circulations: v2.ci ?? [],
         furnitures: v2.fu ?? [],
         floors,
+        lightConfig: v2.lc,
+        sceneLights: v2.sl ?? [],
       };
     }
     return parsed as ArScenePayload;

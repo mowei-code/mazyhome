@@ -446,6 +446,8 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
               showGrid={false}
               showAxes={false}
               lightConfig={payload.lightConfig ?? DEFAULT_LIGHT}
+              sceneLights={payload.sceneLights ?? []}
+              showLightHelpers={false}
               language={language}
               exportRootRef={exportRootRef}
               onSelectShape={() => {}}

@@ -3,6 +3,7 @@ import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import type { SceneLightItem } from '../types/scene';
 
 export type Export3DFormat = 'glb' | 'gltf' | 'usdz' | 'obj' | 'fbx' | 'dae';
 
@@ -16,6 +17,7 @@ export interface Export3DOptions {
   dracoCompression?: boolean;
   dracoLevel?: number;
   includeAnimations?: boolean;
+  includeLights?: boolean;
 }
 
 /** 觸發瀏覽器下載二進位檔案 */
@@ -215,6 +217,52 @@ function prepareExportGroup(
     cleanGroup.add(cloned);
   });
 
+  // 附帶場景自訂光源（供 GLB/GLTF KHR_lights_punctual 與 AR 預覽使用）
+  if (options.includeLights !== false) {
+    const sceneLights = exportRoot.userData?.sceneLights as SceneLightItem[] | undefined;
+    if (Array.isArray(sceneLights) && sceneLights.length > 0) {
+      const lightsGroup = new THREE.Group();
+      lightsGroup.name = 'MazyHomeLights';
+      for (const l of sceneLights) {
+        if (!l.enabled) continue;
+        const lNode = new THREE.Group();
+        lNode.name = l.name || l.id;
+        lNode.position.set(l.position[0], l.position[1], l.position[2]);
+        lNode.rotation.set(l.rotation[0], l.rotation[1], l.rotation[2]);
+
+        if (l.type === 'spot') {
+          const spot = new THREE.SpotLight(
+            l.color,
+            l.intensity * 8,
+            l.distance,
+            (l.angleDeg * Math.PI) / 180,
+            l.penumbra,
+            1.2
+          );
+          spot.castShadow = Boolean(l.castShadow);
+          const target = new THREE.Object3D();
+          target.position.set(0, -1, 0);
+          lNode.add(target);
+          spot.target = target;
+          lNode.add(spot);
+        } else {
+          const point = new THREE.PointLight(
+            l.color,
+            l.type === 'area' ? l.intensity * 2.2 : l.intensity * 2.6,
+            l.distance,
+            l.type === 'area' ? 1.0 : 1.5
+          );
+          point.castShadow = Boolean(l.castShadow);
+          lNode.add(point);
+        }
+        lightsGroup.add(lNode);
+      }
+      if (lightsGroup.children.length > 0) {
+        cleanGroup.add(lightsGroup);
+      }
+    }
+  }
+
   cleanGroup.updateMatrixWorld(true);
   return { cleanGroup, animations };
 }
@@ -311,7 +359,10 @@ export async function exportSceneToUSDZBlob(
   exportRoot: THREE.Group,
   options: Export3DOptions = {}
 ): Promise<Blob> {
-  const { cleanGroup } = prepareExportGroup(exportRoot, options);
+  const { cleanGroup } = prepareExportGroup(exportRoot, {
+    ...options,
+    includeLights: false,
+  });
   downgradePhysicalToStandard(cleanGroup);
   const exporter = new USDZExporter();
 

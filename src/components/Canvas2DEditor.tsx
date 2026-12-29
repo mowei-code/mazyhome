@@ -259,31 +259,43 @@ const ArcIcon: React.FC<{ className?: string }> = ({ className }) => (
 const SolidUnionIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className}>
     <path
-      d="M4 10.5L10 7l4 2.3L17.5 7.5 21 9.5v6.2l-6.2 3.6-3.8-2.2-3.5 2L4 17V10.5Z"
-      fill="#b2aa93"
+      d="M4 5h10v4h6v10H10v-4H4V5Z"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.8"
       strokeLinejoin="round"
     />
-    <path d="M4 10.5l3.5 2v6.5M14 9.3l3.5 2 3.5-1.8M11 11.5v5.6" stroke="currentColor" strokeWidth="1.2" opacity="0.7" />
+    <path
+      d="M7 9l4-4M7 13l8-8M11 15l6-6M14 19l6-6"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
   </svg>
 );
 
 const SolidSubtractIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className}>
     <path
-      d="M4 9.5l5.5-3.2L14 8.8l-3.5 2v5.8l-3.2 1.8L4 16.5v-7Z"
-      fill="#b2aa93"
+      d="M4 5h10v4H9v6H4V5Z"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.8"
       strokeLinejoin="round"
     />
     <path
-      d="M11 11l5.5-3.2 4.5 2.6v6.2l-5.5 3.2-4.5-2.6V11Z"
+      d="M6.5 9.5L11 5M6.5 13.5L9 11"
       stroke="currentColor"
-      strokeWidth="1.2"
-      strokeDasharray="2 1.5"
-      opacity="0.85"
+      strokeWidth="1.3"
+      strokeLinecap="round"
+    />
+    <rect
+      x="9"
+      y="9"
+      width="11"
+      height="10"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeDasharray="2.2 2"
+      strokeLinejoin="round"
     />
   </svg>
 );
@@ -291,42 +303,65 @@ const SolidSubtractIcon: React.FC<{ className?: string }> = ({ className }) => (
 const SolidTrimIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className}>
     <path
-      d="M4 10l5.5-3.2L14 9.3v6.2l-5.5 3.2L4 16V10Z"
-      fill="#b2aa93"
+      d="M4 5h10v4H9v6H4V5Z"
       stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.8"
+      strokeLinejoin="round"
+    />
+    <rect
+      x="9"
+      y="9"
+      width="11"
+      height="10"
+      stroke="currentColor"
+      strokeWidth="1.8"
       strokeLinejoin="round"
     />
     <path
-      d="M10.5 11.2l5.5-3.2 4.5 2.6v6.2l-5.5 3.2-4.5-2.6v-6.2Z"
-      fill="#c4bca4"
+      d="M11 15l6-6M14 19l6-6"
       stroke="currentColor"
-      strokeWidth="1.5"
-      strokeLinejoin="round"
+      strokeWidth="1.3"
+      strokeLinecap="round"
     />
   </svg>
 );
 
 const SolidIntersectIcon: React.FC<{ className?: string }> = ({ className }) => (
   <svg viewBox="0 0 24 24" fill="none" className={className}>
-    <path
-      d="M3.5 9.5l5-2.9 4.5 2.6v5.2l-5 2.9-4.5-2.6V9.5Z"
+    <rect
+      x="4"
+      y="5"
+      width="11"
+      height="10"
       stroke="currentColor"
-      strokeWidth="1.15"
-      opacity="0.65"
-    />
-    <path
-      d="M11 9.5l5-2.9 4.5 2.6v5.2l-5 2.9-4.5-2.6V9.5Z"
-      stroke="currentColor"
-      strokeWidth="1.15"
-      opacity="0.65"
-    />
-    <path
-      d="M9 10.2l3-1.7 3 1.7v4.4l-3 1.7-3-1.7v-4.4Z"
-      fill="#b2aa93"
-      stroke="currentColor"
-      strokeWidth="1.5"
+      strokeWidth="1.3"
+      strokeDasharray="2.2 2"
       strokeLinejoin="round"
+    />
+    <rect
+      x="9"
+      y="9"
+      width="11"
+      height="10"
+      stroke="currentColor"
+      strokeWidth="1.3"
+      strokeDasharray="2.2 2"
+      strokeLinejoin="round"
+    />
+    <rect
+      x="9"
+      y="9"
+      width="6"
+      height="6"
+      stroke="currentColor"
+      strokeWidth="1.9"
+      strokeLinejoin="round"
+    />
+    <path
+      d="M9.5 14.5l5-5"
+      stroke="currentColor"
+      strokeWidth="1.4"
+      strokeLinecap="round"
     />
   </svg>
 );
@@ -536,6 +571,33 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [showSolidMenu, setShowSolidMenu] = useState(false);
   const [menuSolidPos, setMenuSolidPos] = useState<{ left: number; top: number } | null>(null);
   const btnSolidRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!showSolidMenu && !show3DMenu) return;
+    const handleOutsidePointerDown = (e: PointerEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (showSolidMenu) {
+        const inSolidBtn = btnSolidRef.current?.contains(target);
+        const inSolidMenu = Boolean(target.closest('[data-solid-menu="true"]'));
+        if (!inSolidBtn && !inSolidMenu) {
+          setShowSolidMenu(false);
+        }
+      }
+      if (show3DMenu) {
+        const in3DBtn = btn3DRef.current?.contains(target);
+        const in3DMenu = Boolean(target.closest('[data-menu-3d="true"]'));
+        if (!in3DBtn && !in3DMenu) {
+          setShow3DMenu(false);
+          setShow3DFlipSub(false);
+        }
+      }
+    };
+    window.addEventListener('pointerdown', handleOutsidePointerDown, true);
+    return () => {
+      window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
+    };
+  }, [showSolidMenu, show3DMenu]);
   const [followMeProfile, setFollowMeProfile] = useState<FollowMeProfile>({
     shape: 'round',
     widthCm: 15,
@@ -3273,7 +3335,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const toolButtonClass = (active: boolean) =>
     `relative flex h-8 w-8 items-center justify-center rounded-lg transition ${
       active
-        ? 'bg-indigo-600 text-white shadow-sm'
+        ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
     }`;
 
@@ -3623,14 +3685,14 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }
               setShowSolidMenu((v) => !v);
             }}
-            className={`${toolButtonClass(showSolidMenu)} ring-1 ring-sky-500/45`}
+            className={toolButtonClass(showSolidMenu)}
             title={
               language === 'en-US'
                 ? 'Solid Tools (Union / Subtract / Trim / Intersect)'
                 : '實體編輯工具（聯集 / 差集 / 修剪 / 交集）'
             }
           >
-            <SolidIntersectIcon className="h-4.5 w-4.5 text-sky-400" />
+            <SolidIntersectIcon className="h-4 w-4 text-sky-500 dark:text-sky-400" />
           </button>
         )}
 
@@ -3689,8 +3751,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -3735,10 +3798,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -3747,6 +3810,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -3770,7 +3834,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -3793,7 +3857,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -3814,7 +3878,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -3835,7 +3899,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -3947,8 +4011,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -3993,10 +4058,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -4005,6 +4070,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -4028,7 +4094,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4051,7 +4117,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4072,7 +4138,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4093,7 +4159,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4204,8 +4270,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -4250,10 +4317,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -4262,6 +4329,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -4285,7 +4353,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4308,7 +4376,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4329,7 +4397,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4350,7 +4418,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4461,8 +4529,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -4507,10 +4576,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -4519,6 +4588,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -4542,7 +4612,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4565,7 +4635,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4586,7 +4656,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4607,7 +4677,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4725,8 +4795,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -4771,10 +4842,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -4783,6 +4854,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -4806,7 +4878,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4829,7 +4901,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4850,7 +4922,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4871,7 +4943,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4979,8 +5051,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -5025,10 +5098,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -5037,6 +5110,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -5060,7 +5134,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5083,7 +5157,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5104,7 +5178,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5125,7 +5199,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5264,8 +5338,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -5310,10 +5385,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -5322,6 +5397,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -5345,7 +5421,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5368,7 +5444,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5389,7 +5465,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5410,7 +5486,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5599,8 +5675,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -5645,10 +5722,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -5657,6 +5734,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -5680,7 +5758,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5703,7 +5781,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5724,7 +5802,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5745,7 +5823,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6286,8 +6364,9 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
+          data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-1 rounded-xl border border-slate-700/70 bg-slate-900/92 p-1.5 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
         >
           {(
             [
@@ -6332,10 +6411,10 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-9 w-9 items-center justify-center rounded-lg border border-transparent text-slate-200 transition hover:border-sky-400/70 hover:bg-sky-500/15"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
               title={title}
             >
-              <Icon className="h-5 w-5" />
+              <Icon className="h-4 w-4" />
             </button>
           ))}
         </div>
@@ -6344,6 +6423,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       {/* 點擊「3D」按鈕後由左向右滑出的極簡圖示選單（上排 4 個 3D 繪製 / 下排 4 個 3D 編輯） */}
       {!hideToolbar && show3DMenu && menu3DPos && (
         <div
+          data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
           className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
         >
@@ -6367,7 +6447,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-indigo-600 text-white shadow-sm'
+                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -6390,7 +6470,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6411,7 +6491,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6432,7 +6512,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-indigo-600 text-white shadow-sm'
+                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={

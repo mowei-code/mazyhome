@@ -133,6 +133,13 @@ export interface Shape2DItem {
   tiltZ?: number;
   /** 3D 基本圖形種類（立方體/球體/圓柱體/圓錐體） */
   primitive3D?: Primitive3DKind;
+  /** 3D CSG 布林運算後的真實三維網格資料（相對於中心點之三角形頂點） */
+  csgGeometry?: {
+    positions: number[];
+    baseW: number;
+    baseH: number;
+    baseD: number;
+  };
   /** 路徑跟隨截面設定（沿邊線路徑延伸表面） */
   followMeProfile?: FollowMeProfile;
   /** 是否隱藏（Ctrl+H 隱藏 / Shift+Ctrl+H 顯示全部） */

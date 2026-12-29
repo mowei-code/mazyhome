@@ -111,7 +111,12 @@ export function computeAutoSlabContour(
   targetFloor: FloorLevel
 ): Point2D[] | null {
   const sameFloorWalls = shapes.filter(
-    (s) => s.isWall && !s.hidden && (s.floorId ?? floors[0]?.id) === targetFloor.id
+    (s) =>
+      s.isWall &&
+      !s.hidden &&
+      !s.primitive3D &&
+      !s.csgGeometry &&
+      (s.floorId ?? floors[0]?.id) === targetFloor.id
   );
   const lowerFloor = floors.find(
     (f) => f.levelIndex === targetFloor.levelIndex - 1
@@ -120,7 +125,14 @@ export function computeAutoSlabContour(
     sameFloorWalls.length > 0
       ? sameFloorWalls
       : lowerFloor
-        ? shapes.filter((s) => s.isWall && !s.hidden && s.floorId === lowerFloor.id)
+        ? shapes.filter(
+            (s) =>
+              s.isWall &&
+              !s.hidden &&
+              !s.primitive3D &&
+              !s.csgGeometry &&
+              s.floorId === lowerFloor.id
+          )
         : [];
 
   if (refWalls.length === 0) return null;

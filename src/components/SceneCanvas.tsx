@@ -611,6 +611,31 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
   }, [item.isSlab, item.isFloorZone, floor, circulations, floors]);
 
   const geometry = useMemo(() => {
+    // 0. 3D CSG 布林運算結果（保留球面、錐面、斜切面與 3D 凹槽等真實三維幾何）
+    if (item.csgGeometry && item.csgGeometry.positions.length >= 9) {
+      const csgGeo = new THREE.BufferGeometry();
+      const posArr = new Float32Array(item.csgGeometry.positions);
+      csgGeo.setAttribute('position', new THREE.BufferAttribute(posArr, 3));
+      const sx = boundsW / Math.max(0.05, item.csgGeometry.baseW);
+      const sy =
+        (item.depth > 0.01 ? item.depth : item.csgGeometry.baseH) /
+        Math.max(0.05, item.csgGeometry.baseH);
+      const sz = boundsD / Math.max(0.05, item.csgGeometry.baseD);
+      if (Math.abs(sx - 1) > 1e-4 || Math.abs(sy - 1) > 1e-4 || Math.abs(sz - 1) > 1e-4) {
+        csgGeo.scale(sx, sy, sz);
+      }
+      const posAttr = csgGeo.getAttribute('position');
+      const uvs = new Float32Array(posAttr.count * 2);
+      for (let i = 0; i < posAttr.count; i++) {
+        uvs[i * 2] = posAttr.getX(i) * 0.5;
+        uvs[i * 2 + 1] = posAttr.getZ(i) * 0.5;
+      }
+      csgGeo.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+      csgGeo.translate(centerX, 0, centerZ);
+      csgGeo.computeVertexNormals();
+      return csgGeo;
+    }
+
     // 1. 3D 基本圖形（立方體 / 球體 / 圓柱體 / 圓錐體）
     if (item.primitive3D) {
       const h = Math.max(0.05, item.depth > 0.01 ? item.depth : Math.min(boundsW, boundsD));

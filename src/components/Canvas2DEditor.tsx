@@ -568,15 +568,24 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [show3DFlipSub, setShow3DFlipSub] = useState(false);
   const [menu3DPos, setMenu3DPos] = useState<{ left: number; top: number } | null>(null);
   const btn3DRef = useRef<HTMLButtonElement>(null);
+  const [menuGeoPos, setMenuGeoPos] = useState<{ left: number; top: number } | null>(null);
+  const btnGeoRef = useRef<HTMLButtonElement>(null);
   const [showSolidMenu, setShowSolidMenu] = useState(false);
   const [menuSolidPos, setMenuSolidPos] = useState<{ left: number; top: number } | null>(null);
   const btnSolidRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
-    if (!showSolidMenu && !show3DMenu) return;
+    if (!showSolidMenu && !show3DMenu && !showGeoMenu) return;
     const handleOutsidePointerDown = (e: PointerEvent) => {
       const target = e.target as HTMLElement | null;
       if (!target) return;
+      if (showGeoMenu) {
+        const inGeoBtn = btnGeoRef.current?.contains(target);
+        const inGeoMenu = Boolean(target.closest('[data-geo-menu="true"]'));
+        if (!inGeoBtn && !inGeoMenu) {
+          setShowGeoMenu(false);
+        }
+      }
       if (showSolidMenu) {
         const inSolidBtn = btnSolidRef.current?.contains(target);
         const inSolidMenu = Boolean(target.closest('[data-solid-menu="true"]'));
@@ -597,7 +606,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     return () => {
       window.removeEventListener('pointerdown', handleOutsidePointerDown, true);
     };
-  }, [showSolidMenu, show3DMenu]);
+  }, [showSolidMenu, show3DMenu, showGeoMenu]);
   const [followMeProfile, setFollowMeProfile] = useState<FollowMeProfile>({
     shape: 'round',
     widthCm: 15,
@@ -3335,7 +3344,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const toolButtonClass = (active: boolean) =>
     `relative flex h-8 w-8 items-center justify-center rounded-lg transition ${
       active
-        ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+        ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
         : 'text-slate-300 hover:bg-slate-800/80 hover:text-white'
     }`;
 
@@ -3550,68 +3559,45 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           <SemicircleIcon className="h-4 w-4" />
         </button>
 
-        <div className="relative">
-          <button
-            type="button"
-            onClick={() => setShowGeoMenu((v) => !v)}
-            className={toolButtonClass(isGeoToolActive && !pendingOpeningPreset)}
-            title={
-              language === 'en-US'
-                ? 'Geometry Shapes (Pentagon / Hexagon / Star)'
-                : '常用幾何（正五邊形 / 正六邊形 / 五角星）'
+        <button
+          ref={btnGeoRef}
+          type="button"
+          onClick={() => {
+            setShow3DMenu(false);
+            setShow3DFlipSub(false);
+            setShowSolidMenu(false);
+            if (!showGeoMenu && btnGeoRef.current && containerRef.current) {
+              const bRect = btnGeoRef.current.getBoundingClientRect();
+              const cRect = containerRef.current.getBoundingClientRect();
+              if (toolbarLayout === 'horizontal') {
+                setMenuGeoPos({
+                  left: Math.max(8, Math.min(cRect.width - 150, bRect.left - cRect.left)),
+                  top: bRect.bottom - cRect.top + 8,
+                });
+              } else {
+                setMenuGeoPos({
+                  left: bRect.right - cRect.left + 10,
+                  top: Math.max(8, Math.min(cRect.height - 130, bRect.top - cRect.top - 4)),
+                });
+              }
             }
-          >
-            {activeTool === 'pentagon' ? (
-              <Pentagon className="h-4 w-4" />
-            ) : activeTool === 'hexagon' ? (
-              <Hexagon className="h-4 w-4" />
-            ) : (
-              <Star className="h-4 w-4" />
-            )}
-          </button>
-
-          {showGeoMenu && (
-            <div
-              className={`absolute flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md ${
-                toolbarLayout === 'horizontal' ? 'left-0 top-10' : 'left-10 top-0'
-              }`}
-            >
-              <button
-                type="button"
-                onClick={() => {
-                  onChangeTool('pentagon');
-                  setShowGeoMenu(false);
-                }}
-                className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
-              >
-                <Pentagon className="h-3.5 w-3.5 text-indigo-400" />
-                {language === 'en-US' ? 'Pentagon' : '正五邊形'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onChangeTool('hexagon');
-                  setShowGeoMenu(false);
-                }}
-                className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
-              >
-                <Hexagon className="h-3.5 w-3.5 text-sky-400" />
-                {language === 'en-US' ? 'Hexagon' : '正六邊形'}
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  onChangeTool('star');
-                  setShowGeoMenu(false);
-                }}
-                className="flex items-center gap-2 whitespace-nowrap rounded px-2.5 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
-              >
-                <Star className="h-3.5 w-3.5 text-amber-400" />
-                {language === 'en-US' ? 'Star' : '五角星'}
-              </button>
-            </div>
+            setShowGeoMenu((v) => !v);
+          }}
+          className={toolButtonClass(showGeoMenu || (isGeoToolActive && !pendingOpeningPreset))}
+          title={
+            language === 'en-US'
+              ? 'Geometry Shapes (Pentagon / Hexagon / Star)'
+              : '常用幾何（正五邊形 / 正六邊形 / 五角星）'
+          }
+        >
+          {activeTool === 'pentagon' ? (
+            <Pentagon className="h-4 w-4" />
+          ) : activeTool === 'hexagon' ? (
+            <Hexagon className="h-4 w-4" />
+          ) : (
+            <Star className="h-4 w-4" />
           )}
-        </div>
+        </button>
 
         {/* 3D 工具組入口（僅單一 3D 圖示按鈕；點擊由左向右滑出「上4繪製 / 下4編輯」雙排選單） */}
         <button
@@ -3619,6 +3605,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           type="button"
           onClick={() => {
             setShowGeoMenu(false);
+            setShowSolidMenu(false);
             setShow3DFlipSub(false);
             if (!show3DMenu && btn3DRef.current && containerRef.current) {
               const bRect = btn3DRef.current.getBoundingClientRect();
@@ -3692,7 +3679,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 : '實體編輯工具（聯集 / 差集 / 修剪 / 交集）'
             }
           >
-            <SolidIntersectIcon className="h-4 w-4 text-sky-500 dark:text-sky-400" />
+            <SolidIntersectIcon className="h-4 w-4 text-sky-400" />
           </button>
         )}
 
@@ -3748,12 +3735,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -3798,7 +3840,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -3812,7 +3854,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -3834,7 +3876,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -3857,7 +3899,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -3878,7 +3920,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -3899,7 +3941,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4008,12 +4050,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -4058,7 +4155,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -4072,7 +4169,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -4094,7 +4191,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4117,7 +4214,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4138,7 +4235,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4159,7 +4256,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4267,12 +4364,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -4317,7 +4469,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -4331,7 +4483,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -4353,7 +4505,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4376,7 +4528,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4397,7 +4549,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4418,7 +4570,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4526,12 +4678,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -4576,7 +4783,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -4590,7 +4797,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -4612,7 +4819,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4635,7 +4842,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4656,7 +4863,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4677,7 +4884,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4792,12 +4999,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -4842,7 +5104,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -4856,7 +5118,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -4878,7 +5140,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -4901,7 +5163,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4922,7 +5184,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -4943,7 +5205,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5048,12 +5310,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -5098,7 +5415,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -5112,7 +5429,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -5134,7 +5451,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5157,7 +5474,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5178,7 +5495,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5199,7 +5516,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5335,12 +5652,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -5385,7 +5757,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -5399,7 +5771,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -5421,7 +5793,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5444,7 +5816,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5465,7 +5837,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5486,7 +5858,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5672,12 +6044,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -5722,7 +6149,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -5736,7 +6163,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -5758,7 +6185,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -5781,7 +6208,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5802,7 +6229,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -5823,7 +6250,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6361,12 +6788,67 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         </div>
       )}
 
+      {/* 點擊「星形」按鈕後於畫布上彈出的幾何圖形選單（橫排純圖示，滑過顯示提示） */}
+      {!hideToolbar && showGeoMenu && menuGeoPos && (
+        <div
+          data-geo-menu="true"
+          style={{ left: `${menuGeoPos.left}px`, top: `${menuGeoPos.top}px` }}
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('pentagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'pentagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-indigo-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Pentagon' : '正五邊形'}
+          >
+            <Pentagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('hexagon');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'hexagon'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-sky-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Hexagon' : '正六邊形'}
+          >
+            <Hexagon className="h-4 w-4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeTool('star');
+              setShowGeoMenu(false);
+            }}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
+              activeTool === 'star'
+                ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
+                : 'text-amber-400 hover:bg-slate-800'
+            }`}
+            title={language === 'en-US' ? 'Star' : '五角星'}
+          >
+            <Star className="h-4 w-4" />
+          </button>
+        </div>
+      )}
+
       {/* 點擊「實體工具」按鈕後於畫布上彈出的四圖示功能選單（Union / Subtract / Trim / Intersect） */}
       {!hideToolbar && showSolidMenu && menuSolidPos && onSolidBoolean && (
         <div
           data-solid-menu="true"
           style={{ left: `${menuSolidPos.left}px`, top: `${menuSolidPos.top}px` }}
-          className="absolute z-30 flex items-center gap-0.5 rounded-xl border border-slate-400/50 bg-transparent p-1 dark:border-slate-600/70"
+          className="absolute z-30 flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {(
             [
@@ -6411,7 +6893,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 onSolidBoolean(op);
                 setShowSolidMenu(false);
               }}
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-500 transition hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-sky-400 transition hover:bg-slate-800"
               title={title}
             >
               <Icon className="h-4 w-4" />
@@ -6425,7 +6907,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         <div
           data-menu-3d="true"
           style={{ left: `${menu3DPos.left}px`, top: `${menu3DPos.top}px` }}
-          className="absolute z-30 flex flex-col gap-1 rounded-xl border border-slate-700/70 bg-slate-900/90 p-1 shadow-xl backdrop-blur-md"
+          className="absolute z-30 flex flex-col gap-1 rounded-lg border border-slate-700 bg-slate-900/95 p-1.5 shadow-xl backdrop-blur-md"
         >
           {/* 上排：3D 圖形繪製（4 個純圖示，無框無字） */}
           <div className="flex items-center gap-0.5">
@@ -6447,7 +6929,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 }}
                 className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                   activeTool === toolId
-                    ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                    ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                     : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
                 }`}
                 title={label}
@@ -6470,7 +6952,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'push-pull'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-rose-500 hover:bg-black/5 dark:text-rose-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6491,7 +6973,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'follow-me'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-sky-500 hover:bg-black/5 dark:text-sky-400 dark:hover:bg-white/10'
               }`}
               title={
@@ -6512,7 +6994,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
               }}
               className={`flex h-8 w-8 items-center justify-center rounded-lg transition ${
                 activeTool === 'offset'
-                  ? 'bg-slate-900/10 text-slate-900 ring-1 ring-slate-900/15 dark:bg-white/10 dark:text-white dark:ring-white/15'
+                  ? 'bg-slate-700/75 text-slate-100 ring-1 ring-slate-600/70'
                   : 'text-emerald-500 hover:bg-black/5 dark:text-emerald-400 dark:hover:bg-white/10'
               }`}
               title={

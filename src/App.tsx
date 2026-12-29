@@ -3210,6 +3210,7 @@ export function App() {
             showLightHelpers={showLightHelpers}
             gizmoModeSignal={gizmoModeSignal}
             tourConfig={tourConfig}
+            onExitTour={() => handleChangeTourConfig({ active: false })}
             pendingMaterialPaint={pendingMaterialPaint}
             onPaintShape={handlePaintShape}
             onPaintModelPart={handlePaintModelPart}

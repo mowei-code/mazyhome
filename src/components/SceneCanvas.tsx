@@ -84,6 +84,7 @@ interface SceneCanvasProps {
   showLightHelpers?: boolean;
   gizmoModeSignal?: { mode: GizmoMode; nonce: number } | null;
   tourConfig?: TourConfig;
+  onExitTour?: () => void;
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onPaintShape?: (shapeId: string) => void;
   onPaintModelPart?: (modelId: string, partId: string | null) => void;
@@ -1085,6 +1086,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   showLightHelpers = true,
   gizmoModeSignal = null,
   tourConfig,
+  onExitTour,
   pendingMaterialPaint = null,
   onPaintShape,
   onPaintModelPart,
@@ -1969,6 +1971,30 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         />
       </Canvas>
 
+      {/* 導覽進行中浮動提示條（一鍵退出並恢復 3D 編輯） */}
+      {tourConfig?.active && (
+        <div className="pointer-events-none absolute left-1/2 top-3 z-30 flex -translate-x-1/2 items-center gap-2 rounded-full border border-sky-400/50 bg-slate-900/90 px-3.5 py-1.5 text-[11px] font-medium text-sky-200 shadow-xl backdrop-blur-md">
+          <span>
+            {language === 'en-US'
+              ? tourConfig.motionMode === 'look'
+                ? '3D Tour (Look) · Drag or WASD'
+                : '3D Tour (Walk) · WASD + Drag'
+              : tourConfig.motionMode === 'look'
+                ? '3D 導覽中（環視）· 滑鼠拖曳或 WASD'
+                : '3D 導覽中（走路）· WASD 移動'}
+          </span>
+          {onExitTour && (
+            <button
+              type="button"
+              onClick={onExitTour}
+              className="pointer-events-auto rounded-full bg-rose-500/85 px-2.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-rose-500"
+            >
+              {language === 'en-US' ? 'Exit Tour' : '結束導覽'}
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 進入電梯時自動彈出的樓層選擇 HUD（由上到下排列，支援滑鼠與觸控點擊） */}
       {tourConfig?.active && activeElevatorHud && (
         <div
@@ -2011,13 +2037,15 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         cubeRef={cubeRef}
         compassRef={compassRef}
         language={language}
-        onSelectPreset={(preset) =>
+        onSelectPreset={(preset) => {
+          if (tourConfig?.active) onExitTour?.();
           setCameraPresetSignal((prev) => ({
             preset,
             nonce: (prev?.nonce ?? 0) + 1,
-          }))
-        }
+          }));
+        }}
         onOrbitDelta={(yawDelta, pitchDelta) => {
+          if (tourConfig?.active) onExitTour?.();
           pendingOrbitDeltaRef.current.yaw += yawDelta;
           pendingOrbitDeltaRef.current.pitch += pitchDelta;
         }}
@@ -2039,7 +2067,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         <div className="absolute bottom-3 left-1/2 z-20 flex -translate-x-1/2 items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2.5 py-1.5 text-xs shadow-2xl backdrop-blur-md">
           <button
             type="button"
-            onClick={() => setGizmoMode('translate')}
+            onClick={() => {
+              if (tourConfig?.active) onExitTour?.();
+              setGizmoMode('translate');
+            }}
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
               gizmoMode === 'translate'
                 ? 'bg-indigo-600 text-white shadow-sm'
@@ -2053,7 +2084,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
           <button
             type="button"
-            onClick={() => setGizmoMode('rotate')}
+            onClick={() => {
+              if (tourConfig?.active) onExitTour?.();
+              setGizmoMode('rotate');
+            }}
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
               gizmoMode === 'rotate'
                 ? 'bg-indigo-600 text-white shadow-sm'
@@ -2067,7 +2101,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
 
           <button
             type="button"
-            onClick={() => setGizmoMode('scale')}
+            onClick={() => {
+              if (tourConfig?.active) onExitTour?.();
+              setGizmoMode('scale');
+            }}
             className={`flex items-center gap-1 rounded-lg px-2.5 py-1 text-[11px] font-medium transition ${
               gizmoMode === 'scale'
                 ? 'bg-indigo-600 text-white shadow-sm'

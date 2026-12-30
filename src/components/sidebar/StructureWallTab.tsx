@@ -696,13 +696,29 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
 
         <select
           value={
-            FLOOR_SPEC_PRESETS.find(
-              (p) =>
-                p.materialId === activeFloor.flooring.materialId &&
-                p.thicknessCm === activeFloor.flooring.thicknessCm
-            )?.id ?? ''
+            activeFloor.flooring.materialId === 'solid'
+              ? 'solid'
+              : FLOOR_SPEC_PRESETS.find(
+                  (p) =>
+                    p.materialId === activeFloor.flooring.materialId &&
+                    p.thicknessCm === activeFloor.flooring.thicknessCm
+                )?.id ?? ''
           }
           onChange={(e) => {
+            if (e.target.value === 'solid') {
+              onUpdateFloor(activeFloor.id, {
+                flooring: {
+                  ...activeFloor.flooring,
+                  enabled: true,
+                  materialId: 'solid',
+                  tintColor:
+                    activeFloor.flooring.tintColor === '#ffffff'
+                      ? '#e2e8f0'
+                      : activeFloor.flooring.tintColor,
+                },
+              });
+              return;
+            }
             const spec = FLOOR_SPEC_PRESETS.find((p) => p.id === e.target.value);
             if (!spec) return;
             onUpdateFloor(activeFloor.id, {
@@ -713,6 +729,7 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
                 thicknessCm: spec.thicknessCm,
                 roughness: spec.roughness,
                 uvScale: spec.uvScale,
+                tintColor: '#ffffff',
               },
             });
           }}
@@ -721,12 +738,124 @@ export const StructureWallTab: React.FC<StructureWallTabProps> = ({
           <option value="" disabled>
             {isEn ? 'Select Floor Spec...' : '選擇地板規格...'}
           </option>
+          <option value="solid">
+            {isEn ? 'Solid Color Coating (Custom)' : '純色塗裝（自訂顏色）'}
+          </option>
           {FLOOR_SPEC_PRESETS.map((spec) => (
             <option key={spec.id} value={spec.id}>
               {translateLabel(spec.label, language)} ({spec.desc})
             </option>
           ))}
         </select>
+
+        {/* 地板材質顏色調整（支援色票、自訂調色盤與純色／紋理原色切換） */}
+        <div className="space-y-1.5 rounded-lg border border-slate-800/80 bg-slate-900/60 p-2">
+          <div className="flex items-center justify-between text-[10px]">
+            <span className="font-medium text-slate-300">
+              {isEn ? 'Floor Color / Tint' : '地板材質顏色'}
+            </span>
+            <div className="flex items-center gap-1">
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFloor(activeFloor.id, {
+                    flooring: {
+                      ...activeFloor.flooring,
+                      enabled: true,
+                      materialId: 'solid',
+                      tintColor:
+                        activeFloor.flooring.tintColor === '#ffffff'
+                          ? '#e2e8f0'
+                          : activeFloor.flooring.tintColor,
+                    },
+                  })
+                }
+                className={`rounded px-1.5 py-0.5 text-[9px] transition ${
+                  activeFloor.flooring.materialId === 'solid'
+                    ? 'bg-emerald-600/30 text-emerald-200 border border-emerald-500/50'
+                    : 'bg-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+                title={isEn ? 'Solid color without wood/tile texture' : '純色模式（不套用木紋/石磚貼圖）'}
+              >
+                {isEn ? 'Solid' : '純色'}
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onUpdateFloor(activeFloor.id, {
+                    flooring: {
+                      ...activeFloor.flooring,
+                      tintColor: '#ffffff',
+                    },
+                  })
+                }
+                className="rounded bg-slate-800 px-1.5 py-0.5 text-[9px] text-slate-400 hover:text-slate-200"
+                title={isEn ? 'Reset tint color to original' : '恢復紋理原色'}
+              >
+                {isEn ? 'Reset' : '原色'}
+              </button>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {[
+              '#ffffff',
+              '#f1f5f9',
+              '#cbd5e1',
+              '#e5d3b3',
+              '#c89b6e',
+              '#7c5338',
+              '#475569',
+              '#1e293b',
+            ].map((hex) => {
+              const isSelected =
+                activeFloor.flooring.tintColor.toLowerCase() === hex.toLowerCase();
+              return (
+                <button
+                  key={hex}
+                  type="button"
+                  onClick={() =>
+                    onUpdateFloor(activeFloor.id, {
+                      flooring: {
+                        ...activeFloor.flooring,
+                        enabled: true,
+                        tintColor: hex,
+                      },
+                    })
+                  }
+                  className={`h-5 w-5 rounded border transition ${
+                    isSelected
+                      ? 'scale-110 border-sky-400 ring-1 ring-sky-400'
+                      : 'border-slate-600 hover:scale-105'
+                  }`}
+                  style={{ backgroundColor: hex }}
+                  title={hex}
+                />
+              );
+            })}
+            <label
+              className="flex h-5 cursor-pointer items-center gap-1 rounded border border-slate-700 bg-slate-800 px-1.5 text-[9px] text-slate-300 hover:border-slate-500"
+              title={isEn ? 'Custom Floor Color' : '自訂地板顏色'}
+            >
+              <input
+                type="color"
+                value={activeFloor.flooring.tintColor || '#ffffff'}
+                onChange={(e) =>
+                  onUpdateFloor(activeFloor.id, {
+                    flooring: {
+                      ...activeFloor.flooring,
+                      enabled: true,
+                      tintColor: e.target.value,
+                    },
+                  })
+                }
+                className="h-3.5 w-3.5 cursor-pointer border-0 bg-transparent p-0"
+              />
+              <span className="font-mono">
+                {(activeFloor.flooring.tintColor || '#ffffff').toUpperCase()}
+              </span>
+            </label>
+          </div>
+        </div>
 
         <div className="grid grid-cols-2 gap-1.5">
           <div>

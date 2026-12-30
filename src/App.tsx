@@ -9,6 +9,7 @@ import { TopMenuBar, type AlignAction } from './components/TopMenuBar';
 import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
 import { Export3DModal } from './components/modals/Export3DModal';
+import { BlueprintExportModal } from './components/modals/BlueprintExportModal';
 import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
@@ -372,6 +373,7 @@ export function App() {
   const [isAboutOpen, setIsAboutOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
+  const [isBlueprintExportOpen, setIsBlueprintExportOpen] = useState(false);
   const [isFloorplanImportOpen, setIsFloorplanImportOpen] = useState(false);
   const [floorplanResetNonce, setFloorplanResetNonce] = useState(0);
   const [currentUser, setCurrentUser] = useState<UserAccount | null>(() => {
@@ -395,6 +397,7 @@ export function App() {
   const isProMember = currentUser?.tier === 'pro';
   const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
   const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
+  const canUseBlueprintExport = isAdmin || isProMember || featureFlags.freeBlueprintExport;
 
   useEffect(() => {
     if (!currentUser) return;
@@ -1527,6 +1530,66 @@ export function App() {
       );
     },
     [pendingMaterialPaint, selectedIds, replaceCurrentShapes]
+  );
+
+  const handlePaintFloorSurface = useCallback(
+    (floorId: string, kind: 'flooring' | 'ceiling') => {
+      if (!pendingMaterialPaint) return;
+      const paint = pendingMaterialPaint;
+      const targetFloor = floors.find((f) => f.id === floorId);
+      if (!targetFloor) return;
+
+      if (kind === 'flooring') {
+        handleUpdateFloor(floorId, {
+          flooring: {
+            ...targetFloor.flooring,
+            enabled: true,
+            ...(paint.materialId
+              ? {
+                  materialId: paint.materialId,
+                  tintColor: paint.color ?? '#ffffff',
+                  roughness: paint.roughness ?? targetFloor.flooring.roughness,
+                }
+              : {
+                  materialId: 'solid',
+                  tintColor: paint.color ?? targetFloor.flooring.tintColor,
+                }),
+          },
+        });
+      } else {
+        handleUpdateFloor(floorId, {
+          ceiling: {
+            ...targetFloor.ceiling,
+            enabled: true,
+            ...(paint.materialId
+              ? {
+                  materialId: paint.materialId,
+                  tintColor: paint.color ?? '#ffffff',
+                  roughness: paint.roughness ?? targetFloor.ceiling.roughness,
+                }
+              : {
+                  materialId: 'solid',
+                  tintColor: paint.color ?? targetFloor.ceiling.tintColor,
+                }),
+          },
+        });
+      }
+
+      const targetLabel =
+        kind === 'flooring'
+          ? isEnRef.current
+            ? 'floor'
+            : '自動生成地板'
+          : isEnRef.current
+            ? 'ceiling'
+            : '天花板';
+      setStatusMessage(
+        isEnRef.current
+          ? `Applied "${paint.label}" to ${targetFloor.name} ${targetLabel}`
+          : `已將「${paint.label}」套用至 ${targetFloor.name} ${targetLabel}（右鍵/Esc 取消油漆刷）`
+      );
+    },
+    [pendingMaterialPaint, floors, handleUpdateFloor]
   );
 
   const handlePaintModelPart = useCallback(
@@ -3030,10 +3093,12 @@ export function App() {
         onOpenWebAR={() => setIsWebAROpen(true)}
         onOpenExportModal={() => setIsExportModalOpen(true)}
         isExportModalOpen={isExportModalOpen}
+        onOpenBlueprintExport={() => setIsBlueprintExportOpen(true)}
         onOpenFloorplanImport={() => setIsFloorplanImportOpen(true)}
         isFloorplanImportOpen={isFloorplanImportOpen}
         canUseArExport={canUseArExport}
         canUseFloorplanTo3d={canUseFloorplanTo3d}
+        canUseBlueprintExport={canUseBlueprintExport}
         isAdmin={isAdmin}
         currentUserLabel={currentUser?.email}
         onOpenAdminConsole={() => setIsAdminConsoleOpen(true)}
@@ -3314,6 +3379,7 @@ export function App() {
             pendingMaterialPaint={pendingMaterialPaint}
             onPaintShape={handlePaintShape}
             onPaintModelPart={handlePaintModelPart}
+            onPaintFloorSurface={handlePaintFloorSurface}
             onCancelMaterialPaint={() => setPendingMaterialPaint(null)}
             showGrid={showGrid}
             showAxes={showAxes}
@@ -3796,6 +3862,20 @@ export function App() {
         onClose={() => setIsExportModalOpen(false)}
         onExport={handleExport}
         onOpenWebAR={() => setIsWebAROpen(true)}
+      />
+      <BlueprintExportModal
+        isOpen={isBlueprintExportOpen && canUseBlueprintExport}
+        onClose={() => setIsBlueprintExportOpen(false)}
+        language={language}
+        unit={dimensionUnit}
+        northAngleDeg={northAngleDeg}
+        floors={floors}
+        activeFloorId={activeFloorId}
+        shapes={shapes}
+        openings={openings}
+        circulations={circulations}
+        furnitures={furnitures}
+        importedModels={importedModels}
       />
       <FloorplanImportModal
         isOpen={isFloorplanImportOpen && canUseFloorplanTo3d}

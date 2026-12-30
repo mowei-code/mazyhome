@@ -39,6 +39,7 @@ import {
   Monitor,
   Moon,
   PenTool,
+  Printer,
   Redo2,
   RotateCcw,
   Save,
@@ -158,10 +159,12 @@ interface TopMenuBarProps {
   onOpenWebAR: () => void;
   onOpenExportModal: () => void;
   isExportModalOpen?: boolean;
+  onOpenBlueprintExport?: () => void;
   onOpenFloorplanImport: () => void;
   isFloorplanImportOpen?: boolean;
   canUseArExport?: boolean;
   canUseFloorplanTo3d?: boolean;
+  canUseBlueprintExport?: boolean;
   isAdmin?: boolean;
   currentUserLabel?: string;
   onOpenAdminConsole?: () => void;
@@ -247,10 +250,12 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenWebAR,
   onOpenExportModal,
   isExportModalOpen = false,
+  onOpenBlueprintExport,
   onOpenFloorplanImport,
   isFloorplanImportOpen = false,
   canUseArExport = true,
   canUseFloorplanTo3d = true,
+  canUseBlueprintExport = true,
   isAdmin = false,
   currentUserLabel,
   onOpenAdminConsole,
@@ -580,6 +585,24 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               </button>
 
               <div className="my-1 h-px bg-slate-800" />
+
+              {onOpenBlueprintExport && canUseBlueprintExport && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenBlueprintExport();
+                    setOpenMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <span className="flex items-center gap-2 font-medium text-sky-300">
+                    <Printer className="h-3.5 w-3.5 text-sky-400" />
+                    {isEn
+                      ? 'Export Blueprint Sheet (A3/A4 PDF)...'
+                      : '專業工程圖紙輸出 (A3/A4 PDF)...'}
+                  </span>
+                </button>
+              )}
 
               <button
                 type="button"

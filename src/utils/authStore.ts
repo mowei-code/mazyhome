@@ -50,6 +50,8 @@ export interface FeatureFlags {
   freeArExport: boolean;
   /** 免費 / 試用會員是否可使用 平面墨線圖轉 3D */
   freeFloorplanTo3d: boolean;
+  /** 免費 / 試用會員是否可使用 專業工程圖紙輸出 (A3/A4 PDF/SVG/DXF/MD) */
+  freeBlueprintExport: boolean;
   /** 是否開放訪客免登入直接試用工作區 */
   allowGuestTrial: boolean;
   /** 新註冊會員預設試用天數（預設 7 天） */
@@ -79,6 +81,7 @@ const STORAGE_KEYS = {
 export const DEFAULT_FEATURE_FLAGS: FeatureFlags = {
   freeArExport: true,
   freeFloorplanTo3d: true,
+  freeBlueprintExport: true,
   /** 預設關閉訪客免登入試用：必須註冊並登入會員才能進入系統 */
   allowGuestTrial: false,
   /** 新註冊試用會員預設開放 7 天 */
@@ -217,6 +220,7 @@ export async function persistRemoteFeatureFlags(flags: FeatureFlags): Promise<vo
   const entries: { key: string; enabled: boolean }[] = [
     { key: 'freeArExport', enabled: Boolean(flags.freeArExport) },
     { key: 'freeFloorplanTo3d', enabled: Boolean(flags.freeFloorplanTo3d) },
+    { key: 'freeBlueprintExport', enabled: Boolean(flags.freeBlueprintExport) },
     { key: 'allowGuestTrial', enabled: Boolean(flags.allowGuestTrial) },
   ];
   try {
@@ -260,6 +264,7 @@ export async function fetchRemoteFeatureFlags(): Promise<FeatureFlags | null> {
     for (const row of rows) {
       if (row.key === 'freeArExport') merged.freeArExport = Boolean(row.enabled);
       if (row.key === 'freeFloorplanTo3d') merged.freeFloorplanTo3d = Boolean(row.enabled);
+      if (row.key === 'freeBlueprintExport') merged.freeBlueprintExport = Boolean(row.enabled);
       if (row.key === 'allowGuestTrial') merged.allowGuestTrial = Boolean(row.enabled);
     }
     saveFeatureFlags(merged);
@@ -469,6 +474,9 @@ export function buildRegistrationEmail(
   }
   if (flags.freeFloorplanTo3d) {
     features.push('• 平面墨線圖轉 3D 透視（含 2D 描圖紙底圖模式）');
+  }
+  if (flags.freeBlueprintExport) {
+    features.push('• 專業工程圖紙輸出（A3 / A4 PDF、SVG、CAD 圖框與業主簽核欄）');
   }
 
   const trialDays = Math.max(1, Number(flags.defaultTrialDays) || 7);

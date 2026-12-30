@@ -88,6 +88,7 @@ interface SceneCanvasProps {
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onPaintShape?: (shapeId: string) => void;
   onPaintModelPart?: (modelId: string, partId: string | null) => void;
+  onPaintFloorSurface?: (floorId: string, kind: 'flooring' | 'ceiling') => void;
   onCancelMaterialPaint?: () => void;
   showGrid: boolean;
   showAxes: boolean;
@@ -367,6 +368,7 @@ interface FloorSurfaceMeshProps {
   tiltX?: number;
   tiltZ?: number;
   onRegisterObject?: (key: string, obj: THREE.Object3D | null) => void;
+  onPaint?: () => void;
 }
 
 /** 樓層獨立地板層與天花板層 Mesh（套用程式化 PBR 材質，並支援俯視自動隱藏天花板） */
@@ -380,6 +382,7 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
   tiltX = 0,
   tiltZ = 0,
   onRegisterObject,
+  onPaint,
 }) => {
   const groupRef = useRef<THREE.Group>(null);
 
@@ -427,10 +430,14 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
     };
   }, [geometry]);
 
-  const preset = findMaterialPreset(cfg.materialId);
+  const isSolidColor = cfg.materialId === 'solid';
+  const preset = findMaterialPreset(isSolidColor ? 'oak-wood' : cfg.materialId);
   const texPair = useMemo(
-    () => getScaledTexturePair(cfg.materialId, cfg.uvScale),
-    [cfg.materialId, cfg.uvScale]
+    () =>
+      isSolidColor
+        ? null
+        : getScaledTexturePair(cfg.materialId, cfg.uvScale),
+    [isSolidColor, cfg.materialId, cfg.uvScale]
   );
 
   // 智慧視角穿透：相機位於該樓層上方俯視時自動隱藏天花板（匯出時仍保留完整實體）
@@ -498,14 +505,20 @@ const FloorSurfaceMesh: React.FC<FloorSurfaceMeshProps> = ({
           position={[0, localY, 0]}
           castShadow={!isCeiling}
           receiveShadow
+          onClick={(e) => {
+            if (onPaint) {
+              e.stopPropagation();
+              onPaint();
+            }
+          }}
         >
           <meshStandardMaterial
             color={cfg.tintColor}
-            map={texPair.map}
-            bumpMap={texPair.bumpMap}
-            bumpScale={preset.bumpScale}
+            map={texPair?.map ?? null}
+            bumpMap={texPair?.bumpMap ?? null}
+            bumpScale={isSolidColor ? 0 : preset.bumpScale}
             roughness={cfg.roughness}
-            metalness={preset.metalness}
+            metalness={isSolidColor ? 0 : preset.metalness}
           />
         </mesh>
 
@@ -1090,6 +1103,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   pendingMaterialPaint = null,
   onPaintShape,
   onPaintModelPart,
+  onPaintFloorSurface,
   onCancelMaterialPaint,
   showGrid,
   showAxes,
@@ -1727,6 +1741,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       tiltX={floorTiltX}
                       tiltZ={floorTiltZ}
                       onRegisterObject={registerObject}
+                      onPaint={
+                        pendingMaterialPaint && onPaintFloorSurface
+                          ? () => onPaintFloorSurface(floor.id, 'flooring')
+                          : undefined
+                      }
                     />
                     <FloorSurfaceMesh
                       kind="ceiling"
@@ -1738,6 +1757,11 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       tiltX={floorTiltX}
                       tiltZ={floorTiltZ}
                       onRegisterObject={registerObject}
+                      onPaint={
+                        pendingMaterialPaint && onPaintFloorSurface
+                          ? () => onPaintFloorSurface(floor.id, 'ceiling')
+                          : undefined
+                      }
                     />
                   </>
                 )}

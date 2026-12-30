@@ -98,7 +98,9 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
 
   if (!isOpen) return null;
 
-  const toggleFlag = (key: 'freeArExport' | 'freeFloorplanTo3d' | 'allowGuestTrial') => {
+  const toggleFlag = (
+    key: 'freeArExport' | 'freeFloorplanTo3d' | 'freeBlueprintExport' | 'allowGuestTrial'
+  ) => {
     const next: FeatureFlags = { ...featureFlags, [key]: !featureFlags[key] };
     onChangeFeatureFlags(next);
     void persistRemoteFeatureFlags(next);
@@ -288,6 +290,14 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   desc: tr(
                     '關閉後，免費會員與訪客將隱藏頂部「墨線轉3D」與檔案選單入口（管理員仍可使用）。',
                     'When off, free members and guests cannot see the Plan→3D button (admins keep access).'
+                  ),
+                },
+                {
+                  key: 'freeBlueprintExport' as const,
+                  title: tr('專業工程圖紙輸出（A3/A4 PDF・圖簽）', 'Professional Blueprint Export (A3/A4 PDF)'),
+                  desc: tr(
+                    '關閉後，免費／試用會員與訪客將隱藏「檔案 → 專業工程圖紙輸出」（管理員與 Pro 專業會員仍可使用）。',
+                    'When off, free/trial members and guests cannot access Blueprint Export (admins & Pro keep access).'
                   ),
                 },
                 {

@@ -97,6 +97,7 @@ export interface FloorplanBuildOptions {
   includeWalls: boolean;
   includeOpenings: boolean;
   includeFurniture: boolean;
+  includeStairs?: boolean;
 }
 
 export interface FloorplanBuildResult {
@@ -1005,38 +1006,40 @@ export function buildFloorplanEntities(
     'u-stair',
     'spiral-stair',
   ];
-  (raw.stairs || []).forEach((st, idx) => {
-    if (typeof st.x !== 'number' || typeof st.y !== 'number') return;
-    const stairType = VALID_STAIR_TYPES.includes(st.type)
-      ? st.type
-      : 'straight-stair';
-    const pos = toWorld(st.x, st.y);
-    const widthCm =
-      typeof st.widthCm === 'number' && st.widthCm >= 70 && st.widthCm <= 240
-        ? Math.round(st.widthCm)
-        : 100;
-    const rotationDeg =
-      typeof st.rotationDeg === 'number' && Number.isFinite(st.rotationDeg)
-        ? Math.round(((st.rotationDeg % 360) + 360) % 360)
-        : 0;
-    circulations.push({
-      id: `fp_stair_${ts}_${idx}`,
-      name: st.label || `樓梯 ${idx + 1}`,
-      type: stairType,
-      floorId: opts.floorId,
-      startFloorIndex: 0,
-      endFloorIndex: 1,
-      position: pos,
-      rotationDeg,
-      mirror: false,
-      widthCm,
-      treadDepthCm: 28,
-      handrailStyle: 'double',
-      materialId: 'wood',
-      elevatorShaftType: 'solid',
-      autoCutSlab: true,
+  if (opts.includeStairs !== false) {
+    (raw.stairs || []).forEach((st, idx) => {
+      if (typeof st.x !== 'number' || typeof st.y !== 'number') return;
+      const stairType = VALID_STAIR_TYPES.includes(st.type)
+        ? st.type
+        : 'straight-stair';
+      const pos = toWorld(st.x, st.y);
+      const widthCm =
+        typeof st.widthCm === 'number' && st.widthCm >= 70 && st.widthCm <= 240
+          ? Math.round(st.widthCm)
+          : 100;
+      const rotationDeg =
+        typeof st.rotationDeg === 'number' && Number.isFinite(st.rotationDeg)
+          ? Math.round(((st.rotationDeg % 360) + 360) % 360)
+          : 0;
+      circulations.push({
+        id: `fp_stair_${ts}_${idx}`,
+        name: st.label || `樓梯 ${idx + 1}`,
+        type: stairType,
+        floorId: opts.floorId,
+        startFloorIndex: 0,
+        endFloorIndex: 1,
+        position: pos,
+        rotationDeg,
+        mirror: false,
+        widthCm,
+        treadDepthCm: 28,
+        handrailStyle: 'double',
+        materialId: 'wood',
+        elevatorShaftType: 'solid',
+        autoCutSlab: true,
+      });
     });
-  });
+  }
 
   return {
     shapes,

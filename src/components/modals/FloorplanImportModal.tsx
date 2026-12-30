@@ -139,6 +139,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   const [includeWalls, setIncludeWalls] = useState<boolean>(true);
   const [includeOpenings, setIncludeOpenings] = useState<boolean>(true);
   const [includeFurniture, setIncludeFurniture] = useState<boolean>(true);
+  const [includeStairs, setIncludeStairs] = useState<boolean>(false);
   const [replaceFloor, setReplaceFloor] = useState<boolean>(false);
 
   const [isAnalyzing, setIsAnalyzing] = useState<boolean>(false);
@@ -200,6 +201,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
       includeWalls,
       includeOpenings,
       includeFurniture,
+      includeStairs,
     });
   }, [
     rawResult,
@@ -215,6 +217,7 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
     includeWalls,
     includeOpenings,
     includeFurniture,
+    includeStairs,
   ]);
 
   const wallSpanInfo = useMemo(() => {
@@ -600,7 +603,8 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
   const hasAnyEntity =
     Boolean(builtPreview) &&
     ((builtPreview?.shapes.length || 0) > 0 ||
-      (builtPreview?.furnitures.length || 0) > 0);
+      (builtPreview?.furnitures.length || 0) > 0 ||
+      (builtPreview?.circulations?.length || 0) > 0);
 
   const lowWallsWarning =
     Boolean(rawResult) &&
@@ -798,7 +802,8 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                               />
                             </g>
                           ))}
-                        {(rawResult.stairs || []).map((st, idx) => (
+                        {includeStairs &&
+                          (rawResult.stairs || []).map((st, idx) => (
                           <g key={`st-${idx}`}>
                             <rect
                               x={st.x * 100 - 2.2}
@@ -923,6 +928,10 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                 <span className="flex items-center gap-1">
                   <span className="h-2 w-2 rounded-full bg-amber-500" />
                   {tr('家具', 'Furniture')}
+                </span>
+                <span className="flex items-center gap-1">
+                  <span className="h-2 w-2 rounded-sm bg-emerald-500" />
+                  {tr('樓梯', 'Stairs')}
                 </span>
               </div>
               {imageDataUrl && (
@@ -1304,9 +1313,21 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                   {rawResult && (
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
                       {builtPreview?.furnitures.length ?? 0}
-                      {(builtPreview?.circulations?.length ?? 0) > 0
-                        ? ` + ${builtPreview!.circulations.length} ${tr('樓梯', 'Stairs')}`
-                        : ''}
+                    </span>
+                  )}
+                </label>
+                <label className="flex cursor-pointer items-center justify-between rounded-lg px-2 py-1 hover:bg-slate-900">
+                  <span className="flex items-center gap-2 text-slate-200">
+                    <input
+                      type="checkbox"
+                      checked={includeStairs}
+                      onChange={(e) => setIncludeStairs(e.target.checked)}
+                    />
+                    {tr('樓梯辨識（直梯・L 型・U 型・螺旋梯）', 'Stairs Recognition (Straight / L / U / Spiral)')}
+                  </span>
+                  {rawResult && (
+                    <span className="rounded bg-emerald-500/20 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                      {builtPreview?.circulations?.length ?? 0}
                     </span>
                   )}
                 </label>

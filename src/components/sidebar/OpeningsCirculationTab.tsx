@@ -580,7 +580,7 @@ export const OpeningsCirculationTab: React.FC<OpeningsCirculationTabProps> = ({
           {/* 導覽功能開關與重置站位 */}
           <div className="flex items-center justify-between gap-2 rounded-lg border border-slate-800 bg-slate-900/75 px-2.5 py-2">
             <span className="text-[11px] font-medium text-slate-200">
-              {isEn ? 'Enable 3D Tour' : '開啟導覽模式'}
+              {isEn ? 'Enable 3D Tour (N)' : '開啟導覽模式 (N)'}
             </span>
             <div className="flex items-center gap-1.5">
               {tourConfig.active && (

@@ -2523,6 +2523,18 @@ export function App() {
           handleSwitchViewMode('3d');
           return;
         }
+        // 3D 導覽快速開關熱鍵 (N)
+        if (!e.shiftKey && lowerKey === 'n') {
+          e.preventDefault();
+          setTourConfig((prev) => {
+            const nextActive = !prev.active;
+            if (nextActive && viewMode === '2d') {
+              setViewMode('split');
+            }
+            return { ...prev, active: nextActive };
+          });
+          return;
+        }
 
         // 2D 繪圖工具單鍵快捷鍵（僅在未按 Shift/Alt/Ctrl 且非純 3D 模式時觸發）
         if (!e.shiftKey && viewMode !== '3d') {
@@ -2868,6 +2880,8 @@ export function App() {
         onToggleGrid={() => setShowGrid((v) => !v)}
         onToggleAxes={() => setShowAxes((v) => !v)}
         onChangeWallSettings={handleChangeWallSettings}
+        tourConfig={tourConfig}
+        onChangeTourConfig={handleChangeTourConfig}
         onRunAiRender={async ({ prompt, refImage1, refImage2 }) => {
           const keys = loadStoredApiKeys();
           const cfg = loadStoredAiConfig();

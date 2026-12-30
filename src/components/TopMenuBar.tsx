@@ -23,6 +23,7 @@ import {
   EyeOff,
   FilePlus2,
   FolderOpen,
+  Footprints,
   Globe,
   Group,
   History,
@@ -52,6 +53,8 @@ import {
   Undo2,
   Ungroup,
   Upload,
+  User,
+  Users,
   X,
 } from 'lucide-react';
 import type {
@@ -63,6 +66,7 @@ import type {
 } from '../types/scene';
 import type { SidebarTab } from './RightSidebar';
 import type { RefImageData } from '../services/aiService';
+import type { TourConfig } from './TourController';
 import {
   I18N,
   type AppLanguage,
@@ -164,6 +168,8 @@ interface TopMenuBarProps {
   onOpenLanding?: () => void;
   onLogout?: () => void;
   onOpenCustomComponent?: () => void;
+  tourConfig?: TourConfig;
+  onChangeTourConfig?: (patch: Partial<TourConfig>) => void;
 }
 
 type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | 'about' | null;
@@ -251,8 +257,11 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenLanding,
   onLogout,
   onOpenCustomComponent,
+  tourConfig,
+  onChangeTourConfig,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
+  const [toolsSubmenu, setToolsSubmenu] = useState<'tour' | null>(null);
   const [settingsSubmenu, setSettingsSubmenu] = useState<'snap' | 'unit' | null>(
     null
   );
@@ -1053,7 +1062,10 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
         <div className="relative">
           <button
             type="button"
-            onClick={() => setOpenMenu((m) => (m === 'tools' ? null : 'tools'))}
+            onClick={() => {
+              setToolsSubmenu(null);
+              setOpenMenu((m) => (m === 'tools' ? null : 'tools'));
+            }}
             className={menuBtnCls(openMenu === 'tools')}
           >
             <span>{t.navTools}</span>
@@ -1155,6 +1167,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                   onToggleSnap();
                   setOpenMenu(null);
                 }}
+                onMouseEnter={() => setToolsSubmenu(null)}
                 className={itemCls}
               >
                 <span>
@@ -1168,6 +1181,183 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
                 </span>
                 <span className="font-mono text-[10px] text-slate-400">G</span>
               </button>
+              {tourConfig && onChangeTourConfig && (
+                <>
+                  <div className="my-1 h-px bg-slate-800" />
+                  <div
+                    className="relative"
+                    onMouseEnter={() => setToolsSubmenu('tour')}
+                    onMouseLeave={() => setToolsSubmenu(null)}
+                  >
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setToolsSubmenu((s) => (s === 'tour' ? null : 'tour'))
+                      }
+                      className={itemCls}
+                    >
+                      <span className="flex items-center gap-2">
+                        <Footprints className="h-3.5 w-3.5 text-sky-400" />
+                        <span>
+                          {tourConfig.active
+                            ? isEn
+                              ? '✓ 3D Tour (On)'
+                              : '✓ 3D 導覽 (進行中)'
+                            : isEn
+                              ? '3D Tour'
+                              : '3D 導覽'}
+                        </span>
+                      </span>
+                      <span className="flex items-center gap-1">
+                        <span className="font-mono text-[10px] text-slate-400">
+                          N
+                        </span>
+                        <ChevronRight className="h-3.5 w-3.5 text-slate-400" />
+                      </span>
+                    </button>
+
+                    {toolsSubmenu === 'tour' && (
+                      <div className="absolute left-full top-0 z-50 ml-1 w-60 rounded-xl border border-slate-700 bg-slate-900/95 p-2.5 shadow-2xl backdrop-blur-md">
+                        <div className="mb-2 flex items-center justify-between">
+                          <span className="flex items-center gap-1.5 text-[11px] font-semibold text-slate-200">
+                            <Footprints className="h-3.5 w-3.5 text-sky-400" />
+                            {isEn ? '3D Tour Controls' : '3D 導覽控制'}
+                          </span>
+                          <div className="flex items-center gap-1">
+                            {tourConfig.active && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  onChangeTourConfig({
+                                    resetNonce: tourConfig.resetNonce + 1,
+                                  })
+                                }
+                                className="flex items-center justify-center rounded border border-slate-700 bg-slate-800 p-1 text-slate-300 hover:border-sky-400 hover:text-sky-300"
+                                title={
+                                  isEn ? 'Reset to Front' : '回到作品前方'
+                                }
+                              >
+                                <RotateCcw className="h-3 w-3" />
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeTourConfig({
+                                  active: !tourConfig.active,
+                                })
+                              }
+                              className={`rounded px-2 py-0.5 text-[10px] font-medium transition ${
+                                tourConfig.active
+                                  ? 'bg-sky-500 text-white hover:bg-sky-400'
+                                  : 'bg-slate-800 text-slate-300 hover:text-white'
+                              }`}
+                            >
+                              {tourConfig.active
+                                ? isEn
+                                  ? 'On (N)'
+                                  : '進行中 (N)'
+                                : isEn
+                                  ? 'Off (N)'
+                                  : '已關閉 (N)'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mb-2">
+                          <span className="mb-1 block text-[10px] font-medium text-slate-400">
+                            {isEn ? 'Camera View' : '視角切換'}
+                          </span>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeTourConfig({
+                                  active: true,
+                                  perspective: 'first-person',
+                                })
+                              }
+                              className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                                tourConfig.perspective === 'first-person'
+                                  ? 'border-sky-400 bg-sky-600/25 text-sky-200'
+                                  : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <User className="h-3 w-3" />
+                              {isEn ? '1st Person' : '第一人稱'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeTourConfig({
+                                  active: true,
+                                  perspective: 'third-person',
+                                })
+                              }
+                              className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                                tourConfig.perspective === 'third-person'
+                                  ? 'border-sky-400 bg-sky-600/25 text-sky-200'
+                                  : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <Users className="h-3 w-3" />
+                              {isEn ? '3rd Person' : '第三人稱'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="mb-2">
+                          <span className="mb-1 block text-[10px] font-medium text-slate-400">
+                            {isEn ? 'Motion Mode' : '操作模式'}
+                          </span>
+                          <div className="grid grid-cols-2 gap-1">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeTourConfig({
+                                  active: true,
+                                  motionMode: 'walk',
+                                })
+                              }
+                              className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                                tourConfig.motionMode === 'walk'
+                                  ? 'border-emerald-400 bg-emerald-600/25 text-emerald-200'
+                                  : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <Footprints className="h-3 w-3" />
+                              {isEn ? 'Walk' : '走路'}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                onChangeTourConfig({
+                                  active: true,
+                                  motionMode: 'look',
+                                })
+                              }
+                              className={`flex items-center justify-center gap-1 rounded-md border px-2 py-1 text-[10px] font-medium transition ${
+                                tourConfig.motionMode === 'look'
+                                  ? 'border-amber-400 bg-amber-600/25 text-amber-200'
+                                  : 'border-slate-700/80 bg-slate-800/80 text-slate-300 hover:border-slate-500'
+                              }`}
+                            >
+                              <Eye className="h-3 w-3" />
+                              {isEn ? 'Look' : '環視'}
+                            </button>
+                          </div>
+                        </div>
+
+                        <div className="border-t border-slate-800 pt-1.5 text-[10px] leading-relaxed text-slate-400">
+                          {isEn
+                            ? 'Shortcut N: toggle tour · WASD to move · Drag to look'
+                            : '熱鍵 N 開關導覽 · WASD 移動 · 滑鼠拖曳轉向'}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </>
+              )}
             </div>
           )}
         </div>

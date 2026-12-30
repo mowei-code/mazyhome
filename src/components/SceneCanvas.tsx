@@ -1990,7 +1990,7 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
               onClick={onExitTour}
               className="pointer-events-auto rounded-full bg-rose-500/85 px-2.5 py-0.5 text-[10px] font-semibold text-white transition hover:bg-rose-500"
             >
-              {language === 'en-US' ? 'Exit Tour' : '結束導覽'}
+              {language === 'en-US' ? 'Exit Tour (N)' : '結束導覽 (N)'}
             </button>
           )}
         </div>

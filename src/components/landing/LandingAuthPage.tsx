@@ -248,7 +248,13 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
         <section className="ml-hero">
           <div className="ml-hero-text">
             <p className="ml-eyebrow">● 3D WALLS · GLB · AR</p>
-            <div aria-hidden="true" className="h-20 sm:h-28" />
+            <h1 className="ml-h1">
+              {tr('你的生活藍圖，', 'Your living blueprint,')}
+              <br />
+              <span className="ml-blue">
+                {tr('立體走進眼前', 'brought to life.')}
+              </span>
+            </h1>
             <p className="ml-subtitle">
               {tr(
                 '拉線畫牆、匯入 Blender / SketchUp GLB 整合配置，輸出 AR 與模型檔。',

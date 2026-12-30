@@ -35,6 +35,10 @@ import { StructureWallTab } from './sidebar/StructureWallTab';
 import { I18N, type AppLanguage } from '../utils/i18n';
 import type { TourConfig } from './TourController';
 import type { PendingMaterialPaint } from '../utils/toolCursors';
+import type {
+  CustomComponentCategory,
+  CustomComponentItem,
+} from '../utils/customComponentsStore';
 
 export type SidebarTab =
   | 'structure'
@@ -108,6 +112,11 @@ interface RightSidebarProps {
   onChangeTourConfig: (patch: Partial<TourConfig>) => void;
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onSelectMaterialPaint?: (paint: PendingMaterialPaint | null) => void;
+  customCategories?: CustomComponentCategory[];
+  customComponents?: CustomComponentItem[];
+  pendingCustomComponent?: CustomComponentItem | null;
+  onSelectCustomComponent?: (item: CustomComponentItem | null) => void;
+  onOpenCustomComponent?: () => void;
 }
 
 /**
@@ -177,6 +186,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
   onChangeTourConfig,
   pendingMaterialPaint = null,
   onSelectMaterialPaint,
+  customCategories = [],
+  customComponents = [],
+  pendingCustomComponent = null,
+  onSelectCustomComponent,
+  onOpenCustomComponent,
 }) => {
   const [dragOffsetX, setDragOffsetX] = useState(0);
   const swipeStartRef = useRef<{ pointerId: number; startX: number; moved: boolean } | null>(null);
@@ -420,6 +434,11 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             importedModels={importedModels}
             selectedModelId={selectedModelId}
             selectedPartId={selectedPartId}
+            customCategories={customCategories}
+            customComponents={customComponents}
+            pendingCustomComponent={pendingCustomComponent}
+            onSelectCustomComponent={onSelectCustomComponent}
+            onOpenCustomComponent={onOpenCustomComponent}
             onSelectFurniturePreset={onSelectFurniturePreset}
             onUpdateFurniture={onUpdateFurniture}
             onDeleteFurniture={onDeleteFurniture}

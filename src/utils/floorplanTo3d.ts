@@ -1,6 +1,7 @@
 import {
   FURNITURE_PRESETS,
   OPENING_PRESETS,
+  type CirculationType,
   type FurnitureItem,
   type FurnitureType,
   type OpeningItem,
@@ -9,6 +10,7 @@ import {
   type Shape2DItem,
   type SwingHinge,
   type SwingSide,
+  type VerticalItem,
 } from '../types/scene';
 import {
   loadStoredAiConfig,
@@ -45,6 +47,15 @@ export interface FloorplanRawFurniture {
   label?: string;
 }
 
+export interface FloorplanRawStair {
+  x: number; // 0..1 normalized center X
+  y: number; // 0..1 normalized center Y
+  type: Exclude<CirculationType, 'elevator'>;
+  rotationDeg?: number;
+  widthCm?: number;
+  label?: string;
+}
+
 export interface FloorplanRecognitionRaw {
   summary?: string;
   /** 若圖面上標示了建築總寬尺寸（例如 12.5m），AI 回傳對應「整張圖片寬度」的估算公尺數 */
@@ -52,6 +63,7 @@ export interface FloorplanRecognitionRaw {
   walls: FloorplanRawWall[];
   openings: FloorplanRawOpening[];
   furnitures: FloorplanRawFurniture[];
+  stairs?: FloorplanRawStair[];
 }
 
 export type FloorplanScanMode = 'precision' | 'fast';
@@ -91,6 +103,7 @@ export interface FloorplanBuildResult {
   shapes: Shape2DItem[];
   openings: OpeningItem[];
   furnitures: FurnitureItem[];
+  circulations: VerticalItem[];
   summary: string;
 }
 
@@ -153,6 +166,12 @@ function buildWallsAndOpeningsPrompt(): string {
   - 無門扇純通道開口（如車庫大門/走道開口）→ wall-opening
 - (x, y) 務必精確落在該門窗所在的牆中心線上。
 
+### stairs（樓梯辨識，若有階梯符號請務必列出）
+- 類型只允許：straight-stair（直跑梯，一排平行踏階+箭頭）、l-stair（L型轉角梯）、u-stair（U型雙跑折返梯）、spiral-stair（螺旋圓梯）。
+- 格式：{ x, y, type, rotationDeg, widthCm, label }。
+  - (x, y) 為樓梯佔據矩形的中心點（0.00~1.00 正規化座標）。
+  - rotationDeg：0=上樓方向朝上方(-Y)；90=朝右(+X)；180=朝下(+Y)；270=朝左(-X)。
+
 ### estimatedImageWidthM（比例尺自動偵測）
 - 若圖面上有清楚標示尺寸（例如 12.5m、1250cm、或各房間分段相加 4.5+3.5+4.5=12.5m），請依該「建築寬度 ÷ 建築佔圖片寬度比例」推算出**整張送出圖片總寬**對應的真實公尺數（數字，例如 20）；若圖面完全沒有尺寸標註則省略此欄位。
 - summary：以一句正體中文簡述空間格局（例如：三房兩廳兩衛含廚房陽台與車庫）。
@@ -162,7 +181,8 @@ function buildWallsAndOpeningsPrompt(): string {
   "summary": "...",
   "estimatedImageWidthM": 0,
   "walls": [],
-  "openings": []
+  "openings": [],
+  "stairs": []
 }`;
 }
 
@@ -181,7 +201,7 @@ function buildFurnitureOnlyPrompt(): string {
   - 衛浴：馬桶、洗手台浴櫃、淋浴間（含花灑斜線）、浴缸
   - 書房／辦公：書桌（desk）、L型辦公桌（l-desk）、書椅/辦公椅（office-chair）、書櫃、會議桌、檔案櫃、接待櫃台
 - rotationDeg（順時針角度）：0=背靠上方牆/正面朝下；90=背靠右牆/正面朝左；180=背靠下方牆/正面朝上；270=背靠左牆/正面朝右。
-- 中心點 (x, y) 務必準確落在圖面家具符號的正中心。
+- 中心點 (x, y) 務必依照圖面實際位置獨立計算每個房間內家具的正中心，不可把不同房間家具擠在同一座標（例如左上主臥約 x:0.15~0.35, y:0.15~0.40；右下廚房約 x:0.65~0.88, y:0.55~0.85）。
 
 請只回傳純 JSON（不要 Markdown、不要程式碼圍欄、不要額外說明）：
 {
@@ -210,6 +230,7 @@ function buildRecognitionPrompt(): string {
   - 格式：{ x, y, type, rotationDeg, widthCm, depthCm, label }。
   - rotationDeg 為該家具順時針旋轉角度（0 代表背靠上方牆、正面朝下；90 代表正面朝左；180 代表背靠下方牆、正面朝上；270 代表正面朝右）。
   - widthCm / depthCm 若圖面上清晰可估則填入合理公分值，否則省略由系統採用標準尺寸。
+- stairs：若圖面上有樓梯階梯符號（straight-stair / l-stair / u-stair / spiral-stair），輸出 { x, y, type, rotationDeg, widthCm, label }。
 - summary：以一句正體中文簡述空間格局（例如：三房兩廳兩衛含陽台）。
 
 請只回傳純 JSON（不要 Markdown、不要程式碼圍欄、不要額外說明）：
@@ -217,7 +238,8 @@ function buildRecognitionPrompt(): string {
   "summary": "...",
   "walls": [],
   "openings": [],
-  "furnitures": []
+  "furnitures": [],
+  "stairs": []
 }`;
 }
 
@@ -452,6 +474,7 @@ export async function recognizeFloorplanImage(
       walls: Array.isArray(wallPart.walls) ? wallPart.walls : [],
       openings: Array.isArray(wallPart.openings) ? wallPart.openings : [],
       furnitures: Array.isArray(furnPart.furnitures) ? furnPart.furnitures : [],
+      stairs: Array.isArray(wallPart.stairs) ? wallPart.stairs : [],
     });
   } else {
     options?.onProgress?.('walls');
@@ -468,6 +491,7 @@ export async function recognizeFloorplanImage(
       walls: Array.isArray(parsed.walls) ? parsed.walls : [],
       openings: Array.isArray(parsed.openings) ? parsed.openings : [],
       furnitures: Array.isArray(parsed.furnitures) ? parsed.furnitures : [],
+      stairs: Array.isArray(parsed.stairs) ? parsed.stairs : [],
     });
   }
 
@@ -501,59 +525,120 @@ function projectPointToSegment(
 }
 
 /**
- * 自動偵測並正規化 AI 回傳的座標尺度：
- * - 若 AI 誤回傳 Gemini 常見的 0..1000、百分比 0..100 或像素座標，自動縮放回 0..1，
- *   避免 >1 的座標被 clamp 到 1.0 而全部擠在右下角角落。
+ * 以多數決＋P90 百分位自動偵測 AI 回傳座標尺度：
+ * - 若超過半數座標在 [0, 1.15] 內，則確定為 0..1 小數尺度（避免單一 1.08 離群值誤觸發 /100 導致所有家具縮成一團）
+ * - 否則依序判斷 0..100（百分比）、0..1000（Gemini 空間座標）或像素尺度，最後統一安全限制於 [0, 1]
  */
 function inferCoordScale(values: number[]): number {
-  const valid = values.filter((v) => typeof v === 'number' && Number.isFinite(v));
+  const valid = values
+    .filter((v) => typeof v === 'number' && Number.isFinite(v) && v >= 0)
+    .sort((a, b) => a - b);
   if (valid.length === 0) return 1;
-  const maxVal = Math.max(...valid);
-  if (maxVal <= 1.05) return 1;
-  if (maxVal <= 100.5) return 100;
-  if (maxVal <= 1000.5) return 1000;
-  return maxVal;
+  const unitCount = valid.filter((v) => v <= 1.15).length;
+  if (unitCount >= Math.ceil(valid.length * 0.6)) return 1;
+
+  const p90 = valid[Math.min(valid.length - 1, Math.floor(valid.length * 0.9))];
+  if (p90 <= 1.15) return 1;
+  if (p90 <= 100.5) return 100;
+  if (p90 <= 1000.5) return 1000;
+  return Math.max(1, valid[valid.length - 1]);
+}
+
+function clamp01(n: number): number {
+  return Math.max(0, Math.min(1, n));
 }
 
 function normalizeRawCoordinates(
   raw: FloorplanRecognitionRaw
 ): FloorplanRecognitionRaw {
+  const safeWalls = (raw.walls || []).filter(
+    (w): w is FloorplanRawWall =>
+      Boolean(
+        w &&
+          typeof w === 'object' &&
+          typeof w.x1 === 'number' &&
+          Number.isFinite(w.x1) &&
+          typeof w.y1 === 'number' &&
+          Number.isFinite(w.y1) &&
+          typeof w.x2 === 'number' &&
+          Number.isFinite(w.x2) &&
+          typeof w.y2 === 'number' &&
+          Number.isFinite(w.y2)
+      )
+  );
+  const safeOpenings = (raw.openings || []).filter(
+    (o): o is FloorplanRawOpening =>
+      Boolean(
+        o &&
+          typeof o === 'object' &&
+          typeof o.x === 'number' &&
+          Number.isFinite(o.x) &&
+          typeof o.y === 'number' &&
+          Number.isFinite(o.y)
+      )
+  );
+  const safeFurnitures = (raw.furnitures || []).filter(
+    (f): f is FloorplanRawFurniture =>
+      Boolean(
+        f &&
+          typeof f === 'object' &&
+          typeof f.x === 'number' &&
+          Number.isFinite(f.x) &&
+          typeof f.y === 'number' &&
+          Number.isFinite(f.y)
+      )
+  );
+  const safeStairs = (raw.stairs || []).filter(
+    (st): st is FloorplanRawStair =>
+      Boolean(
+        st &&
+          typeof st === 'object' &&
+          typeof st.x === 'number' &&
+          Number.isFinite(st.x) &&
+          typeof st.y === 'number' &&
+          Number.isFinite(st.y)
+      )
+  );
+
   const wallVals: number[] = [];
-  for (const w of raw.walls || []) {
-    wallVals.push(w.x1, w.y1, w.x2, w.y2);
-  }
+  for (const w of safeWalls) wallVals.push(w.x1, w.y1, w.x2, w.y2);
   const wallScale = inferCoordScale(wallVals);
 
   const openVals: number[] = [];
-  for (const o of raw.openings || []) {
-    openVals.push(o.x, o.y);
-  }
+  for (const o of safeOpenings) openVals.push(o.x, o.y);
   const openScale = inferCoordScale(openVals);
 
   const furnVals: number[] = [];
-  for (const f of raw.furnitures || []) {
-    furnVals.push(f.x, f.y);
-  }
+  for (const f of safeFurnitures) furnVals.push(f.x, f.y);
   const furnScale = inferCoordScale(furnVals);
+
+  const stairVals: number[] = [];
+  for (const st of safeStairs) stairVals.push(st.x, st.y);
+  const stairScale = inferCoordScale(stairVals);
 
   return {
     ...raw,
-    walls: (raw.walls || []).map((w) => ({
+    walls: safeWalls.map((w) => ({
       ...w,
-      x1: typeof w.x1 === 'number' ? w.x1 / wallScale : w.x1,
-      y1: typeof w.y1 === 'number' ? w.y1 / wallScale : w.y1,
-      x2: typeof w.x2 === 'number' ? w.x2 / wallScale : w.x2,
-      y2: typeof w.y2 === 'number' ? w.y2 / wallScale : w.y2,
+      x1: clamp01(w.x1 / wallScale),
+      y1: clamp01(w.y1 / wallScale),
+      x2: clamp01(w.x2 / wallScale),
+      y2: clamp01(w.y2 / wallScale),
     })),
-    openings: (raw.openings || []).map((o) => ({
+    openings: safeOpenings.map((o) => ({
       ...o,
-      x: typeof o.x === 'number' ? o.x / openScale : o.x,
-      y: typeof o.y === 'number' ? o.y / openScale : o.y,
+      x: clamp01(o.x / openScale),
+      y: clamp01(o.y / openScale),
     })),
-    furnitures: (raw.furnitures || []).map((f) => ({
+    furnitures: safeFurnitures.map((f) => ({
       ...f,
-      x: typeof f.x === 'number' ? f.x / furnScale : f.x,
-      y: typeof f.y === 'number' ? f.y / furnScale : f.y,
+      x: clamp01(f.x / furnScale),
+      y: clamp01(f.y / furnScale),
+    })),
+    stairs: safeStairs.map((st) => ({
+      ...st,
+      x: clamp01(st.x / stairScale),
+      y: clamp01(st.y / stairScale),
     })),
   };
 }
@@ -912,10 +997,52 @@ export function buildFloorplanEntities(
     });
   }
 
+  // 4. 建立樓梯（VerticalItem）
+  const circulations: VerticalItem[] = [];
+  const VALID_STAIR_TYPES: Array<Exclude<CirculationType, 'elevator'>> = [
+    'straight-stair',
+    'l-stair',
+    'u-stair',
+    'spiral-stair',
+  ];
+  (raw.stairs || []).forEach((st, idx) => {
+    if (typeof st.x !== 'number' || typeof st.y !== 'number') return;
+    const stairType = VALID_STAIR_TYPES.includes(st.type)
+      ? st.type
+      : 'straight-stair';
+    const pos = toWorld(st.x, st.y);
+    const widthCm =
+      typeof st.widthCm === 'number' && st.widthCm >= 70 && st.widthCm <= 240
+        ? Math.round(st.widthCm)
+        : 100;
+    const rotationDeg =
+      typeof st.rotationDeg === 'number' && Number.isFinite(st.rotationDeg)
+        ? Math.round(((st.rotationDeg % 360) + 360) % 360)
+        : 0;
+    circulations.push({
+      id: `fp_stair_${ts}_${idx}`,
+      name: st.label || `樓梯 ${idx + 1}`,
+      type: stairType,
+      floorId: opts.floorId,
+      startFloorIndex: 0,
+      endFloorIndex: 1,
+      position: pos,
+      rotationDeg,
+      mirror: false,
+      widthCm,
+      treadDepthCm: 28,
+      handrailStyle: 'double',
+      materialId: 'wood',
+      elevatorShaftType: 'solid',
+      autoCutSlab: true,
+    });
+  });
+
   return {
     shapes,
     openings,
     furnitures,
+    circulations,
     summary: raw.summary || '',
   };
 }

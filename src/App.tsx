@@ -26,6 +26,14 @@ import {
 import { ApiKeySettingsModal } from './components/modals/ApiKeySettingsModal';
 import { RenderModal } from './components/modals/RenderModal';
 import { WebARModal } from './components/modals/WebARModal';
+import { CustomComponentModal } from './components/modals/CustomComponentModal';
+import {
+  getCustomComponentObjectUrl,
+  loadCustomCategories,
+  loadCustomComponents,
+  type CustomComponentCategory,
+  type CustomComponentItem,
+} from './utils/customComponentsStore';
 import {
   AnthropicProvider,
   GoogleProvider,
@@ -285,6 +293,15 @@ export function App() {
     useState<FurniturePreset | null>(null);
   const [pendingMaterialPaint, setPendingMaterialPaint] =
     useState<PendingMaterialPaint | null>(null);
+  const [isCustomComponentOpen, setIsCustomComponentOpen] = useState(false);
+  const [customCategories, setCustomCategories] = useState<CustomComponentCategory[]>(() =>
+    loadCustomCategories()
+  );
+  const [customComponents, setCustomComponents] = useState<CustomComponentItem[]>(() =>
+    loadCustomComponents()
+  );
+  const [pendingCustomComponent, setPendingCustomComponent] =
+    useState<CustomComponentItem | null>(null);
 
   const [activeTool, setActiveTool] = useState<DrawTool>('select');
   const [snapEnabled, setSnapEnabled] = useState(false);
@@ -1407,6 +1424,69 @@ export function App() {
       );
     },
     [activeFloorId, furnitures]
+  );
+
+  const handlePlaceCustomComponent = useCallback(
+    async (item: CustomComponentItem, position: Point2D, rotationDeg: number) => {
+      const objectUrl = await getCustomComponentObjectUrl(item.id);
+      if (!objectUrl) {
+        setStatusMessage(
+          isEnRef.current
+            ? `Model data for "${item.name}" is unavailable; please re-import it.`
+            : `找不到「${item.name}」的模型檔資料，請重新匯入。`
+        );
+        return;
+      }
+      const targetW = Math.max(0.05, item.widthCm / 100);
+      const targetD = Math.max(0.05, item.depthCm / 100);
+      const targetH = Math.max(0.05, item.heightCm / 100);
+      const baseScale = item.baseScale || 1;
+      const sx = Number(((targetW / Math.max(0.05, item.rawWidthM)) * baseScale).toFixed(4));
+      const sy = Number(((targetH / Math.max(0.05, item.rawHeightM)) * baseScale).toFixed(4));
+      const sz = Number(((targetD / Math.max(0.05, item.rawDepthM)) * baseScale).toFixed(4));
+      const avgScale = Number(((sx + sy + sz) / 3).toFixed(4));
+
+      const placed: ImportedModelItem = {
+        id: `model-${Date.now()}`,
+        name: item.name,
+        format: item.format,
+        objectUrl,
+        floorId: activeFloorId,
+        position,
+        rotationDeg,
+        scale: avgScale,
+        baseScale,
+        scaleX: sx,
+        scaleY: sy,
+        scaleZ: sz,
+        widthM: item.rawWidthM,
+        depthM: item.rawDepthM,
+        heightM: item.rawHeightM,
+        topViewDataUrl: item.topViewDataUrl,
+        availableAnimations: [],
+        activeAnimation: null,
+        isPlaying: false,
+        loopMode: 'repeat',
+        playbackSpeed: 1,
+        currentTime: 0,
+        duration: 0,
+        parts: item.parts,
+        partOverrides: {},
+      };
+      setImportedModels((prev) => [...prev, placed]);
+      setSelectedId(null);
+      setSelectedOpeningId(null);
+      setSelectedCirculationId(null);
+      setSelectedFurnitureId(null);
+      setSelectedModelId(placed.id);
+      setSelectedPartId(null);
+      setStatusMessage(
+        isEnRef.current
+          ? `Placed custom component "${item.name}" (Click to place more, Right-click/Esc to stop)`
+          : `已擺放自製元件「${item.name}」（可繼續點擊擺放，按右鍵或 Esc 取消）`
+      );
+    },
+    [activeFloorId, setImportedModels]
   );
 
   const handlePaintShape = useCallback(
@@ -2944,6 +3024,7 @@ export function App() {
         currentUserLabel={currentUser?.email}
         onOpenAdminConsole={() => setIsAdminConsoleOpen(true)}
         onOpenLanding={() => setShowLanding(true)}
+        onOpenCustomComponent={() => setIsCustomComponentOpen(true)}
         onLogout={() => {
           saveCurrentSession(null);
           setCurrentUser(null);
@@ -2999,6 +3080,7 @@ export function App() {
             pendingOpeningPreset={pendingOpeningPreset}
             pendingCirculationPreset={pendingCirculationPreset}
             pendingFurniturePreset={pendingFurniturePreset}
+            pendingCustomComponent={pendingCustomComponent}
             activeTool={activeTool}
             showCompass={showCompass}
             northAngleDeg={northAngleDeg}
@@ -3056,6 +3138,8 @@ export function App() {
             pendingMaterialPaint={pendingMaterialPaint}
             onPaintShape={handlePaintShape}
             onCancelMaterialPaint={() => setPendingMaterialPaint(null)}
+            onPlaceCustomComponent={handlePlaceCustomComponent}
+            onCancelPendingCustomComponent={() => setPendingCustomComponent(null)}
             onPlaceOpening={handlePlaceOpening}
             onPlaceCirculation={handlePlaceCirculation}
             onPlaceFurniture={handlePlaceFurniture}
@@ -3451,6 +3535,7 @@ export function App() {
           onSelectOpeningPreset={(preset) => {
             setPendingCirculationPreset(null);
             setPendingFurniturePreset(null);
+            setPendingCustomComponent(null);
             setPendingMaterialPaint(null);
             setPendingOpeningPreset(preset);
             if (preset) {
@@ -3464,6 +3549,7 @@ export function App() {
           onSelectCirculationPreset={(preset) => {
             setPendingOpeningPreset(null);
             setPendingFurniturePreset(null);
+            setPendingCustomComponent(null);
             setPendingMaterialPaint(null);
             setPendingCirculationPreset(preset);
             if (preset) {
@@ -3477,6 +3563,7 @@ export function App() {
           onSelectFurniturePreset={(preset) => {
             setPendingOpeningPreset(null);
             setPendingCirculationPreset(null);
+            setPendingCustomComponent(null);
             setPendingMaterialPaint(null);
             setPendingFurniturePreset(preset);
             if (preset) {
@@ -3487,6 +3574,24 @@ export function App() {
               );
             }
           }}
+          customCategories={customCategories}
+          customComponents={customComponents}
+          pendingCustomComponent={pendingCustomComponent}
+          onSelectCustomComponent={(cItem) => {
+            setPendingOpeningPreset(null);
+            setPendingCirculationPreset(null);
+            setPendingFurniturePreset(null);
+            setPendingMaterialPaint(null);
+            setPendingCustomComponent(cItem);
+            if (cItem) {
+              setStatusMessage(
+                isEnRef.current
+                  ? `Selected "${cItem.name}": click left canvas to place`
+                  : `已選擇自製元件「${cItem.name}」，請點擊左側畫布擺放`
+              );
+            }
+          }}
+          onOpenCustomComponent={() => setIsCustomComponentOpen(true)}
           pendingMaterialPaint={pendingMaterialPaint}
           onSelectMaterialPaint={(paint) => {
             setPendingOpeningPreset(null);
@@ -3705,11 +3810,24 @@ export function App() {
             const keepFurnitures = replaceCurrentFloor
               ? curr.furnitures.filter((f) => f.floorId !== activeFloorId)
               : curr.furnitures;
+            const keepCirculations = replaceCurrentFloor
+              ? curr.circulations.filter((c) => c.floorId !== activeFloorId)
+              : curr.circulations;
+            const activeFloorIndex = Math.max(
+              0,
+              floors.findIndex((f) => f.id === activeFloorId)
+            );
+            const nextStairs = (result.circulations ?? []).map((st) => ({
+              ...st,
+              startFloorIndex: activeFloorIndex,
+              endFloorIndex: Math.max(activeFloorIndex + 1, floors.length - 1),
+            }));
             return {
               ...curr,
               shapes: [...keepShapes, ...result.shapes],
               openings: [...keepOpenings, ...result.openings],
               furnitures: [...keepFurnitures, ...result.furnitures],
+              circulations: [...keepCirculations, ...nextStairs],
             };
           });
           if (underlay) {
@@ -3731,7 +3849,9 @@ export function App() {
           setAppMode('architecture');
           if (viewMode === '2d') setViewMode('split');
           setStatusMessage(
-            `已從平面墨線圖生成 ${result.shapes.length} 道牆體、${result.openings.length} 個門窗、${result.furnitures.length} 件家具（可用 Ctrl+Z 復原）`
+            result.circulations?.length
+              ? `已從平面墨線圖生成 ${result.shapes.length} 道牆體、${result.openings.length} 個門窗、${result.furnitures.length} 件家具、${result.circulations.length} 座樓梯（可用 Ctrl+Z 復原）`
+              : `已從平面墨線圖生成 ${result.shapes.length} 道牆體、${result.openings.length} 個門窗、${result.furnitures.length} 件家具（可用 Ctrl+Z 復原）`
           );
         }}
         onApplyUnderlayOnly={(underlay) => {
@@ -3754,6 +3874,32 @@ export function App() {
             isEnRef.current
               ? `Loaded 2D tracing underlay (${underlay.widthM.toFixed(1)}m × ${underlay.heightM.toFixed(1)}m)`
               : `已載入 2D 描圖底圖（${underlay.widthM.toFixed(1)}m × ${underlay.heightM.toFixed(1)}m），可直接對照原稿繪製牆體`
+          );
+        }}
+      />
+      <CustomComponentModal
+        isOpen={isCustomComponentOpen}
+        customCategories={customCategories}
+        customComponents={customComponents}
+        onClose={() => setIsCustomComponentOpen(false)}
+        onUpdated={(nextItems, nextCats) => {
+          setCustomComponents(nextItems);
+          setCustomCategories(nextCats);
+          setSidebarTab('furniture');
+          setIsPanelOpen(true);
+        }}
+        onPlaceCustomComponent={(item) => {
+          setPendingOpeningPreset(null);
+          setPendingCirculationPreset(null);
+          setPendingFurniturePreset(null);
+          setPendingMaterialPaint(null);
+          setPendingCustomComponent(item);
+          setSidebarTab('furniture');
+          setIsPanelOpen(true);
+          setStatusMessage(
+            isEnRef.current
+              ? `Selected "${item.name}": click left canvas to place`
+              : `已選擇自製元件「${item.name}」，請點擊左側畫布擺放`
           );
         }}
       />

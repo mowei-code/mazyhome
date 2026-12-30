@@ -11,7 +11,9 @@ import {
   EyeOff,
   FolderTree,
   Layers,
+  PackagePlus,
   RotateCcw,
+  RotateCw,
   Trash2,
   Upload,
   UtensilsCrossed,
@@ -31,6 +33,10 @@ import {
 import { SubMenuCard } from './SubMenuCard';
 import { ColorWheelPopover } from './ColorWheelPopover';
 import { ALL_ARCH_MATERIALS } from '../../utils/proceduralMaterials';
+import type {
+  CustomComponentCategory,
+  CustomComponentItem,
+} from '../../utils/customComponentsStore';
 import { translateItemName, translateLabel, type AppLanguage } from '../../utils/i18n';
 import { useDimensionUnit } from '../../utils/dimensionUnit';
 
@@ -41,6 +47,11 @@ interface FurnitureTabProps {
   importedModels: ImportedModelItem[];
   selectedModelId: string | null;
   selectedPartId: string | null;
+  customCategories?: CustomComponentCategory[];
+  customComponents?: CustomComponentItem[];
+  pendingCustomComponent?: CustomComponentItem | null;
+  onSelectCustomComponent?: (item: CustomComponentItem | null) => void;
+  onOpenCustomComponent?: () => void;
   onSelectFurniturePreset: (preset: FurniturePreset | null) => void;
   onUpdateFurniture: (id: string, patch: Partial<FurnitureItem>) => void;
   onDeleteFurniture: (id: string) => void;
@@ -79,6 +90,11 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
   importedModels,
   selectedModelId,
   selectedPartId,
+  customCategories = [],
+  customComponents = [],
+  pendingCustomComponent = null,
+  onSelectCustomComponent,
+  onOpenCustomComponent,
   onSelectFurniturePreset,
   onUpdateFurniture,
   onDeleteFurniture,
@@ -96,9 +112,7 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
     study: isEn ? 'Study & Office' : '書房辦公',
     bathroom: isEn ? 'Bathroom' : '衛浴設備',
   };
-  const [openCat, setOpenCat] = useState<'models' | FurnitureCategory | null>(
-    'models'
-  );
+  const [openCat, setOpenCat] = useState<string | null>('models');
   // 預設全部收合，點擊才展開父子節點
   const [expandedNodes, setExpandedNodes] = useState<Record<string, boolean>>({});
   const [partColorOpen, setPartColorOpen] = useState(false);
@@ -348,15 +362,16 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
         </div>
       )}
 
-      {/* 4 個空間設備次目錄 */}
+      {/* 內建 5 個空間設備次目錄（含使用者分配到此分類的自製元件） */}
       {FURNITURE_CATEGORIES.map((cat) => {
         const items = FURNITURE_PRESETS.filter((p) => p.category === cat.id);
+        const customItems = customComponents.filter((c) => c.categoryId === cat.id);
         return (
           <SubMenuCard
             key={cat.id}
             title={CATEGORY_LABELS[cat.id]}
             icon={CATEGORY_ICONS[cat.id]}
-            badge={`${items.length}`}
+            badge={`${items.length + customItems.length}`}
             isOpen={openCat === cat.id}
             onToggle={() => setOpenCat((prev) => (prev === cat.id ? null : cat.id))}
           >
@@ -385,10 +400,94 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                   </button>
                 );
               })}
+              {customItems.map((cItem) => {
+                const isActive = pendingCustomComponent?.id === cItem.id;
+                return (
+                  <button
+                    key={cItem.id}
+                    type="button"
+                    onClick={() =>
+                      onSelectCustomComponent?.(isActive ? null : cItem)
+                    }
+                    className={`flex min-h-[36px] touch-manipulation flex-col items-start justify-center rounded border px-2 py-1 text-left transition ${
+                      isActive
+                        ? 'border-sky-400 bg-sky-600/25 text-sky-100'
+                        : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-sky-500/60 hover:bg-slate-800'
+                    }`}
+                  >
+                    <span className="w-full truncate text-[11px] font-medium leading-tight">
+                      {cItem.name}
+                    </span>
+                    <span className="text-[9px] text-sky-400/90">
+                      {isEn ? 'Custom' : '自製'} · {cItem.widthCm}×{cItem.depthCm}cm
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </SubMenuCard>
         );
       })}
+
+      {/* 使用者自創分類次目錄 */}
+      {customCategories.map((cat) => {
+        const customItems = customComponents.filter((c) => c.categoryId === cat.id);
+        return (
+          <SubMenuCard
+            key={cat.id}
+            title={cat.label}
+            icon={<PackagePlus className="h-3.5 w-3.5 text-sky-400" />}
+            badge={`${customItems.length}`}
+            isOpen={openCat === cat.id}
+            onToggle={() => setOpenCat((prev) => (prev === cat.id ? null : cat.id))}
+          >
+            {customItems.length === 0 ? (
+              <div className="py-2 text-center text-[10px] text-slate-500">
+                {isEn ? 'No components in this category' : '此分類尚無元件'}
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 gap-1.5">
+                {customItems.map((cItem) => {
+                  const isActive = pendingCustomComponent?.id === cItem.id;
+                  return (
+                    <button
+                      key={cItem.id}
+                      type="button"
+                      onClick={() =>
+                        onSelectCustomComponent?.(isActive ? null : cItem)
+                      }
+                      className={`flex min-h-[36px] touch-manipulation flex-col items-start justify-center rounded border px-2 py-1 text-left transition ${
+                        isActive
+                          ? 'border-sky-400 bg-sky-600/25 text-sky-100'
+                          : 'border-slate-800 bg-slate-900/90 text-slate-300 hover:border-sky-500/60 hover:bg-slate-800'
+                      }`}
+                    >
+                      <span className="w-full truncate text-[11px] font-medium leading-tight">
+                        {cItem.name}
+                      </span>
+                      <span className="text-[9px] text-sky-400/90">
+                        {cItem.widthCm}×{cItem.depthCm}×{cItem.heightCm}cm
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </SubMenuCard>
+        );
+      })}
+
+      {/* 快速開啟自製元件視窗按鈕 */}
+      {onOpenCustomComponent && (
+        <button
+          type="button"
+          onClick={onOpenCustomComponent}
+          className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-dashed border-emerald-500/50 bg-emerald-500/10 py-1.5 text-[11px] font-medium text-emerald-300 transition hover:bg-emerald-500/20"
+        >
+          <PackagePlus className="h-3.5 w-3.5" />
+          {isEn ? '+ Create Custom Component' : '+ 自製元件（匯入並加入分類）'}
+        </button>
+      )}
 
       {/* 匯入 .GLB 模型與父子組件清單（置於設備元件下方） */}
       <SubMenuCard
@@ -499,6 +598,62 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
                 </div>
               );
             })}
+          </div>
+        )}
+
+        {/* 選取整個自製元件／匯入 3D 模型時的方向角度控制 */}
+        {activeModel && !selectedPartId && (
+          <div className="space-y-2 rounded-md border border-sky-500/40 bg-sky-950/25 p-2">
+            <div className="flex items-center justify-between">
+              <span className="truncate text-[11px] font-semibold text-sky-200">
+                {activeModel.name}
+              </span>
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateModel(activeModel.id, {
+                      rotationDeg: ((activeModel.rotationDeg || 0) + 90) % 360,
+                    })
+                  }
+                  className="flex items-center gap-0.5 rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-sky-300 hover:bg-slate-700"
+                  title={isEn ? 'Rotate +90°' : '順時針旋轉 90°'}
+                >
+                  <RotateCw className="h-2.5 w-2.5" />
+                  +90°
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateModel(activeModel.id, { rotationDeg: 0 })
+                  }
+                  className="rounded bg-slate-800 px-1.5 py-0.5 text-[10px] text-slate-300 hover:bg-slate-700"
+                  title={isEn ? 'Reset 0°' : '歸零 0°'}
+                >
+                  0°
+                </button>
+              </div>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10px] text-slate-400">
+                {isEn ? 'Direction Angle (°)' : '方向角度 (°)'}
+              </span>
+              <input
+                type="number"
+                min={-360}
+                max={360}
+                step={5}
+                value={Math.round(activeModel.rotationDeg || 0)}
+                onChange={(e) => {
+                  const v = parseFloat(e.target.value);
+                  if (!Number.isFinite(v)) return;
+                  onUpdateModel(activeModel.id, {
+                    rotationDeg: Math.round(((v % 360) + 360) % 360),
+                  });
+                }}
+                className="w-24 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[11px] text-slate-100"
+              />
+            </div>
           </div>
         )}
 

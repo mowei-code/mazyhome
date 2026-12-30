@@ -8,6 +8,7 @@ import {
   getPaintBrushCursor,
   type PendingMaterialPaint,
 } from '../utils/toolCursors';
+import type { CustomComponentItem } from '../utils/customComponentsStore';
 import {
   ArrowDownToLine,
   ArrowLeftRight,
@@ -136,6 +137,7 @@ interface Canvas2DEditorProps {
   pendingOpeningPreset: OpeningPreset | null;
   pendingCirculationPreset: CirculationPreset | null;
   pendingFurniturePreset: FurniturePreset | null;
+  pendingCustomComponent?: CustomComponentItem | null;
   activeTool: DrawTool;
   showCompass: boolean;
   northAngleDeg?: number;
@@ -161,6 +163,12 @@ interface Canvas2DEditorProps {
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onPaintShape?: (shapeId: string) => void;
   onCancelMaterialPaint?: () => void;
+  onPlaceCustomComponent?: (
+    item: CustomComponentItem,
+    position: Point2D,
+    rotationDeg: number
+  ) => void;
+  onCancelPendingCustomComponent?: () => void;
   onPlaceOpening: (preset: OpeningPreset, snap: WallSnapResult) => void;
   onPlaceCirculation: (
     preset: CirculationPreset,
@@ -443,6 +451,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   pendingOpeningPreset,
   pendingCirculationPreset,
   pendingFurniturePreset,
+  pendingCustomComponent = null,
   traceUnderlay = null,
   onUpdateTraceUnderlay,
   onClearTraceUnderlay,
@@ -472,6 +481,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   pendingMaterialPaint = null,
   onPaintShape,
   onCancelMaterialPaint,
+  onPlaceCustomComponent,
+  onCancelPendingCustomComponent,
   onPlaceOpening,
   onPlaceCirculation,
   onPlaceFurniture,
@@ -913,6 +924,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           setPendingFurniturePreview(null);
           return;
         }
+        if (pendingCustomComponent) {
+          onCancelPendingCustomComponent?.();
+          setPendingFurniturePreview(null);
+          return;
+        }
         onSelectShape(null);
         onSelectOpening(null);
         onSelectCirculation(null);
@@ -938,6 +954,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     onCancelPendingCirculation,
     pendingFurniturePreset,
     onCancelPendingFurniture,
+    pendingCustomComponent,
+    onCancelPendingCustomComponent,
     onCreateShape,
   ]);
 
@@ -2430,6 +2448,21 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
+    // 1.7 自製元件放置模式：點擊畫布位置即可擺放（套用自訂預設方向角度）
+    if (pendingCustomComponent && onPlaceCustomComponent) {
+      const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.9);
+      const pos = pendingFurniturePreview?.position ?? snappedWorld;
+      const baseDeg = pendingCustomComponent.defaultRotationDeg ?? 0;
+      const rot =
+        pendingFurniturePreview?.rotationDeg ??
+        (wallSnap
+          ? Math.round(((wallSnap.angleRad * 180) / Math.PI + baseDeg) % 360)
+          : baseDeg);
+      onPlaceCustomComponent(pendingCustomComponent, pos, rot);
+      setPendingFurniturePreview(null);
+      return;
+    }
+
     // 2. 選取工具：優先檢查是否命中已選取圖形的互動控制點（旋轉桿 / 縮放方塊 / 頂點 / 中點+）
     if (activeTool === 'select') {
       const currentSelected = activeFloorShapes.find((s) => s.id === selectedId);
@@ -2933,10 +2966,13 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       return;
     }
 
-    // 家具放置預覽（靠近牆體時自動平行吸附角度）
-    if (pendingFurniturePreset) {
+    // 家具或自製元件放置預覽（靠近牆體時自動平行吸附角度）
+    if (pendingFurniturePreset || pendingCustomComponent) {
       const wallSnap = findNearestWallSnap(rawWorld, activeFloorShapes, 0.8, 0.9);
-      const rot = wallSnap ? Math.round((wallSnap.angleRad * 180) / Math.PI) : 0;
+      const baseDeg = pendingCustomComponent?.defaultRotationDeg ?? 0;
+      const rot = wallSnap
+        ? Math.round(((wallSnap.angleRad * 180) / Math.PI + baseDeg) % 360)
+        : baseDeg;
       setPendingFurniturePreview({
         position: snappedWorld,
         rotationDeg: rot,
@@ -3365,6 +3401,11 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       setPendingFurniturePreview(null);
       return;
     }
+    if (pendingCustomComponent) {
+      onCancelPendingCustomComponent?.();
+      setPendingFurniturePreview(null);
+      return;
+    }
     const { sx, sy, rawWorld } = getCoords(e);
 
     if (activeTool === 'select' && selectedId) {
@@ -3436,7 +3477,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
                 ? getOpeningCursor()
                 : pendingCirculationPreset
                   ? getCirculationCursor(pendingCirculationPreset.type === 'elevator')
-                  : pendingFurniturePreset
+                  : pendingFurniturePreset || pendingCustomComponent
                     ? getFurnitureCursor()
                     : undefined,
         }}
@@ -3446,7 +3487,8 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
             : pendingMaterialPaint ||
                 pendingOpeningPreset ||
                 pendingCirculationPreset ||
-                pendingFurniturePreset
+                pendingFurniturePreset ||
+                pendingCustomComponent
               ? ''
               : activeTool === 'select'
                 ? 'cursor-default'

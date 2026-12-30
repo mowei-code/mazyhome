@@ -798,6 +798,21 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                               />
                             </g>
                           ))}
+                        {(rawResult.stairs || []).map((st, idx) => (
+                          <g key={`st-${idx}`}>
+                            <rect
+                              x={st.x * 100 - 2.2}
+                              y={st.y * 100 - 2.2}
+                              width="4.4"
+                              height="4.4"
+                              rx="0.8"
+                              fill="#10b981"
+                              fillOpacity="0.88"
+                              stroke="#0f172a"
+                              strokeWidth="0.4"
+                            />
+                          </g>
+                        ))}
                       </svg>
                     )}
 
@@ -1289,6 +1304,9 @@ export const FloorplanImportModal: React.FC<FloorplanImportModalProps> = ({
                   {rawResult && (
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[10px] text-amber-300">
                       {builtPreview?.furnitures.length ?? 0}
+                      {(builtPreview?.circulations?.length ?? 0) > 0
+                        ? ` + ${builtPreview!.circulations.length} ${tr('樓梯', 'Stairs')}`
+                        : ''}
                     </span>
                   )}
                 </label>

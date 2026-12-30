@@ -163,6 +163,7 @@ interface TopMenuBarProps {
   onOpenAdminConsole?: () => void;
   onOpenLanding?: () => void;
   onLogout?: () => void;
+  onOpenCustomComponent?: () => void;
 }
 
 type OpenMenu = 'file' | 'edit' | 'tools' | 'library' | 'ai' | 'settings' | 'about' | null;
@@ -249,6 +250,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenAdminConsole,
   onOpenLanding,
   onLogout,
+  onOpenCustomComponent,
 }) => {
   const [openMenu, setOpenMenu] = useState<OpenMenu>(null);
   const [settingsSubmenu, setSettingsSubmenu] = useState<'snap' | 'unit' | null>(
@@ -1194,6 +1196,18 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               >
                 <span>{isEn ? 'Components & .GLB' : '設備元件與 .GLB'}</span>
               </button>
+              {onOpenCustomComponent && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenCustomComponent();
+                    setOpenMenu(null);
+                  }}
+                  className={itemCls}
+                >
+                  <span>{isEn ? 'Custom Component (.GLB/.USDZ)' : '自製元件'}</span>
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => {

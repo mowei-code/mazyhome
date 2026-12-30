@@ -21,6 +21,7 @@ import {
   Compass,
   Cone,
   Copy,
+  Crosshair,
   Cylinder,
   Eye,
   FlipHorizontal2,
@@ -35,6 +36,7 @@ import {
   Redo2,
   RotateCcw,
   Route,
+  Ruler,
   Scissors,
   Square,
   SquareDashedBottomCode,
@@ -118,8 +120,17 @@ interface Canvas2DEditorProps {
     heightM: number;
     opacity: number;
     visible: boolean;
+    offsetX?: number;
+    offsetY?: number;
+    rotationDeg?: number;
   } | null;
-  onUpdateTraceUnderlay?: (patch: { opacity?: number; visible?: boolean }) => void;
+  onUpdateTraceUnderlay?: (patch: {
+    opacity?: number;
+    visible?: boolean;
+    offsetX?: number;
+    offsetY?: number;
+    rotationDeg?: number;
+  }) => void;
   onClearTraceUnderlay?: () => void;
   onChangeWallSettings?: (patch: Partial<WallSettings>) => void;
   wallSettings: WallSettings;
@@ -563,6 +574,55 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
   const [isMovingModel, setIsMovingModel] = useState(false);
   const [toolbarPos, setToolbarPos] = useState<{ x: number; y: number } | null>(null);
   const toolbarDragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
+
+  // 專業描圖輔助工具狀態（有底圖時自動啟用，平時亦可透過右下角尺規鈕手動開關）
+  const [showTraceHelpers, setShowTraceHelpers] = useState(false);
+  const [showRulerCrosshair, setShowRulerCrosshair] = useState(true);
+  const [orthoMode, setOrthoMode] = useState(false);
+  const [guideLines, setGuideLines] = useState<
+    Array<{ id: string; axis: 'h' | 'v'; coord: number }>
+  >([]);
+  const [guidePlaceAxis, setGuidePlaceAxis] = useState<'h' | 'v' | null>(null);
+  const [measureActive, setMeasureActive] = useState(false);
+  const [measurePts, setMeasurePts] = useState<Point2D[]>([]);
+  const [showUnderlayTune, setShowUnderlayTune] = useState(false);
+
+  useEffect(() => {
+    if (traceUnderlay) {
+      setShowTraceHelpers(true);
+      setShowRulerCrosshair(true);
+      setOrthoMode(true);
+    }
+  }, [traceUnderlay?.dataUrl]);
+
+  // F8 切換正交鎖定 / Esc 結束量測或參考線放置模式
+  useEffect(() => {
+    const onHelperKeyDown = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+      if (e.key === 'F8') {
+        e.preventDefault();
+        setOrthoMode((v) => !v);
+      } else if (e.key === 'Escape') {
+        if (measureActive) {
+          setMeasureActive(false);
+          setMeasurePts([]);
+        }
+        if (guidePlaceAxis) {
+          setGuidePlaceAxis(null);
+        }
+      }
+    };
+    window.addEventListener('keydown', onHelperKeyDown);
+    return () => window.removeEventListener('keydown', onHelperKeyDown);
+  }, [measureActive, guidePlaceAxis]);
   const toolbarElRef = useRef<HTMLDivElement>(null);
   const [modelImgTick, setModelImgTick] = useState(0);
   const moveLastWorldRef = useRef<Point2D | null>(null);
@@ -984,7 +1044,24 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
 
     const snappedWorld =
       cornerHit ?? snapPoint(rawWorld, snapEnabled, snapStep);
-    return { sx, sy, rawWorld, snappedWorld, cornerHit };
+
+    // 正交 90° 鎖定：繪製牆體/折線時強制水平或垂直（Shift 亦可暫時切換）
+    let finalSnapped = snappedWorld;
+    if (
+      activeTool === 'polygon' &&
+      polyPoints.length > 0 &&
+      (orthoMode || e.shiftKey) &&
+      !cornerHit
+    ) {
+      const anchor = polyPoints[polyPoints.length - 1];
+      const dx = Math.abs(snappedWorld.x - anchor.x);
+      const dy = Math.abs(snappedWorld.y - anchor.y);
+      finalSnapped =
+        dx >= dy
+          ? { x: snappedWorld.x, y: anchor.y }
+          : { x: anchor.x, y: snappedWorld.y };
+    }
+    return { sx, sy, rawWorld, snappedWorld: finalSnapped, cornerHit };
   };
 
   /** 繪製 2D 門窗建築符號（包含單開門四分之一圓弧與左右距離標註） */
@@ -1472,29 +1549,37 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     ctx.arc(cx, cy, 5, 0, Math.PI * 2);
     ctx.stroke();
 
-    // 繪製 2D 描圖紙底圖（半透明墊在牆體底下，方便對照原稿 10 秒精修）
+    // 繪製 2D 描圖紙底圖（支援位移與微調旋轉，半透明墊在牆體底下方便對照描繪）
     if (
       traceUnderlay &&
       traceUnderlay.visible &&
       underlayImgRef.current &&
       underlayReadyUrl === traceUnderlay.dataUrl
     ) {
+      const offX = traceUnderlay.offsetX || 0;
+      const offY = traceUnderlay.offsetY || 0;
+      const rotRad = ((traceUnderlay.rotationDeg || 0) * Math.PI) / 180;
+      const centerSc = worldToScreen({ x: offX, y: offY });
       const topLeft = worldToScreen({
-        x: -traceUnderlay.widthM / 2,
-        y: -traceUnderlay.heightM / 2,
+        x: offX - traceUnderlay.widthM / 2,
+        y: offY - traceUnderlay.heightM / 2,
       });
       const bottomRight = worldToScreen({
-        x: traceUnderlay.widthM / 2,
-        y: traceUnderlay.heightM / 2,
+        x: offX + traceUnderlay.widthM / 2,
+        y: offY + traceUnderlay.heightM / 2,
       });
+      const drawW = bottomRight.x - topLeft.x;
+      const drawH = bottomRight.y - topLeft.y;
       ctx.save();
       ctx.globalAlpha = Math.max(0.08, Math.min(0.95, traceUnderlay.opacity));
+      ctx.translate(centerSc.x, centerSc.y);
+      if (rotRad !== 0) ctx.rotate(rotRad);
       ctx.drawImage(
         underlayImgRef.current,
-        topLeft.x,
-        topLeft.y,
-        bottomRight.x - topLeft.x,
-        bottomRight.y - topLeft.y
+        -drawW / 2,
+        -drawH / 2,
+        drawW,
+        drawH
       );
       ctx.restore();
     }
@@ -2127,6 +2212,161 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         ctx.restore();
       }
     }
+
+    // 繪製參考輔助線（水平 / 垂直無限長虛線）
+    if (guideLines.length > 0) {
+      ctx.save();
+      ctx.setLineDash([7, 5]);
+      ctx.lineWidth = 1.25;
+      for (const g of guideLines) {
+        const sc = worldToScreen(
+          g.axis === 'h' ? { x: 0, y: g.coord } : { x: g.coord, y: 0 }
+        );
+        ctx.strokeStyle = g.axis === 'h' ? '#f59e0b' : '#10b981';
+        ctx.beginPath();
+        if (g.axis === 'h') {
+          ctx.moveTo(0, sc.y);
+          ctx.lineTo(canvasSize.width, sc.y);
+        } else {
+          ctx.moveTo(sc.x, 0);
+          ctx.lineTo(sc.x, canvasSize.height);
+        }
+        ctx.stroke();
+      }
+      ctx.restore();
+    }
+
+    // 繪製即時量測尺（臨時兩點距離與角度）
+    if (measureActive && measurePts.length >= 1) {
+      const p1 = measurePts[0];
+      const p2 = measurePts.length >= 2 ? measurePts[1] : hoverWorld;
+      if (p2) {
+        const s1 = worldToScreen(p1);
+        const s2 = worldToScreen(p2);
+        const dxM = p2.x - p1.x;
+        const dyM = p2.y - p1.y;
+        const distM = Math.hypot(dxM, dyM);
+        const angleDeg = Math.round(
+          ((Math.atan2(dyM, dxM) * 180) / Math.PI + 360) % 360
+        );
+        ctx.save();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2;
+        ctx.setLineDash([5, 3]);
+        ctx.beginPath();
+        ctx.moveTo(s1.x, s1.y);
+        ctx.lineTo(s2.x, s2.y);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        for (const pt of [s1, s2]) {
+          ctx.beginPath();
+          ctx.arc(pt.x, pt.y, 4, 0, Math.PI * 2);
+          ctx.fillStyle = '#10b981';
+          ctx.fill();
+        }
+        const label =
+          dimensionUnit === 'cm'
+            ? `${Math.round(distM * 100)} cm · ${angleDeg}°`
+            : `${distM.toFixed(2)} m · ${angleDeg}°`;
+        const mx = (s1.x + s2.x) / 2;
+        const my = (s1.y + s2.y) / 2 - 14;
+        ctx.font = 'bold 11px monospace';
+        const tw = ctx.measureText(label).width + 12;
+        ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+        ctx.fillRect(mx - tw / 2, my - 11, tw, 20);
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(mx - tw / 2, my - 11, tw, 20);
+        ctx.fillStyle = '#6ee7b7';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(label, mx, my - 1);
+        ctx.restore();
+      }
+    }
+
+    // 繪製全螢幕十字準心與上方/左側動態尺規
+    if (showTraceHelpers && showRulerCrosshair) {
+      const hoverSc = hoverWorld ? worldToScreen(hoverWorld) : null;
+      if (hoverSc) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.42)';
+        ctx.lineWidth = 1;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(hoverSc.x, 18);
+        ctx.lineTo(hoverSc.x, canvasSize.height);
+        ctx.moveTo(22, hoverSc.y);
+        ctx.lineTo(canvasSize.width, hoverSc.y);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      // 頂部與左側半透明尺規
+      const rulerBg =
+        resolvedTheme === 'light'
+          ? 'rgba(241, 245, 249, 0.9)'
+          : 'rgba(15, 23, 42, 0.85)';
+      const rulerFg = resolvedTheme === 'light' ? '#334155' : '#94a3b8';
+      const rulerBorder = resolvedTheme === 'light' ? '#cbd5e1' : '#334155';
+      const ppm = 42 * zoom;
+      const stepM = ppm > 90 ? 0.5 : ppm > 35 ? 1 : 2;
+      const originSc = worldToScreen({ x: 0, y: 0 });
+
+      ctx.save();
+      ctx.fillStyle = rulerBg;
+      ctx.fillRect(0, 0, canvasSize.width, 18);
+      ctx.fillRect(0, 18, 22, canvasSize.height - 18);
+      ctx.strokeStyle = rulerBorder;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(0, 18);
+      ctx.lineTo(canvasSize.width, 18);
+      ctx.moveTo(22, 0);
+      ctx.lineTo(22, canvasSize.height);
+      ctx.stroke();
+
+      ctx.fillStyle = rulerFg;
+      ctx.strokeStyle = rulerFg;
+      ctx.font = '9px monospace';
+
+      const minWorldX = Math.floor(((22 - originSc.x) / ppm) / stepM) * stepM;
+      const maxWorldX = Math.ceil(((canvasSize.width - originSc.x) / ppm) / stepM) * stepM;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'top';
+      for (let wx = minWorldX; wx <= maxWorldX; wx += stepM) {
+        const x = originSc.x + wx * ppm;
+        if (x < 24 || x > canvasSize.width) continue;
+        ctx.beginPath();
+        ctx.moveTo(x, 12);
+        ctx.lineTo(x, 18);
+        ctx.stroke();
+        const lbl = dimensionUnit === 'cm' ? `${Math.round(wx * 100)}` : `${wx}`;
+        ctx.fillText(lbl, x, 2);
+      }
+
+      const minWorldY = Math.floor(((18 - originSc.y) / ppm) / stepM) * stepM;
+      const maxWorldY = Math.ceil(((canvasSize.height - originSc.y) / ppm) / stepM) * stepM;
+      ctx.textAlign = 'right';
+      ctx.textBaseline = 'middle';
+      for (let wy = minWorldY; wy <= maxWorldY; wy += stepM) {
+        const y = originSc.y + wy * ppm;
+        if (y < 22 || y > canvasSize.height) continue;
+        ctx.beginPath();
+        ctx.moveTo(16, y);
+        ctx.lineTo(22, y);
+        ctx.stroke();
+        const lbl = dimensionUnit === 'cm' ? `${Math.round(wy * 100)}` : `${wy}`;
+        ctx.fillText(lbl, 15, y);
+      }
+
+      if (hoverSc) {
+        ctx.fillStyle = '#38bdf8';
+        ctx.fillRect(hoverSc.x - 1, 0, 2, 18);
+        ctx.fillRect(0, hoverSc.y - 1, 22, 2);
+      }
+      ctx.restore();
+    }
   }, [
     canvasSize,
     floors,
@@ -2179,6 +2419,12 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
     livePushPullCm,
     traceUnderlay,
     underlayReadyUrl,
+    showTraceHelpers,
+    showRulerCrosshair,
+    guideLines,
+    measureActive,
+    measurePts,
+    zoom,
   ]);
 
   const finishPolyline = (pts: Point2D[], forceClosed: boolean) => {
@@ -2392,7 +2638,24 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       }, 500);
     }
 
-    // 0. 油漆刷上色／更換材質模式：點選 2D 物件直接套用（不移動物件，未取消前可連續點擊）
+    // 0. 參考線放置模式：點擊畫布放一條無限長水平/垂直參考虛線
+    if (guidePlaceAxis) {
+      const coord = guidePlaceAxis === 'h' ? snappedWorld.y : snappedWorld.x;
+      setGuideLines((prev) => [
+        ...prev,
+        { id: `guide_${Date.now()}`, axis: guidePlaceAxis, coord },
+      ]);
+      setGuidePlaceAxis(null);
+      return;
+    }
+
+    // 0.1 即時量測尺模式：點擊兩點量測距離與角度
+    if (measureActive) {
+      setMeasurePts((prev) => (prev.length >= 2 ? [snappedWorld] : [...prev, snappedWorld]));
+      return;
+    }
+
+    // 0.2 油漆刷上色／更換材質模式：點選 2D 物件直接套用（不移動物件，未取消前可連續點擊）
     if (pendingMaterialPaint && onPaintShape) {
       const hit = [...activeFloorShapes].reverse().find((s) => {
         if (s.isWall && s.isOpenPath) {
@@ -7256,7 +7519,140 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         >
           <ZoomIn className="h-3.5 w-3.5" />
         </button>
+        <div className="mx-0.5 h-3.5 w-px bg-slate-700" />
+        <button
+          type="button"
+          onClick={() => setShowTraceHelpers((v) => !v)}
+          className={`rounded p-1 transition ${
+            showTraceHelpers
+              ? 'bg-sky-500/25 text-sky-300'
+              : 'text-slate-300 hover:bg-slate-800'
+          }`}
+          title={
+            language === 'en-US'
+              ? 'Toggle CAD Tracing Helpers (Ruler / Ortho / Guides / Measure)'
+              : '開啟／收合 描圖專業輔助工具（尺規・正交・參考線・量測尺）'
+          }
+        >
+          <Ruler className="h-3.5 w-3.5" />
+        </button>
       </div>
+
+      {/* 描圖專業輔助工具列（載入底圖時自動顯示，或點擊右下角尺規鈕手動開啟） */}
+      {showTraceHelpers && (
+        <div className="absolute left-1/2 top-6 z-20 flex -translate-x-1/2 flex-wrap items-center gap-1 rounded-xl border border-slate-700/80 bg-slate-900/90 px-2 py-1 text-[10px] text-slate-200 shadow-xl backdrop-blur">
+          <button
+            type="button"
+            onClick={() => setShowRulerCrosshair((v) => !v)}
+            className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
+              showRulerCrosshair
+                ? 'bg-sky-500/25 text-sky-300 border border-sky-500/40'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Toggle Rulers & Full Crosshair'
+                : '顯示／隱藏 畫布尺規與全螢幕十字準心'
+            }
+          >
+            <Crosshair className="h-3 w-3" />
+            <span>{language === 'en-US' ? 'Ruler' : '尺規準心'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setOrthoMode((v) => !v)}
+            className={`flex items-center gap-1 rounded-md px-2 py-1 font-medium transition ${
+              orthoMode
+                ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-500/40'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Ortho 90° Lock (F8)'
+                : '正交 90° 鎖定（快捷鍵 F8，拉牆保持筆直）'
+            }
+          >
+            <span>∟</span>
+            <span>{language === 'en-US' ? 'Ortho F8' : '正交 F8'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMeasureActive(false);
+              setGuidePlaceAxis((a) => (a === 'h' ? null : 'h'));
+            }}
+            className={`rounded-md px-2 py-1 transition ${
+              guidePlaceAxis === 'h'
+                ? 'bg-amber-500/30 text-amber-200 border border-amber-400/50'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Place Horizontal Guide Line'
+                : '點擊畫布放置水平參考虛線'
+            }
+          >
+            {language === 'en-US' ? '+ H-Guide' : '+ 水平線'}
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setMeasureActive(false);
+              setGuidePlaceAxis((a) => (a === 'v' ? null : 'v'));
+            }}
+            className={`rounded-md px-2 py-1 transition ${
+              guidePlaceAxis === 'v'
+                ? 'bg-emerald-500/30 text-emerald-200 border border-emerald-400/50'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Place Vertical Guide Line'
+                : '點擊畫布放置垂直參考虛線'
+            }
+          >
+            {language === 'en-US' ? '+ V-Guide' : '+ 垂直線'}
+          </button>
+
+          {guideLines.length > 0 && (
+            <button
+              type="button"
+              onClick={() => setGuideLines([])}
+              className="rounded-md px-1.5 py-1 text-rose-300 hover:bg-rose-500/20"
+              title={
+                language === 'en-US' ? 'Clear All Guides' : '清除所有參考線'
+              }
+            >
+              {language === 'en-US' ? `Clear (${guideLines.length})` : `清線 (${guideLines.length})`}
+            </button>
+          )}
+
+          <button
+            type="button"
+            onClick={() => {
+              setGuidePlaceAxis(null);
+              setMeasurePts([]);
+              setMeasureActive((v) => !v);
+            }}
+            className={`flex items-center gap-1 rounded-md px-2 py-1 transition ${
+              measureActive
+                ? 'bg-emerald-500/25 text-emerald-300 border border-emerald-400/50'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Measure Distance & Angle (Esc to exit)'
+                : '即時量測尺（點擊兩點量測長度與角度，Esc 退出）'
+            }
+          >
+            <Ruler className="h-3 w-3" />
+            <span>{language === 'en-US' ? 'Measure' : '量測尺'}</span>
+          </button>
+        </div>
+      )}
 
       {/* 2D 描圖紙底圖控制條（僅在已載入墨線底圖時顯示；可直接設定描圖牆厚與牆高） */}
       {traceUnderlay && (
@@ -7335,11 +7731,113 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
           </button>
           <button
             type="button"
+            onClick={() => setShowUnderlayTune((v) => !v)}
+            className={`rounded px-1.5 py-0.5 font-medium transition ${
+              showUnderlayTune
+                ? 'bg-amber-500/25 text-amber-300'
+                : 'text-slate-300 hover:bg-slate-800'
+            }`}
+            title={
+              language === 'en-US'
+                ? 'Fine-tune underlay position & rotation'
+                : '微調底圖位移與旋轉角度'
+            }
+          >
+            {language === 'en-US' ? 'Align' : '微調'}
+          </button>
+          <button
+            type="button"
             onClick={() => onClearTraceUnderlay?.()}
             className="rounded px-1 py-0.5 text-rose-300 hover:bg-rose-500/20"
             title={language === 'en-US' ? 'Remove tracing underlay' : '移除描圖底圖'}
           >
             ×
+          </button>
+        </div>
+      )}
+
+      {/* 描圖底圖微調小面板（位移 X/Y 與旋轉角度） */}
+      {traceUnderlay && showUnderlayTune && (
+        <div className="absolute bottom-20 right-3 z-20 flex items-center gap-1.5 rounded-lg border border-amber-500/40 bg-slate-900/95 px-2.5 py-1.5 text-[10px] text-slate-200 shadow-xl backdrop-blur">
+          <span className="text-slate-400">X</span>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                offsetX: Number(((traceUnderlay.offsetX || 0) - 0.1).toFixed(2)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            -
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                offsetX: Number(((traceUnderlay.offsetX || 0) + 0.1).toFixed(2)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            +
+          </button>
+          <span className="ml-1 text-slate-400">Y</span>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                offsetY: Number(((traceUnderlay.offsetY || 0) - 0.1).toFixed(2)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            -
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                offsetY: Number(((traceUnderlay.offsetY || 0) + 0.1).toFixed(2)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            +
+          </button>
+          <span className="ml-1 text-slate-400">
+            {language === 'en-US' ? 'Rot' : '旋'}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                rotationDeg: Number(((traceUnderlay.rotationDeg || 0) - 0.5).toFixed(1)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            -0.5°
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({
+                rotationDeg: Number(((traceUnderlay.rotationDeg || 0) + 0.5).toFixed(1)),
+              })
+            }
+            className="rounded bg-slate-800 px-1.5 py-0.5 hover:bg-slate-700"
+          >
+            +0.5°
+          </button>
+          <button
+            type="button"
+            onClick={() =>
+              onUpdateTraceUnderlay?.({ offsetX: 0, offsetY: 0, rotationDeg: 0 })
+            }
+            className="ml-1 rounded bg-slate-800 px-1.5 py-0.5 text-amber-300 hover:bg-slate-700"
+          >
+            {language === 'en-US' ? 'Reset' : '歸零'}
           </button>
         </div>
       )}

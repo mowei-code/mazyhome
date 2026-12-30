@@ -439,6 +439,9 @@ export function App() {
     heightM: number;
     opacity: number;
     visible: boolean;
+    offsetX?: number;
+    offsetY?: number;
+    rotationDeg?: number;
   } | null>(null);
   const [arViewerActive, setArViewerActive] = useState<{
     open: boolean;

@@ -266,6 +266,7 @@ export const TourController: React.FC<TourControllerProps> = ({
 
   // 記錄目前各電梯門與車廂位置狀態，避免每幀重設 React state
   const prevOpenDoorsKeyRef = useRef<string>('');
+  const doorKeepOpenUntilRef = useRef<Record<string, number>>({});
   const prevElevatorKeyRef = useRef<string>('');
   const prevElevatorHudKeyRef = useRef<string>('');
   const elevatorRideRef = useRef<
@@ -461,7 +462,10 @@ export const TourController: React.FC<TourControllerProps> = ({
       walkCycleRef.current = THREE.MathUtils.lerp(walkCycleRef.current, 0, dt * 8);
     }
 
-    // 2. 門感應：靠近門約 1.25m 自動打開
+    // 2. 門感應（遲滯距離 + 通過延遲）：
+    // 靠近 <= 1.65m 開門；開啟後只要人還在 <= 2.4m 內就保持開啟，
+    // 走進門並遠離 > 2.4m 後再延遲 1.8 秒才關門，避免還沒進去就提前關上。
+    const doorNowMs = performance.now();
     const nextOpenDoors = new Set<string>();
     for (const op of openings) {
       if (
@@ -481,7 +485,13 @@ export const TourController: React.FC<TourControllerProps> = ({
         posRef.current.x - pose.center.x,
         posRef.current.z - pose.center.y
       );
-      if (distXZ <= 1.28 && Math.abs(posRef.current.y - floorElev) <= 1.2) {
+      const sameFloor = Math.abs(posRef.current.y - floorElev) <= 1.2;
+      const wasOpen = (doorKeepOpenUntilRef.current[op.id] ?? 0) > doorNowMs;
+
+      if (sameFloor && (distXZ <= 1.65 || (wasOpen && distXZ <= 2.4))) {
+        doorKeepOpenUntilRef.current[op.id] = doorNowMs + 1800;
+        nextOpenDoors.add(op.id);
+      } else if (wasOpen) {
         nextOpenDoors.add(op.id);
       }
     }

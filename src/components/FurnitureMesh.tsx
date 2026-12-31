@@ -8,6 +8,10 @@ import {
   type FurnitureItem,
   type FurnitureType,
 } from '../types/scene';
+import {
+  findMaterialPreset,
+  getScaledTexturePair,
+} from '../utils/proceduralMaterials';
 
 /** 內建精緻 GLB 家具對照表（MazyDesign 精選 + Kenney Furniture Kit CC0，全 32 種覆蓋，異常自動退回程序化模型） */
 const FURNITURE_GLB_MAP: Partial<Record<FurnitureType, string>> = {
@@ -79,6 +83,11 @@ interface GlbFurnitureInstanceProps {
   targetH: number;
   isSelected: boolean;
   wireframe: boolean;
+  customColor?: string;
+  textureId?: string;
+  roughness?: number;
+  metalness?: number;
+  uvScale?: number;
 }
 
 const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
@@ -88,6 +97,11 @@ const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
   targetH,
   isSelected,
   wireframe,
+  customColor,
+  textureId,
+  roughness,
+  metalness,
+  uvScale = 1,
 }) => {
   const { scene } = useGLTF(url);
 
@@ -123,6 +137,9 @@ const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
           } else {
             mesh.material = mesh.material.clone();
           }
+          mesh.userData.__origMaterial = Array.isArray(mesh.material)
+            ? mesh.material.map((m) => m.clone())
+            : mesh.material.clone();
         }
       }
     });
@@ -130,16 +147,58 @@ const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
     return clone;
   }, [scene, targetW, targetD, targetH]);
 
+  const texPair = useMemo(
+    () => (textureId ? getScaledTexturePair(textureId, uvScale) : null),
+    [textureId, uvScale]
+  );
+  const preset = textureId ? findMaterialPreset(textureId) : null;
+
   useEffect(() => {
+    const hasOverride = Boolean(
+      customColor ||
+        textureId ||
+        roughness !== undefined ||
+        metalness !== undefined
+    );
     normalized.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
-        const mat = (child as THREE.Mesh).material;
+        const mesh = child as THREE.Mesh;
+        const orig = mesh.userData.__origMaterial as
+          | THREE.Material
+          | THREE.Material[]
+          | undefined;
+        if (orig) {
+          mesh.material = Array.isArray(orig)
+            ? orig.map((m) => m.clone())
+            : orig.clone();
+        }
+        const mat = mesh.material;
         const apply = (m: THREE.Material) => {
+          const std = m as THREE.MeshStandardMaterial;
+          if (hasOverride && 'color' in std) {
+            if (customColor) {
+              std.color.set(customColor);
+              if (!textureId) {
+                std.map = null;
+              }
+            } else if (textureId) {
+              std.color.set('#ffffff');
+            }
+            if (texPair) {
+              std.map = texPair.map;
+              std.bumpMap = texPair.bumpMap;
+              std.bumpScale = preset?.bumpScale ?? 0.015;
+            }
+            if (roughness !== undefined) std.roughness = roughness;
+            else if (preset) std.roughness = preset.defaultRoughness;
+            if (metalness !== undefined) std.metalness = metalness;
+            else if (preset) std.metalness = preset.metalness;
+            std.needsUpdate = true;
+          }
           if ('wireframe' in m) {
-            (m as THREE.MeshStandardMaterial).wireframe = Boolean(wireframe);
+            std.wireframe = Boolean(wireframe);
           }
           if ('emissive' in m) {
-            const std = m as THREE.MeshStandardMaterial;
             std.emissive.set(isSelected ? '#312e81' : '#000000');
             std.emissiveIntensity = isSelected ? 0.25 : 0;
           }
@@ -148,7 +207,17 @@ const GlbFurnitureInstance: React.FC<GlbFurnitureInstanceProps> = ({
         else if (mat) apply(mat);
       }
     });
-  }, [normalized, isSelected, wireframe]);
+  }, [
+    normalized,
+    isSelected,
+    wireframe,
+    customColor,
+    textureId,
+    roughness,
+    metalness,
+    texPair,
+    preset,
+  ]);
 
   return <primitive object={normalized} />;
 };
@@ -214,10 +283,22 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
   const emissive = isSelected ? '#312e81' : '#000000';
   const emissiveIntensity = isSelected ? 0.25 : 0;
 
+  const furPreset = item.textureId ? findMaterialPreset(item.textureId) : null;
+  const furTexPair = useMemo(
+    () =>
+      item.textureId
+        ? getScaledTexturePair(item.textureId, item.uvScale ?? 1)
+        : null,
+    [item.textureId, item.uvScale]
+  );
+
   const mainMat = {
-    color: matSpec.color,
-    roughness: matSpec.roughness,
-    metalness: matSpec.metalness,
+    color: item.customColor || (furPreset ? '#ffffff' : matSpec.color),
+    map: furTexPair?.map ?? null,
+    bumpMap: furTexPair?.bumpMap ?? null,
+    bumpScale: furPreset?.bumpScale ?? 0,
+    roughness: item.roughness ?? furPreset?.defaultRoughness ?? matSpec.roughness,
+    metalness: item.metalness ?? furPreset?.metalness ?? matSpec.metalness,
     emissive,
     emissiveIntensity,
   };
@@ -1024,6 +1105,11 @@ export const FurnitureMesh: React.FC<FurnitureMeshProps> = ({
               targetH={h}
               isSelected={isSelected}
               wireframe={wireframe}
+              customColor={item.customColor}
+              textureId={item.textureId}
+              roughness={item.roughness}
+              metalness={item.metalness}
+              uvScale={item.uvScale}
             />
           </Suspense>
         </GlbErrorBoundary>

@@ -1597,6 +1597,70 @@ export function App() {
     [pendingMaterialPaint, floors, handleUpdateFloor]
   );
 
+  const handlePaintOpening = useCallback(
+    (openingId: string) => {
+      if (!pendingMaterialPaint) return;
+      const paint = pendingMaterialPaint;
+      const target = openings.find((o) => o.id === openingId);
+      if (!target) return;
+      setOpenings((prev) =>
+        prev.map((o) =>
+          o.id === openingId
+            ? {
+                ...o,
+                ...(paint.materialId
+                  ? {
+                      materialId: paint.materialId,
+                      color: paint.color ?? o.color,
+                      roughness: paint.roughness ?? o.roughness,
+                      metalness: paint.metalness ?? o.metalness,
+                    }
+                  : { color: paint.color ?? o.color }),
+              }
+            : o
+        )
+      );
+      setStatusMessage(
+        isEnRef.current
+          ? `Applied "${paint.label}" to "${target.name}"`
+          : `已將「${paint.label}」套用至門窗「${target.name}」（右鍵/Esc 取消油漆刷）`
+      );
+    },
+    [pendingMaterialPaint, openings, setOpenings]
+  );
+
+  const handlePaintFurniture = useCallback(
+    (furnitureId: string) => {
+      if (!pendingMaterialPaint) return;
+      const paint = pendingMaterialPaint;
+      const target = furnitures.find((f) => f.id === furnitureId);
+      if (!target) return;
+      setFurnitures((prev) =>
+        prev.map((f) =>
+          f.id === furnitureId
+            ? {
+                ...f,
+                ...(paint.materialId
+                  ? {
+                      textureId: paint.materialId,
+                      customColor: paint.color ?? f.customColor,
+                      roughness: paint.roughness ?? f.roughness,
+                      metalness: paint.metalness ?? f.metalness,
+                    }
+                  : { customColor: paint.color ?? f.customColor }),
+              }
+            : f
+        )
+      );
+      setStatusMessage(
+        isEnRef.current
+          ? `Applied "${paint.label}" to "${target.name}"`
+          : `已將「${paint.label}」套用至家具「${target.name}」（右鍵/Esc 取消油漆刷）`
+      );
+    },
+    [pendingMaterialPaint, furnitures, setFurnitures]
+  );
+
   const handlePaintModelPart = useCallback(
     (modelId: string, partId: string | null) => {
       if (!pendingMaterialPaint) return;
@@ -3385,6 +3449,8 @@ export function App() {
             onExitTour={() => handleChangeTourConfig({ active: false })}
             pendingMaterialPaint={pendingMaterialPaint}
             onPaintShape={handlePaintShape}
+            onPaintOpening={handlePaintOpening}
+            onPaintFurniture={handlePaintFurniture}
             onPaintModelPart={handlePaintModelPart}
             onPaintFloorSurface={handlePaintFloorSurface}
             onCancelMaterialPaint={() => setPendingMaterialPaint(null)}

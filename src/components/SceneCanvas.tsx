@@ -87,6 +87,8 @@ interface SceneCanvasProps {
   onExitTour?: () => void;
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onPaintShape?: (shapeId: string) => void;
+  onPaintOpening?: (openingId: string) => void;
+  onPaintFurniture?: (furnitureId: string) => void;
   onPaintModelPart?: (modelId: string, partId: string | null) => void;
   onPaintFloorSurface?: (floorId: string, kind: 'flooring' | 'ceiling') => void;
   onCancelMaterialPaint?: () => void;
@@ -1102,6 +1104,8 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   onExitTour,
   pendingMaterialPaint = null,
   onPaintShape,
+  onPaintOpening,
+  onPaintFurniture,
   onPaintModelPart,
   onPaintFloorSurface,
   onCancelMaterialPaint,
@@ -1839,6 +1843,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       isSelected={opening.id === selectedOpeningId}
                       isTourOpen={tourOpenDoorIds.has(opening.id)}
                       onSelect={(id) => {
+                        if (pendingMaterialPaint && onPaintOpening) {
+                          onPaintOpening(id);
+                          return;
+                        }
                         onSelectShape(null);
                         onSelectCirculation(null);
                         onSelectFurniture(null);
@@ -1861,6 +1869,10 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
                       wireframe={isWireframe}
                       onRegisterObject={registerObject}
                       onSelect={(id) => {
+                        if (pendingMaterialPaint && onPaintFurniture) {
+                          onPaintFurniture(id);
+                          return;
+                        }
                         onSelectShape(null);
                         onSelectOpening(null);
                         onSelectCirculation(null);

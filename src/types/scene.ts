@@ -332,6 +332,13 @@ export interface OpeningItem {
   swingSide: SwingSide;
   /** 純開孔造型：矩形或拱門 */
   archTop: boolean;
+  /** 自訂外框／門扇顏色 */
+  color?: string;
+  /** 程式化 PBR 材質預設 ID */
+  materialId?: string;
+  roughness?: number;
+  metalness?: number;
+  uvScale?: number;
 }
 
 /** 門窗元件庫預設規格 */
@@ -838,6 +845,13 @@ export interface FurnitureItem {
   depthCm: number; // 深度 (Z/Y)
   heightCm: number; // 高度 (Y)
   materialId: FurnitureMaterialId;
+  /** 自訂覆蓋顏色（由材質調色盤或油漆刷指定） */
+  customColor?: string;
+  /** 程式化 PBR 紋理材質 ID */
+  textureId?: string;
+  roughness?: number;
+  metalness?: number;
+  uvScale?: number;
 }
 
 /** 家具元件庫預設規格 */

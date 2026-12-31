@@ -461,6 +461,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
         {activeTab === 'materials' && (
           <MaterialsTab
             selectedShape={selectedShape}
+            selectedOpening={selectedOpening}
+            selectedFurniture={selectedFurniture}
             selectedModel={
               importedModels.find((m) => m.id === selectedModelId) ?? null
             }
@@ -469,6 +471,8 @@ export const RightSidebar: React.FC<RightSidebarProps> = ({
             pendingMaterialPaint={pendingMaterialPaint}
             onSelectMaterialPaint={onSelectMaterialPaint}
             onUpdateShape={onUpdateShape}
+            onUpdateOpening={onUpdateOpening}
+            onUpdateFurniture={onUpdateFurniture}
             onUpdateModel={onUpdateModel}
             onChangeWallSettings={onChangeWallSettings}
           />

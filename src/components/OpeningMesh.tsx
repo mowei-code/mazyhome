@@ -1,8 +1,12 @@
-import React, { useRef } from 'react';
+import React, { useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { useFrame, type ThreeEvent } from '@react-three/fiber';
 import type { OpeningItem, Shape2DItem } from '../types/scene';
 import { getOpeningWorldPose } from '../utils/openingPlacement';
+import {
+  findMaterialPreset,
+  getScaledTexturePair,
+} from '../utils/proceduralMaterials';
 
 interface OpeningMeshProps {
   opening: OpeningItem;
@@ -89,7 +93,33 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
     onSelect(opening.id);
   };
 
-  const frameColor = isSelected ? '#818cf8' : '#334155';
+  const preset = opening.materialId
+    ? findMaterialPreset(opening.materialId)
+    : null;
+  const texPair = useMemo(
+    () =>
+      opening.materialId
+        ? getScaledTexturePair(opening.materialId, opening.uvScale ?? 1)
+        : null,
+    [opening.materialId, opening.uvScale]
+  );
+
+  const frameColor = opening.color || (preset ? '#ffffff' : '#334155');
+  const leafColor = opening.color || (preset ? '#ffffff' : '#92400e');
+  const matRoughness = opening.roughness ?? preset?.defaultRoughness ?? 0.55;
+  const matMetalness = opening.metalness ?? preset?.metalness ?? 0.15;
+  const selEmissive = isSelected ? '#312e81' : '#000000';
+  const selIntensity = isSelected ? 0.28 : 0;
+
+  const customMatProps = {
+    map: texPair?.map ?? null,
+    bumpMap: texPair?.bumpMap ?? null,
+    bumpScale: preset ? preset.bumpScale : 0,
+    roughness: matRoughness,
+    metalness: matMetalness,
+    emissive: selEmissive,
+    emissiveIntensity: selIntensity,
+  };
 
   return (
     <group
@@ -101,15 +131,15 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
       {/* 外框：左右兩側 + 頂部 */}
       <mesh position={[-w / 2 + frameThick / 2, h / 2, 0]} castShadow receiveShadow name="左框">
         <boxGeometry args={[frameThick, h, t]} />
-        <meshStandardMaterial color={frameColor} roughness={0.6} metalness={0.2} />
+        <meshStandardMaterial color={frameColor} {...customMatProps} />
       </mesh>
       <mesh position={[w / 2 - frameThick / 2, h / 2, 0]} castShadow receiveShadow name="右框">
         <boxGeometry args={[frameThick, h, t]} />
-        <meshStandardMaterial color={frameColor} roughness={0.6} metalness={0.2} />
+        <meshStandardMaterial color={frameColor} {...customMatProps} />
       </mesh>
       <mesh position={[0, h - frameThick / 2, 0]} castShadow receiveShadow name="上框">
         <boxGeometry args={[w - frameThick * 2, frameThick, t]} />
-        <meshStandardMaterial color={frameColor} roughness={0.6} metalness={0.2} />
+        <meshStandardMaterial color={frameColor} {...customMatProps} />
       </mesh>
 
       {/* 窗戶加裝下窗台框 */}
@@ -119,7 +149,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
         opening.type === 'fixed-window') && (
         <mesh position={[0, frameThick / 2, 0]} castShadow receiveShadow name="下框">
           <boxGeometry args={[w - frameThick * 2, frameThick, t]} />
-          <meshStandardMaterial color={frameColor} roughness={0.6} metalness={0.2} />
+          <meshStandardMaterial color={frameColor} {...customMatProps} />
         </mesh>
       )}
 
@@ -142,7 +172,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
               name="門扇"
             >
               <boxGeometry args={[leafW, leafH, 0.045]} />
-              <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+              <meshStandardMaterial color={leafColor} {...customMatProps} />
             </mesh>
             {/* 金屬門把 */}
             <mesh
@@ -171,7 +201,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
             <group ref={doubleLeftRef} position={[-innerW / 2, leafH / 2, 0]}>
               <mesh position={[leafW / 2, 0, 0]} castShadow receiveShadow>
                 <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
-                <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+                <meshStandardMaterial color={leafColor} {...customMatProps} />
               </mesh>
               <mesh position={[leafW - 0.08, -0.04, 0.035]} castShadow>
                 <sphereGeometry args={[0.022, 10, 10]} />
@@ -181,7 +211,7 @@ export const OpeningMesh: React.FC<OpeningMeshProps> = ({
             <group ref={doubleRightRef} position={[innerW / 2, leafH / 2, 0]}>
               <mesh position={[-leafW / 2, 0, 0]} castShadow receiveShadow>
                 <boxGeometry args={[leafW - 0.01, leafH, 0.045]} />
-                <meshStandardMaterial color="#92400e" roughness={0.65} metalness={0.05} />
+                <meshStandardMaterial color={leafColor} {...customMatProps} />
               </mesh>
               <mesh position={[-leafW + 0.08, -0.04, 0.035]} castShadow>
                 <sphereGeometry args={[0.022, 10, 10]} />

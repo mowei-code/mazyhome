@@ -1,11 +1,14 @@
 import React, { useMemo, useState } from 'react';
 import { Paintbrush, Palette, RotateCcw, Sliders, Sparkles, X } from 'lucide-react';
 import type {
+  FurnitureItem,
   ImportedModelItem,
   MaterialKind,
+  OpeningItem,
   Shape2DItem,
   WallSettings,
 } from '../../types/scene';
+import { FURNITURE_MATERIAL_OPTIONS } from '../../types/scene';
 import {
   ALL_ARCH_MATERIALS,
   findMaterialPreset,
@@ -16,12 +19,16 @@ import type { PendingMaterialPaint } from '../../utils/toolCursors';
 
 interface MaterialsTabProps {
   selectedShape: Shape2DItem | null;
+  selectedOpening?: OpeningItem | null;
+  selectedFurniture?: FurnitureItem | null;
   selectedModel: ImportedModelItem | null;
   selectedPartId: string | null;
   wallSettings: WallSettings;
   pendingMaterialPaint?: PendingMaterialPaint | null;
   onSelectMaterialPaint?: (paint: PendingMaterialPaint | null) => void;
   onUpdateShape: (id: string, patch: Partial<Shape2DItem>) => void;
+  onUpdateOpening?: (id: string, patch: Partial<OpeningItem>) => void;
+  onUpdateFurniture?: (id: string, patch: Partial<FurnitureItem>) => void;
   onUpdateModel: (id: string, patch: Partial<ImportedModelItem>) => void;
   onChangeWallSettings: (patch: Partial<WallSettings>) => void;
 }
@@ -72,12 +79,16 @@ function getMatFilterGroup(m: ProceduralMaterialPreset): MatFilter {
 
 export const MaterialsTab: React.FC<MaterialsTabProps> = ({
   selectedShape,
+  selectedOpening = null,
+  selectedFurniture = null,
   selectedModel,
   selectedPartId,
   wallSettings,
   pendingMaterialPaint = null,
   onSelectMaterialPaint,
   onUpdateShape,
+  onUpdateOpening,
+  onUpdateFurniture,
   onUpdateModel,
   onChangeWallSettings,
 }) => {
@@ -103,44 +114,75 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
       ? selectedModel.partOverrides?.[selectedPartId]
       : undefined;
 
-  const targetMode: 'shape' | 'part' | 'default' = selectedShape
-    ? 'shape'
-    : selectedModel && selectedPartId
-      ? 'part'
-      : 'default';
+  const targetMode: 'shape' | 'opening' | 'furniture' | 'part' | 'default' =
+    selectedShape
+      ? 'shape'
+      : selectedOpening
+        ? 'opening'
+        : selectedFurniture
+          ? 'furniture'
+          : selectedModel && selectedPartId
+            ? 'part'
+            : 'default';
+
+  const furSpec = selectedFurniture
+    ? FURNITURE_MATERIAL_OPTIONS.find(
+        (m) => m.id === selectedFurniture.materialId
+      ) ?? FURNITURE_MATERIAL_OPTIONS[0]
+    : null;
 
   const currentColor =
     targetMode === 'shape' && selectedShape
       ? selectedShape.color
-      : targetMode === 'part'
-        ? activePartOverride?.color ?? '#cbd5e1'
-        : wallSettings.color;
+      : targetMode === 'opening' && selectedOpening
+        ? selectedOpening.color ?? '#334155'
+        : targetMode === 'furniture' && selectedFurniture
+          ? selectedFurniture.customColor ?? furSpec?.color ?? '#b88456'
+          : targetMode === 'part'
+            ? activePartOverride?.color ?? '#cbd5e1'
+            : wallSettings.color;
 
   const currentMaterialId =
     targetMode === 'shape' && selectedShape
       ? selectedShape.materialId
-      : targetMode === 'default'
-        ? wallSettings.materialId
-        : undefined;
+      : targetMode === 'opening' && selectedOpening
+        ? selectedOpening.materialId
+        : targetMode === 'furniture' && selectedFurniture
+          ? selectedFurniture.textureId
+          : targetMode === 'default'
+            ? wallSettings.materialId
+            : undefined;
 
   const currentRoughness =
     targetMode === 'shape' && selectedShape
       ? selectedShape.roughness
-      : targetMode === 'part'
-        ? activePartOverride?.roughness ?? 0.65
-        : wallSettings.roughness;
+      : targetMode === 'opening' && selectedOpening
+        ? selectedOpening.roughness ?? 0.55
+        : targetMode === 'furniture' && selectedFurniture
+          ? selectedFurniture.roughness ?? furSpec?.roughness ?? 0.6
+          : targetMode === 'part'
+            ? activePartOverride?.roughness ?? 0.65
+            : wallSettings.roughness;
 
   const currentMetalness =
     targetMode === 'shape' && selectedShape
       ? selectedShape.metalness
-      : targetMode === 'part'
-        ? activePartOverride?.metalness ?? 0.1
-        : wallSettings.metalness;
+      : targetMode === 'opening' && selectedOpening
+        ? selectedOpening.metalness ?? 0.15
+        : targetMode === 'furniture' && selectedFurniture
+          ? selectedFurniture.metalness ?? furSpec?.metalness ?? 0.05
+          : targetMode === 'part'
+            ? activePartOverride?.metalness ?? 0.1
+            : wallSettings.metalness;
 
   const currentUvScale =
     targetMode === 'shape' && selectedShape
       ? selectedShape.uvScale ?? 1.0
-      : wallSettings.uvScale ?? 1.0;
+      : targetMode === 'opening' && selectedOpening
+        ? selectedOpening.uvScale ?? 1.0
+        : targetMode === 'furniture' && selectedFurniture
+          ? selectedFurniture.uvScale ?? 1.0
+          : wallSettings.uvScale ?? 1.0;
 
   const currentBumpScale =
     targetMode === 'shape' && selectedShape
@@ -168,6 +210,10 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
     }
     if (targetMode === 'shape' && selectedShape) {
       onUpdateShape(selectedShape.id, { color });
+    } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+      onUpdateOpening(selectedOpening.id, { color });
+    } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+      onUpdateFurniture(selectedFurniture.id, { customColor: color });
     } else if (targetMode === 'part' && selectedModel && selectedPartId) {
       const prevAll = selectedModel.partOverrides ?? {};
       const prevPart = prevAll[selectedPartId] ?? {};
@@ -214,6 +260,20 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
             ? 'physical'
             : selectedShape.materialKind,
       });
+    } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+      onUpdateOpening(selectedOpening.id, {
+        materialId: preset.id,
+        color: preset.baseColor,
+        roughness: preset.defaultRoughness,
+        metalness: preset.metalness,
+      });
+    } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+      onUpdateFurniture(selectedFurniture.id, {
+        textureId: preset.id,
+        customColor: preset.baseColor,
+        roughness: preset.defaultRoughness,
+        metalness: preset.metalness,
+      });
     } else if (targetMode === 'part' && selectedModel && selectedPartId) {
       const prevAll = selectedModel.partOverrides ?? {};
       const prevPart = prevAll[selectedPartId] ?? {};
@@ -241,6 +301,15 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
   const clearTextureOnly = () => {
     if (targetMode === 'shape' && selectedShape) {
       onUpdateShape(selectedShape.id, { materialId: undefined });
+    } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+      onUpdateOpening(selectedOpening.id, { materialId: undefined });
+    } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+      onUpdateFurniture(selectedFurniture.id, {
+        textureId: undefined,
+        customColor: undefined,
+        roughness: undefined,
+        metalness: undefined,
+      });
     } else if (targetMode === 'default') {
       onChangeWallSettings({ materialId: undefined });
     }
@@ -283,20 +352,26 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
           <div className="truncate font-semibold text-indigo-200">
             {targetMode === 'shape' && selectedShape
               ? translateItemName(selectedShape.name)
-              : targetMode === 'part' && selectedModel
-                ? `${selectedModel.name} / ${selectedPartId}`
-                : tr('預設牆體材質 (未選取物件)', 'Default Wall (No Selection)')}
+              : targetMode === 'opening' && selectedOpening
+                ? translateItemName(selectedOpening.name)
+                : targetMode === 'furniture' && selectedFurniture
+                  ? translateItemName(selectedFurniture.name)
+                  : targetMode === 'part' && selectedModel
+                    ? `${selectedModel.name} / ${selectedPartId}`
+                    : tr('預設牆體材質 (未選取物件)', 'Default Wall (No Selection)')}
           </div>
         </div>
-        {currentMaterialId && (
+        {(currentMaterialId ||
+          (targetMode === 'furniture' && selectedFurniture?.customColor) ||
+          (targetMode === 'opening' && selectedOpening?.color)) && (
           <button
             type="button"
             onClick={clearTextureOnly}
             className="flex shrink-0 items-center gap-1 rounded border border-slate-700 bg-slate-800 px-2 py-1 text-[10px] text-slate-300 hover:bg-slate-700"
-            title={tr('清除紋理，改為純色', 'Clear texture, use solid color')}
+            title={tr('清除材質／恢復預設', 'Reset material / use default')}
           >
             <RotateCcw className="h-3 w-3" />
-            {tr('純色', 'Solid')}
+            {tr('預設', 'Reset')}
           </button>
         )}
       </div>
@@ -438,6 +513,10 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
               const roughness = parseFloat(e.target.value);
               if (targetMode === 'shape' && selectedShape) {
                 onUpdateShape(selectedShape.id, { roughness });
+              } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+                onUpdateOpening(selectedOpening.id, { roughness });
+              } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+                onUpdateFurniture(selectedFurniture.id, { roughness });
               } else if (targetMode === 'part' && selectedModel && selectedPartId) {
                 const prevAll = selectedModel.partOverrides ?? {};
                 const prevPart = prevAll[selectedPartId] ?? {};
@@ -470,6 +549,10 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
               const metalness = parseFloat(e.target.value);
               if (targetMode === 'shape' && selectedShape) {
                 onUpdateShape(selectedShape.id, { metalness });
+              } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+                onUpdateOpening(selectedOpening.id, { metalness });
+              } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+                onUpdateFurniture(selectedFurniture.id, { metalness });
               } else if (targetMode === 'part' && selectedModel && selectedPartId) {
                 const prevAll = selectedModel.partOverrides ?? {};
                 const prevPart = prevAll[selectedPartId] ?? {};
@@ -503,6 +586,10 @@ export const MaterialsTab: React.FC<MaterialsTabProps> = ({
                 const uvScale = parseFloat(e.target.value);
                 if (targetMode === 'shape' && selectedShape) {
                   onUpdateShape(selectedShape.id, { uvScale });
+                } else if (targetMode === 'opening' && selectedOpening && onUpdateOpening) {
+                  onUpdateOpening(selectedOpening.id, { uvScale });
+                } else if (targetMode === 'furniture' && selectedFurniture && onUpdateFurniture) {
+                  onUpdateFurniture(selectedFurniture.id, { uvScale });
                 } else {
                   onChangeWallSettings({ uvScale });
                 }

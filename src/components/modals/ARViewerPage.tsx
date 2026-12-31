@@ -282,7 +282,15 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
             className="flex items-center gap-1 rounded-lg border border-slate-700 bg-slate-800 px-2.5 py-1 text-xs text-slate-200 hover:bg-slate-700"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
-            <span>{isEn ? 'Back' : '返回設計器'}</span>
+            <span>
+              {directExportRoot
+                ? isEn
+                  ? 'Back'
+                  : '返回設計器'
+                : isEn
+                  ? 'Home'
+                  : '回到主頁'}
+            </span>
           </button>
           <span className="flex items-center gap-1.5 text-xs font-semibold text-sky-400">
             <Box className="h-4 w-4" />
@@ -351,7 +359,13 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
               onClick={onExit}
               className="rounded-lg bg-indigo-600 px-4 py-2 text-xs font-medium text-white hover:bg-indigo-500"
             >
-              {isEn ? 'Open MazyHome Editor' : '開啟 MazyHome 編輯器'}
+              {directExportRoot
+                ? isEn
+                  ? 'Back to Editor'
+                  : '返回設計器'
+                : isEn
+                  ? 'Go to MazyHome Home'
+                  : '前往 MazyHome 入口主頁'}
             </button>
           </div>
         )}

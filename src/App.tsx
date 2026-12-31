@@ -10,6 +10,7 @@ import { AboutModal } from './components/modals/AboutModal';
 import { ARViewerPage } from './components/modals/ARViewerPage';
 import { Export3DModal } from './components/modals/Export3DModal';
 import { BlueprintExportModal } from './components/modals/BlueprintExportModal';
+import { UserGuideModal } from './components/modals/UserGuideModal';
 import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
@@ -371,6 +372,7 @@ export function App() {
   const [isExporting, setIsExporting] = useState<'glb' | 'usdz' | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [isAboutOpen, setIsAboutOpen] = useState(false);
+  const [isUserGuideOpen, setIsUserGuideOpen] = useState(false);
   const [isWebAROpen, setIsWebAROpen] = useState(false);
   const [isExportModalOpen, setIsExportModalOpen] = useState(false);
   const [isBlueprintExportOpen, setIsBlueprintExportOpen] = useState(false);
@@ -2843,6 +2845,7 @@ export function App() {
           <ARViewerPage
             onExit={() => {
               setArViewerActive({ open: false, direct: false });
+              setShowLanding(true);
               if (
                 window.location.search.includes('mode=ar') ||
                 window.location.hash.includes('ar=')
@@ -3097,6 +3100,7 @@ export function App() {
         onOpenExportModal={() => setIsExportModalOpen(true)}
         isExportModalOpen={isExportModalOpen}
         onOpenBlueprintExport={() => setIsBlueprintExportOpen(true)}
+        onOpenUserGuide={() => setIsUserGuideOpen(true)}
         onOpenFloorplanImport={() => setIsFloorplanImportOpen(true)}
         isFloorplanImportOpen={isFloorplanImportOpen}
         canUseArExport={canUseArExport}
@@ -3859,6 +3863,10 @@ export function App() {
 
       {/* 彈窗模組：關於 / WebAR / AI 渲染 */}
       <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+      <UserGuideModal
+        isOpen={isUserGuideOpen}
+        onClose={() => setIsUserGuideOpen(false)}
+      />
       <Export3DModal
         isOpen={isExportModalOpen && canUseArExport}
         isExporting={isExporting !== null}

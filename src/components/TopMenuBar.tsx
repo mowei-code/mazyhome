@@ -10,6 +10,7 @@ import {
   AlignVerticalDistributeCenter,
   ArrowDownToLine,
   ArrowUpToLine,
+  BookOpen,
   Box,
   Building2,
   ChevronDown,
@@ -156,6 +157,7 @@ interface TopMenuBarProps {
   onOpenApiSettings: () => void;
   hasAiKey?: boolean;
   onOpenAbout: () => void;
+  onOpenUserGuide?: () => void;
   onOpenWebAR: () => void;
   onOpenExportModal: () => void;
   isExportModalOpen?: boolean;
@@ -247,6 +249,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   onOpenApiSettings,
   hasAiKey = false,
   onOpenAbout: _onOpenAbout,
+  onOpenUserGuide,
   onOpenWebAR,
   onOpenExportModal,
   isExportModalOpen = false,
@@ -2020,6 +2023,24 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-2 text-center text-[10px] text-slate-400">
                 {versionInfo.copyright}
               </div>
+
+              {onOpenUserGuide && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onOpenUserGuide();
+                    setOpenMenu(null);
+                  }}
+                  className="flex w-full items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-3 py-2 text-[11px] font-semibold text-white transition hover:bg-sky-500"
+                >
+                  <BookOpen className="h-3.5 w-3.5" />
+                  <span>
+                    {language === 'en-US'
+                      ? 'Visual User Guide'
+                      : '完整圖文操作手冊'}
+                  </span>
+                </button>
+              )}
             </div>
           )}
         </div>

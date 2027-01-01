@@ -11,6 +11,7 @@ import { ARViewerPage } from './components/modals/ARViewerPage';
 import { Export3DModal } from './components/modals/Export3DModal';
 import { BlueprintExportModal } from './components/modals/BlueprintExportModal';
 import { UserGuideModal } from './components/modals/UserGuideModal';
+import { ScreenRecorderPill } from './components/ScreenRecorderPill';
 import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
@@ -400,6 +401,7 @@ export function App() {
   const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
   const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
   const canUseBlueprintExport = isAdmin || isProMember || featureFlags.freeBlueprintExport;
+  const canUseScreenRecorder = isAdmin || featureFlags.freeScreenRecorder;
 
   useEffect(() => {
     if (!currentUser) return;
@@ -4114,6 +4116,9 @@ export function App() {
             }
           }}
         />
+      )}
+      {!showLanding && !arViewerActive.open && canUseScreenRecorder && (
+        <ScreenRecorderPill language={language} />
       )}
       <RenderModal
         isOpen={isRenderModalOpen}

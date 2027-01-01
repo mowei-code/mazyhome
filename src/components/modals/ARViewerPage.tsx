@@ -1,6 +1,19 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
-import { ArrowLeft, Box, Download, Loader2, Scan, Smartphone } from 'lucide-react';
+import {
+  ArrowLeft,
+  Box,
+  Download,
+  Loader2,
+  Pause,
+  Play,
+  RotateCcw,
+  Scan,
+  Sliders,
+  Smartphone,
+  Sun,
+  X,
+} from 'lucide-react';
 import { SceneCanvas } from '../SceneCanvas';
 import {
   DEFAULT_FLOORS,
@@ -81,6 +94,16 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
   const [viewerReady, setViewerReady] = useState(
     () => typeof customElements !== 'undefined' && Boolean(customElements.get('model-viewer'))
   );
+  const [showArControls, setShowArControls] = useState(false);
+  const [exposure, setExposure] = useState(1.0);
+  const [shadowIntensity, setShadowIntensity] = useState(1.0);
+  const [autoRotate, setAutoRotate] = useState(true);
+  const [lightTone, setLightTone] = useState<'natural' | 'warm' | 'cool'>('natural');
+  const [hasAnimations, setHasAnimations] = useState(false);
+  const [isAnimPlaying, setIsAnimPlaying] = useState(true);
+  const [matRoughness, setMatRoughness] = useState(0.6);
+  const [matMetallic, setMatMetallic] = useState(0.1);
+  const [activeTintHex, setActiveTintHex] = useState<string | null>(null);
 
   // 1. 動態載入 @google/model-viewer（僅執行一次，不依賴 tr 參考避免無限重跑）
   useEffect(() => {
@@ -244,6 +267,67 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
     };
   }, [status]);
 
+  useEffect(() => {
+    const el = modelViewerRef.current as
+      | (HTMLElement & {
+          availableAnimations?: string[];
+          play?: () => void;
+          pause?: () => void;
+          model?: {
+            materials?: Array<{
+              pbrMetallicRoughness?: {
+                setBaseColorFactor: (rgba: [number, number, number, number]) => void;
+                setRoughnessFactor: (v: number) => void;
+                setMetallicFactor: (v: number) => void;
+              };
+            }>;
+          };
+        })
+      | null;
+    if (!el || status !== 'ready' || !viewerReady) return;
+    const onLoad = () => {
+      const anims = el.availableAnimations ?? [];
+      setHasAnimations(anims.length > 0);
+      if (anims.length > 0 && isAnimPlaying) {
+        el.play?.();
+      }
+    };
+    el.addEventListener('load', onLoad);
+    return () => el.removeEventListener('load', onLoad);
+  }, [status, viewerReady, glbUrl, isAnimPlaying]);
+
+  const applyMaterialOverride = (
+    hex: string | null,
+    roughness: number,
+    metallic: number
+  ) => {
+    const el = modelViewerRef.current as
+      | (HTMLElement & {
+          model?: {
+            materials?: Array<{
+              pbrMetallicRoughness?: {
+                setBaseColorFactor: (rgba: [number, number, number, number]) => void;
+                setRoughnessFactor: (v: number) => void;
+                setMetallicFactor: (v: number) => void;
+              };
+            }>;
+          };
+        })
+      | null;
+    const mats = el?.model?.materials;
+    if (!mats || mats.length === 0) return;
+    for (const m of mats) {
+      const pbr = m.pbrMetallicRoughness;
+      if (!pbr) continue;
+      pbr.setRoughnessFactor(roughness);
+      pbr.setMetallicFactor(metallic);
+      if (hex) {
+        const c = new THREE.Color(hex);
+        pbr.setBaseColorFactor([c.r, c.g, c.b, 1]);
+      }
+    }
+  };
+
   // 卸載時僅釋放本地生成的 Blob URL（不釋放雲端 https URL）
   useEffect(() => {
     return () => {
@@ -384,11 +468,28 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
                     ? 'quick-look webxr scene-viewer'
                     : 'webxr scene-viewer quick-look',
                 'camera-controls': true,
-                'auto-rotate': true,
-                'shadow-intensity': '1',
+                'auto-rotate': autoRotate ? true : undefined,
+                autoplay: isAnimPlaying ? true : undefined,
+                exposure: String(
+                  lightTone === 'warm'
+                    ? Math.min(2, exposure * 1.12)
+                    : lightTone === 'cool'
+                      ? Math.max(0.4, exposure * 0.96)
+                      : exposure
+                ),
+                'shadow-intensity': String(shadowIntensity),
                 loading: 'eager',
                 reveal: 'auto',
-                style: { width: '100%', height: '100%', background: '#0f172a' },
+                style: {
+                  width: '100%',
+                  height: '100%',
+                  background:
+                    lightTone === 'warm'
+                      ? '#1c1917'
+                      : lightTone === 'cool'
+                        ? '#0b1324'
+                        : '#0f172a',
+                },
               })
             ) : (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-center text-xs text-slate-300">
@@ -398,6 +499,247 @@ export const ARViewerPage: React.FC<ARViewerPageProps> = ({
                     ? '3D model generated! Tap the button below to launch AR or download.'
                     : '3D 模型已生成！請點擊下方按鈕開啟手機 AR 或下載模型檔。'}
                 </p>
+              </div>
+            )}
+
+            {/* 手機端浮動光線與材質微調按鈕 + 收合式控制面板 */}
+            {viewerReady && glbUrl && (
+              <div className="absolute right-3 top-3 z-20 flex flex-col items-end gap-2">
+                <div className="flex items-center gap-1.5">
+                  {hasAnimations && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const el = modelViewerRef.current as
+                          | (HTMLElement & {
+                              play?: () => void;
+                              pause?: () => void;
+                            })
+                          | null;
+                        if (isAnimPlaying) {
+                          el?.pause?.();
+                          setIsAnimPlaying(false);
+                        } else {
+                          el?.play?.();
+                          setIsAnimPlaying(true);
+                        }
+                      }}
+                      className="flex items-center gap-1 rounded-full border border-slate-700 bg-slate-900/90 px-3 py-1.5 text-[11px] font-medium text-slate-100 shadow-lg backdrop-blur-md hover:border-sky-400"
+                    >
+                      {isAnimPlaying ? (
+                        <Pause className="h-3.5 w-3.5 text-amber-400" />
+                      ) : (
+                        <Play className="h-3.5 w-3.5 text-emerald-400" />
+                      )}
+                      <span>
+                        {isAnimPlaying
+                          ? isEn
+                            ? 'Pause'
+                            : '暫停動畫'
+                          : isEn
+                            ? 'Play'
+                            : '播放動畫'}
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setShowArControls((v) => !v)}
+                    className={`flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[11px] font-semibold shadow-lg backdrop-blur-md transition ${
+                      showArControls
+                        ? 'border-sky-400 bg-sky-600 text-white'
+                        : 'border-slate-700 bg-slate-900/90 text-slate-100 hover:border-sky-400'
+                    }`}
+                  >
+                    <Sliders className="h-3.5 w-3.5" />
+                    <span>{isEn ? 'Light & Mat' : '光線 / 材質'}</span>
+                  </button>
+                </div>
+
+                {showArControls && (
+                  <div className="w-64 space-y-2.5 rounded-2xl border border-slate-700/80 bg-slate-900/95 p-3 text-[11px] text-slate-200 shadow-2xl backdrop-blur-md">
+                    <div className="flex items-center justify-between border-b border-slate-800 pb-1.5">
+                      <span className="flex items-center gap-1 font-semibold text-sky-300">
+                        <Sun className="h-3.5 w-3.5" />
+                        {isEn ? 'Mobile AR Controls' : '手機 AR 調光與材質'}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setShowArControls(false)}
+                        className="rounded p-0.5 text-slate-400 hover:text-white"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    {/* 光線色溫 */}
+                    <div className="grid grid-cols-3 gap-1">
+                      {(
+                        [
+                          ['natural', isEn ? 'Natural' : '自然光'],
+                          ['warm', isEn ? 'Warm' : '暖黃光'],
+                          ['cool', isEn ? 'Cool' : '冷白光'],
+                        ] as const
+                      ).map(([tone, label]) => (
+                        <button
+                          key={tone}
+                          type="button"
+                          onClick={() => setLightTone(tone)}
+                          className={`rounded-lg border py-1 text-[10px] font-medium transition ${
+                            lightTone === tone
+                              ? 'border-sky-400 bg-sky-500/25 text-sky-200'
+                              : 'border-slate-700 bg-slate-800 text-slate-300'
+                          }`}
+                        >
+                          {label}
+                        </button>
+                      ))}
+                    </div>
+
+                    {/* 曝光與陰影 */}
+                    <div>
+                      <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
+                        <span>{isEn ? 'Exposure' : '光線亮度'}</span>
+                        <span className="font-mono text-sky-300">
+                          {exposure.toFixed(1)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0.4}
+                        max={2.0}
+                        step={0.1}
+                        value={exposure}
+                        onChange={(e) => setExposure(parseFloat(e.target.value))}
+                        className="w-full accent-sky-500"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="mb-0.5 flex justify-between text-[10px] text-slate-400">
+                        <span>{isEn ? 'Shadow' : '陰影強度'}</span>
+                        <span className="font-mono text-sky-300">
+                          {shadowIntensity.toFixed(1)}
+                        </span>
+                      </div>
+                      <input
+                        type="range"
+                        min={0}
+                        max={2.0}
+                        step={0.1}
+                        value={shadowIntensity}
+                        onChange={(e) =>
+                          setShadowIntensity(parseFloat(e.target.value))
+                        }
+                        className="w-full accent-sky-500"
+                      />
+                    </div>
+
+                    {/* 材質色票 */}
+                    <div className="border-t border-slate-800 pt-2">
+                      <div className="mb-1 flex items-center justify-between text-[10px] text-slate-400">
+                        <span>{isEn ? 'Material Tint' : '整體材質色調'}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTintHex(null);
+                            setMatRoughness(0.6);
+                            setMatMetallic(0.1);
+                            applyMaterialOverride('#ffffff', 0.6, 0.1);
+                          }}
+                          className="flex items-center gap-0.5 text-[10px] text-sky-300 hover:underline"
+                        >
+                          <RotateCcw className="h-2.5 w-2.5" />
+                          {isEn ? 'Reset' : '重設'}
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {[
+                          '#ffffff',
+                          '#f5efe6',
+                          '#d4b48c',
+                          '#94a3b8',
+                          '#334155',
+                          '#38bdf8',
+                        ].map((hex) => (
+                          <button
+                            key={hex}
+                            type="button"
+                            onClick={() => {
+                              setActiveTintHex(hex);
+                              applyMaterialOverride(
+                                hex,
+                                matRoughness,
+                                matMetallic
+                              );
+                            }}
+                            className={`h-5 w-5 rounded-full border transition ${
+                              activeTintHex === hex
+                                ? 'scale-110 border-sky-400 ring-1 ring-sky-400'
+                                : 'border-slate-600'
+                            }`}
+                            style={{ backgroundColor: hex }}
+                          />
+                        ))}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <div>
+                        <div className="flex justify-between text-[9px] text-slate-400">
+                          <span>{isEn ? 'Rough' : '粗糙'}</span>
+                          <span>{matRoughness.toFixed(1)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0.05}
+                          max={1}
+                          step={0.05}
+                          value={matRoughness}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setMatRoughness(v);
+                            applyMaterialOverride(activeTintHex, v, matMetallic);
+                          }}
+                          className="w-full accent-indigo-500"
+                        />
+                      </div>
+                      <div>
+                        <div className="flex justify-between text-[9px] text-slate-400">
+                          <span>{isEn ? 'Metal' : '金屬'}</span>
+                          <span>{matMetallic.toFixed(1)}</span>
+                        </div>
+                        <input
+                          type="range"
+                          min={0}
+                          max={1}
+                          step={0.05}
+                          value={matMetallic}
+                          onChange={(e) => {
+                            const v = parseFloat(e.target.value);
+                            setMatMetallic(v);
+                            applyMaterialOverride(
+                              activeTintHex,
+                              matRoughness,
+                              v
+                            );
+                          }}
+                          className="w-full accent-indigo-500"
+                        />
+                      </div>
+                    </div>
+
+                    <label className="flex cursor-pointer items-center justify-between border-t border-slate-800 pt-1.5 text-[10px] text-slate-300">
+                      <span>{isEn ? 'Auto Rotate' : '自動旋轉展示'}</span>
+                      <input
+                        type="checkbox"
+                        checked={autoRotate}
+                        onChange={(e) => setAutoRotate(e.target.checked)}
+                      />
+                    </label>
+                  </div>
+                )}
               </div>
             )}
 

@@ -61,9 +61,9 @@ const FORMAT_TABS: Array<{
     readyZh: 'iOS / iPadOS AR',
     readyEn: 'iOS / iPadOS AR',
     descZh:
-      'Apple 生態系原生 AR 格式，自動將材質轉換為標準 PBR 相容結構，支援 iPhone / iPad Quick Look 實景擺放預覽。',
+      'Apple 生態系原生 AR 格式，自動將材質轉換為標準 PBR 相容結構，並支援節點動畫與 UsdLux 光源，供 iPhone / iPad Quick Look 實景擺放預覽。',
     descEn:
-      'Native Apple AR package with automatic PBR material compatibility check for instant iPhone / iPad Quick Look placement.',
+      'Native Apple AR package with PBR compatibility, transform animations, and UsdLux lighting for iPhone / iPad Quick Look placement.',
     targets: ['iOS Quick Look', 'iPadOS AR', 'visionOS', 'Reality Composer'],
     icon: <Globe className="h-3.5 w-3.5" />,
   },
@@ -152,6 +152,8 @@ export const Export3DModal: React.FC<Export3DModalProps> = ({
   const [dracoCompression, setDracoCompression] = useState(true);
   const [dracoLevel, setDracoLevel] = useState(7);
   const [includeAnimations, setIncludeAnimations] = useState(true);
+  const [includeLights, setIncludeLights] = useState(true);
+  const [showLightBulbs, setShowLightBulbs] = useState(false);
   const modalRef = useRef<HTMLDivElement>(null);
   const [dragPos, setDragPos] = useState<{ left: number; top: number } | null>(null);
   const dragRef = useRef<{
@@ -176,6 +178,8 @@ export const Export3DModal: React.FC<Export3DModalProps> = ({
     dracoCompression,
     dracoLevel,
     includeAnimations,
+    includeLights,
+    showLightBulbs,
   };
 
   const primaryLabel =
@@ -505,7 +509,7 @@ export const Export3DModal: React.FC<Export3DModalProps> = ({
           </section>
 
           {/* ANIMATIONS & RIGS */}
-          <section className="space-y-2.5">
+          <section className="space-y-2.5 border-b border-slate-800 pb-4">
             <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
               {isEn ? 'Animations & Rigs' : '動畫與骨架 (ANIMATIONS & RIGS)'}
             </h3>
@@ -513,12 +517,12 @@ export const Export3DModal: React.FC<Export3DModalProps> = ({
             <div className="flex items-center justify-between gap-4">
               <div>
                 <div className="text-xs font-medium text-slate-100">
-                  {isEn ? 'Include Keyframe Animations' : '包含關鍵影格動畫'}
+                  {isEn ? 'Include Keyframe Animations (GLB & USDZ)' : '包含關鍵影格動畫（GLB 與 USDZ）'}
                 </div>
                 <div className="text-[10px] text-slate-400">
                   {isEn
-                    ? 'Preserve Blender / FBX SkinnedMesh rigs and animation clips'
-                    : '保留匯入模型中的骨架綁定與多段動畫片段'}
+                    ? 'Preserve animations in GLB and bake node transform animations into USDZ'
+                    : '保留 GLB 骨架／動畫片段，並同步輸出節點變形動畫至 USDZ'}
                 </div>
               </div>
               <ToggleSwitch
@@ -526,6 +530,49 @@ export const Export3DModal: React.FC<Export3DModalProps> = ({
                 onChange={setIncludeAnimations}
               />
             </div>
+          </section>
+
+          {/* LIGHTING & AR BULBS */}
+          <section className="space-y-2.5">
+            <h3 className="text-[10px] font-semibold uppercase tracking-wider text-slate-400">
+              {isEn ? 'Lighting & AR Bulbs' : '光線光源與 AR 發光體 (LIGHTING)'}
+            </h3>
+
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <div className="text-xs font-medium text-slate-100">
+                  {isEn ? 'Include Scene Lights (GLB & USDZ)' : '包含場景燈光光源（GLB 與 USDZ）'}
+                </div>
+                <div className="text-[10px] text-slate-400">
+                  {isEn
+                    ? 'Export KHR_lights_punctual for GLB and UsdLux lights for USDZ'
+                    : '隨檔輸出 GLB 實體燈光與 USDZ 標準 UsdLux 光源'}
+                </div>
+              </div>
+              <ToggleSwitch
+                checked={includeLights}
+                onChange={setIncludeLights}
+              />
+            </div>
+
+            {includeLights && (
+              <div className="flex items-center justify-between gap-4">
+                <div>
+                  <div className="text-xs font-medium text-slate-100">
+                    {isEn ? 'Show Glowing Light Bulb Mesh in AR' : '匯出時顯示燈泡發光體（AR 可見小球）'}
+                  </div>
+                  <div className="text-[10px] text-slate-400">
+                    {isEn
+                      ? 'Add a small emissive bulb sphere at each light position (turn off to hide)'
+                      : '於燈光位置附加自發光小球（關閉即可隱藏，僅留純光源）'}
+                  </div>
+                </div>
+                <ToggleSwitch
+                  checked={showLightBulbs}
+                  onChange={setShowLightBulbs}
+                />
+              </div>
+            )}
           </section>
         </div>
 

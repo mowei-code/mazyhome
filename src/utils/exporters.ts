@@ -2,6 +2,12 @@ import * as THREE from 'three';
 import { GLTFExporter } from 'three/examples/jsm/exporters/GLTFExporter.js';
 import { OBJExporter } from 'three/examples/jsm/exporters/OBJExporter.js';
 import { USDZExporter } from 'three/examples/jsm/exporters/USDZExporter.js';
+import {
+  strFromU8,
+  strToU8,
+  unzipSync,
+  zipSync,
+} from 'three/examples/jsm/libs/fflate.module.js';
 import { clone as cloneSkinned } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import type { SceneLightItem } from '../types/scene';
 
@@ -18,6 +24,7 @@ export interface Export3DOptions {
   dracoLevel?: number;
   includeAnimations?: boolean;
   includeLights?: boolean;
+  showLightBulbs?: boolean;
 }
 
 /** 觸發瀏覽器下載二進位檔案 */
@@ -256,6 +263,22 @@ function prepareExportGroup(
           lNode.add(point);
         }
         lightsGroup.add(lNode);
+
+        // 若使用者開啟「顯示發光燈泡體」，於燈點附加可見自發光球體（iOS AR 實景亦可見）
+        if (options.showLightBulbs) {
+          const bulbGeo = new THREE.SphereGeometry(0.085, 16, 12);
+          const bulbMat = new THREE.MeshStandardMaterial({
+            color: l.color,
+            emissive: new THREE.Color(l.color),
+            emissiveIntensity: Math.max(1.2, Math.min(4, l.intensity * 1.4)),
+            roughness: 0.2,
+            metalness: 0.0,
+          });
+          const bulbMesh = new THREE.Mesh(bulbGeo, bulbMat);
+          bulbMesh.name = `${l.name || l.id}_Bulb`;
+          bulbMesh.position.set(l.position[0], l.position[1], l.position[2]);
+          lightsGroup.add(bulbMesh);
+        }
       }
       if (lightsGroup.children.length > 0) {
         cleanGroup.add(lightsGroup);
@@ -354,19 +377,117 @@ export async function exportSceneToGLTF(
   triggerDownload(blob, filename);
 }
 
-/** 匯出為 .usdz 二進位 Blob（供下載或 iOS AR Quick Look 使用） */
+/** 將標準 UsdLux 光源節點注入 USDZ 的 model.usda 中 */
+function injectUsdLuxLights(
+  usdzBuffer: ArrayBuffer | Uint8Array,
+  sceneLights: SceneLightItem[]
+): Uint8Array | null {
+  const activeLights = sceneLights.filter((l) => l.enabled);
+  if (activeLights.length === 0) return null;
+
+  try {
+    const rawBytes =
+      usdzBuffer instanceof Uint8Array ? usdzBuffer : new Uint8Array(usdzBuffer);
+    const files = unzipSync(rawBytes);
+    const usdaKey = Object.keys(files).find((k) => k.endsWith('.usda'));
+    if (!usdaKey) return null;
+
+    let usda = strFromU8(files[usdaKey]);
+    const sceneAnchor = 'def Xform "Scene"';
+    const anchorIdx = usda.indexOf(sceneAnchor);
+    if (anchorIdx === -1) return null;
+    const braceIdx = usda.indexOf('{', anchorIdx);
+    if (braceIdx === -1) return null;
+
+    const lightBlocks = activeLights
+      .map((l, idx) => {
+        const c = new THREE.Color(l.color || '#ffffff');
+        const safeName = `MazyLight_${idx}`;
+        const intensity = Math.max(
+          50,
+          Math.round((l.intensity || 1) * (l.type === 'spot' ? 900 : 450))
+        );
+        const [px, py, pz] = l.position;
+        if (l.type === 'spot' || l.type === 'area') {
+          return `
+        def DiskLight "${safeName}"
+        {
+            color3f inputs:color = (${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)})
+            float inputs:intensity = ${intensity}
+            float inputs:radius = ${l.type === 'area' ? '0.35' : '0.12'}
+            float3 xformOp:translate = (${px.toFixed(3)}, ${py.toFixed(3)}, ${pz.toFixed(3)})
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }`;
+        }
+        return `
+        def SphereLight "${safeName}"
+        {
+            color3f inputs:color = (${c.r.toFixed(3)}, ${c.g.toFixed(3)}, ${c.b.toFixed(3)})
+            float inputs:intensity = ${intensity}
+            float inputs:radius = 0.08
+            float3 xformOp:translate = (${px.toFixed(3)}, ${py.toFixed(3)}, ${pz.toFixed(3)})
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }`;
+      })
+      .join('\n');
+
+    usda =
+      usda.slice(0, braceIdx + 1) +
+      '\n' +
+      lightBlocks +
+      usda.slice(braceIdx + 1);
+
+    const orderedFiles: Record<string, Uint8Array> = {};
+    orderedFiles[usdaKey] = strToU8(usda);
+    for (const [k, v] of Object.entries(files)) {
+      if (k !== usdaKey) orderedFiles[k] = v;
+    }
+    return zipSync(orderedFiles, { level: 0 });
+  } catch (err) {
+    console.warn('[exporters] injectUsdLuxLights fallback:', err);
+    return null;
+  }
+}
+
+/** 匯出為 .usdz 二進位 Blob（供下載或 iOS AR Quick Look 使用，支援節點動畫與 UsdLux 光源） */
 export async function exportSceneToUSDZBlob(
   exportRoot: THREE.Group,
   options: Export3DOptions = {}
 ): Promise<Blob> {
-  const { cleanGroup } = prepareExportGroup(exportRoot, {
+  // 1. 先以無原生 Three.Light 的群組產生 USDZ（保留動畫與選配發光燈泡體）
+  const { cleanGroup, animations } = prepareExportGroup(exportRoot, {
     ...options,
-    includeLights: false,
+    includeLights: Boolean(options.showLightBulbs),
   });
+  // 移除 Three.js Light 實例避免 USDZExporter 產生多餘空節點，僅保留發光燈泡 Mesh
+  const lightsToStrip: THREE.Object3D[] = [];
+  cleanGroup.traverse((n) => {
+    if ((n as THREE.Light).isLight) lightsToStrip.push(n);
+  });
+  lightsToStrip.forEach((n) => n.parent?.remove(n));
+
   downgradePhysicalToStandard(cleanGroup);
   const exporter = new USDZExporter();
+  const exportAnims = options.includeAnimations === false ? [] : animations;
 
-  const arrayBuffer = await exporter.parseAsync(cleanGroup);
+  const arrayBuffer = await exporter.parseAsync(cleanGroup, {
+    animations: exportAnims,
+    maxTextureSize: options.maxTextureSize ?? 1024,
+  } as Record<string, unknown>);
+
+  // 2. 若啟用包含光源，注入標準 UsdLux 光源節點到 model.usda
+  if (options.includeLights !== false) {
+    const sceneLights = exportRoot.userData?.sceneLights as SceneLightItem[] | undefined;
+    if (Array.isArray(sceneLights) && sceneLights.length > 0) {
+      const injected = injectUsdLuxLights(arrayBuffer, sceneLights);
+      if (injected) {
+        return new Blob([injected.slice().buffer], {
+          type: 'model/vnd.usdz+zip',
+        });
+      }
+    }
+  }
+
   return new Blob([arrayBuffer], { type: 'model/vnd.usdz+zip' });
 }
 

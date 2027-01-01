@@ -92,6 +92,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
   const [uploadedSizeText, setUploadedSizeText] = useState<string>('');
   const [cloudError, setCloudError] = useState<string>('');
   const [uploadNonce, setUploadNonce] = useState(0);
+  const [showLightBulbs, setShowLightBulbs] = useState(false);
   const [copied, setCopied] = useState(false);
   const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
   const dragRef = useRef<{
@@ -151,7 +152,12 @@ export const WebARModal: React.FC<WebARModalProps> = ({
         setCloudError('');
         setQrDataUrl('');
         try {
-          const fastArOpts = { maxTextureSize: 1024 };
+          const fastArOpts = {
+            maxTextureSize: 1024,
+            includeAnimations: true,
+            includeLights: true,
+            showLightBulbs,
+          };
           const glbBlob = await exportSceneToGLBBlob(exportRootRef.current, fastArOpts);
           const sizeLabel =
             glbBlob.size >= 1024 * 1024
@@ -223,7 +229,7 @@ export const WebARModal: React.FC<WebARModalProps> = ({
     return () => {
       cancelled = true;
     };
-  }, [isOpen, baseOrigin, payloadKey, hasSceneContent, cloudConfigured, uploadNonce]);
+  }, [isOpen, baseOrigin, payloadKey, hasSceneContent, cloudConfigured, uploadNonce, showLightBulbs]);
 
   // 點擊視窗外部自動關閉
   useEffect(() => {
@@ -390,6 +396,23 @@ export const WebARModal: React.FC<WebARModalProps> = ({
               )}
             </p>
           )}
+
+          <label className="flex cursor-pointer items-center justify-center gap-1.5 text-[10px] text-slate-300">
+            <input
+              type="checkbox"
+              checked={showLightBulbs}
+              onChange={(e) => {
+                setShowLightBulbs(e.target.checked);
+                setUploadNonce((n) => n + 1);
+              }}
+            />
+            <span>
+              {tr(
+                'AR 顯示燈泡發光體（可隱藏）',
+                'Show Glowing Light Bulbs in AR'
+              )}
+            </span>
+          </label>
 
           {cloudMode === 'fallback' && hasImportedModels && (
             <p className="rounded-lg border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-center text-[10px] leading-snug text-amber-300">

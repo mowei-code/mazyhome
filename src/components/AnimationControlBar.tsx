@@ -11,7 +11,7 @@ interface AnimationControlBarProps {
 }
 
 /**
- * 3D 視窗底部動畫時間軸控制條（當匯入並選取包含動畫的 GLB/FBX 模型時自動顯示）
+ * 3D 視窗頂部單行緊湊動畫時間軸控制條（不擠壓底部物件位移／旋轉／比例工具列）
  */
 export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
   language,
@@ -26,15 +26,15 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
   const duration = Math.max(0.1, model.duration || 1);
 
   return (
-    <div className="absolute bottom-14 left-1/2 z-20 flex -translate-x-1/2 flex-wrap items-center gap-2 rounded-xl border border-slate-700/80 bg-slate-900/90 px-3 py-2 text-xs text-slate-200 shadow-2xl backdrop-blur-md">
-      {/* 播放 / 暫停 / 停止歸零 */}
-      <div className="flex items-center gap-1">
+    <div className="absolute left-1/2 top-2.5 z-20 flex max-w-[calc(100%-24px)] -translate-x-1/2 flex-nowrap items-center gap-1.5 overflow-x-auto whitespace-nowrap rounded-full border border-slate-700/80 bg-slate-900/90 px-2.5 py-1 text-[11px] text-slate-200 shadow-lg backdrop-blur-md">
+      {/* 播放 / 暫停 / 停止歸零 / 循環 */}
+      <div className="flex shrink-0 items-center gap-1">
         <button
           type="button"
           onClick={() =>
             onUpdateModel(model.id, { isPlaying: !model.isPlaying })
           }
-          className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-600 text-white hover:bg-indigo-500"
+          className="flex h-6 w-6 items-center justify-center rounded-full bg-indigo-600 text-white hover:bg-indigo-500"
           title={
             isEn
               ? model.isPlaying
@@ -46,9 +46,9 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
           }
         >
           {model.isPlaying ? (
-            <Pause className="h-3.5 w-3.5" />
+            <Pause className="h-3 w-3" />
           ) : (
-            <Play className="h-3.5 w-3.5" />
+            <Play className="h-3 w-3" />
           )}
         </button>
         <button
@@ -56,10 +56,10 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
           onClick={() =>
             onUpdateModel(model.id, { isPlaying: false, currentTime: 0 })
           }
-          className="flex h-7 w-7 items-center justify-center rounded-lg border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
+          className="flex h-6 w-6 items-center justify-center rounded-full border border-slate-700 bg-slate-800 text-slate-300 hover:bg-slate-700 hover:text-white"
           title={isEn ? 'Stop & Reset' : '停止並歸零'}
         >
-          <Square className="h-3 w-3" />
+          <Square className="h-2.5 w-2.5" />
         </button>
         <button
           type="button"
@@ -68,14 +68,14 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
               loopMode: model.loopMode === 'repeat' ? 'once' : 'repeat',
             })
           }
-          className={`flex h-7 items-center gap-1 rounded-lg border px-2 text-[10px] ${
+          className={`flex h-6 items-center gap-1 rounded-full border px-2 text-[10px] ${
             model.loopMode === 'repeat'
               ? 'border-emerald-500/50 bg-emerald-500/20 text-emerald-200'
               : 'border-slate-700 bg-slate-800 text-slate-400'
           }`}
           title={isEn ? 'Toggle Loop / Once' : '切換循環 / 單次播放'}
         >
-          <Repeat className="h-3 w-3" />
+          <Repeat className="h-2.5 w-2.5" />
           {model.loopMode === 'repeat'
             ? isEn
               ? 'Loop'
@@ -86,8 +86,8 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
         </button>
       </div>
 
-      {/* 可拖曳進度條 */}
-      <div className="flex items-center gap-2">
+      {/* 可拖曳進度條 + 時間 */}
+      <div className="flex shrink-0 items-center gap-1.5">
         <input
           type="range"
           min={0}
@@ -99,10 +99,10 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
               currentTime: parseFloat(e.target.value),
             })
           }
-          className="w-28 accent-indigo-500 sm:w-36"
+          className="h-1.5 w-20 cursor-pointer accent-indigo-500 sm:w-28"
         />
-        <span className="w-16 font-mono text-[10px] text-slate-400">
-          {model.currentTime.toFixed(1)}s / {duration.toFixed(1)}s
+        <span className="shrink-0 font-mono text-[10px] text-slate-400">
+          {model.currentTime.toFixed(1)}s/{duration.toFixed(1)}s
         </span>
       </div>
 
@@ -116,7 +116,7 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
               currentTime: 0,
             })
           }
-          className="max-w-[120px] rounded border border-slate-700 bg-slate-800 px-1.5 py-1 text-[10px] text-slate-200"
+          className="h-6 max-w-[100px] shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2 text-[10px] text-slate-200"
         >
           {model.availableAnimations.map((name) => (
             <option key={name} value={name}>
@@ -134,7 +134,7 @@ export const AnimationControlBar: React.FC<AnimationControlBarProps> = ({
             playbackSpeed: parseFloat(e.target.value),
           })
         }
-        className="rounded border border-slate-700 bg-slate-800 px-1.5 py-1 font-mono text-[10px] text-sky-300"
+        className="h-6 shrink-0 rounded-full border border-slate-700 bg-slate-800 px-2 font-mono text-[10px] text-sky-300"
         title={isEn ? 'Animation Playback Speed' : '動畫播放倍速'}
       >
         {[0.25, 0.5, 1, 1.5, 2].map((spd) => (

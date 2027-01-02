@@ -258,6 +258,142 @@ export function isTrialLicense(rec: LicenseRecord | null): boolean {
   return (rec.validDays || 0) <= 7;
 }
 
+/** 遮罩顯示金鑰（例如 imazy••••••LJE），兼顧安全與辨識度 */
+export function maskLicenseKey(key: string): string {
+  const k = (key || '').trim();
+  if (k.length <= 9) return k;
+  return `${k.slice(0, 5)}••••••${k.slice(-3)}`;
+}
+
+/**
+ * 首次啟用成功後，寄送 Email 通知金鑰持有人（若已寄過同組金鑰則不再重複寄送）
+ */
+export async function sendLicenseActivatedEmail(
+  rec: LicenseRecord
+): Promise<boolean> {
+  const to = (rec.holderEmail || '').trim();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) return false;
+
+  const sentFlagKey = `mazyhome_lic_mail_sent_${rec.key}`;
+  try {
+    if (localStorage.getItem(sentFlagKey) === '1') return false;
+  } catch {
+    // ignore storage errors
+  }
+
+  const webOrigin = (
+    (import.meta.env.VITE_MAZY_WEB_ORIGIN as string | undefined)?.trim() ||
+    'https://mazyhome.vercel.app'
+  ).replace(/\/+$/, '');
+  const endpoint = isDesktopApp()
+    ? `${webOrigin}/api/send-registration-email`
+    : '/api/send-registration-email';
+
+  const tierLabel = isTrialLicense(rec) ? '試用授權版' : '專業版 (Pro)';
+  const expText = rec.expiresAt
+    ? new Date(rec.expiresAt).toLocaleDateString('zh-TW')
+    : '無期限';
+  const activatedAt = new Date().toLocaleString('zh-TW');
+
+  const subject = `【MazyHome】您的桌面版授權金鑰已成功啟用（${tierLabel}）`;
+  const text = [
+    `親愛的 ${rec.holderName || '用戶'} 您好：`,
+    '',
+    '感謝您使用 MazyHome！您的桌面安裝版授權金鑰已於剛剛成功啟用：',
+    '',
+    `• 授權金鑰：${maskLicenseKey(rec.key)}`,
+    `• 授權等級：${tierLabel}`,
+    `• 啟用時間：${activatedAt}`,
+    `• 有效期限至：${expText}`,
+    '',
+    '提醒您：請妥善保管您的授權金鑰；若非您本人操作或使用上有任何需要協助之處，請隨時回覆此信或聯繫系統信箱 imazylab@gmail.com，我們將竭誠為您處理。',
+    '',
+    '© 2026 imazylab. All rights reserved.',
+  ].join('\n');
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, text }),
+    });
+    if (res.ok) {
+      const data = (await res.json().catch(() => ({}))) as { sent?: boolean };
+      if (data?.sent) {
+        try {
+          localStorage.setItem(sentFlagKey, '1');
+        } catch {
+          // ignore
+        }
+        return true;
+      }
+    }
+  } catch {
+    // 寄信失敗不阻斷使用者啟用與進入軟體
+  }
+  return false;
+}
+
+/**
+ * 管理員核發金鑰時，寄送完整 18 碼啟用金鑰 Email 給購買者／申請者
+ */
+export async function sendLicenseIssuedEmail(
+  rec: LicenseRecord
+): Promise<{ sent: boolean; message?: string }> {
+  const to = (rec.holderEmail || '').trim();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return { sent: false, message: '未填寫有效的收件人 Email。' };
+  }
+
+  const webOrigin = (
+    (import.meta.env.VITE_MAZY_WEB_ORIGIN as string | undefined)?.trim() ||
+    'https://mazyhome.vercel.app'
+  ).replace(/\/+$/, '');
+  const endpoint = isDesktopApp()
+    ? `${webOrigin}/api/send-registration-email`
+    : '/api/send-registration-email';
+
+  const tierLabel = isTrialLicense(rec) ? '試用授權版' : '專業版 (Pro)';
+  const expText = rec.expiresAt
+    ? new Date(rec.expiresAt).toLocaleDateString('zh-TW')
+    : '無期限';
+
+  const subject = `【MazyHome】您的桌面版 18 碼授權啟用金鑰（${tierLabel}）`;
+  const text = [
+    `親愛的 ${rec.holderName || '用戶'} 您好：`,
+    '',
+    '感謝您申請／訂閱 MazyHome 桌面安裝版！以下為您的專屬 18 碼授權啟用金鑰：',
+    '',
+    `• 授權金鑰：${rec.key}`,
+    `• 授權等級：${tierLabel}（${rec.validDays} 天）`,
+    `• 有效期限至：${expText}`,
+    '',
+    '使用方式：開啟 MazyHome Windows 桌面版 App，於啟用畫面貼上上方 18 碼金鑰即可直接登入使用。',
+    '',
+    '重要提醒：此金鑰屬於您的個人授權，請妥善保管、切勿任意外流。如有任何安裝、啟用或使用上的疑問需要幫助，歡迎隨時回覆此信或聯繫 imazylab@gmail.com 要求系統協助！',
+    '',
+    '© 2026 imazylab. All rights reserved.',
+  ].join('\n');
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, text }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      sent?: boolean;
+      message?: string;
+    };
+    return { sent: Boolean(res.ok && data?.sent), message: data?.message };
+  } catch (err) {
+    return {
+      sent: false,
+      message: err instanceof Error ? err.message : '寄送失敗',
+    };
+  }
+}
+
 /** 驗證桌面版輸入的 imazy 18 碼金鑰（嚴格以雲端 Supabase 為準，防止本機偽造或已停用金鑰繼續使用） */
 export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
   ok: boolean;

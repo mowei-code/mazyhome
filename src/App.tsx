@@ -21,6 +21,7 @@ import {
   isTrialLicense,
   loadDesktopActivation,
   saveDesktopActivation,
+  sendLicenseActivatedEmail,
   verifyDesktopLicenseKey,
   type LicenseRecord,
 } from './utils/licenseStore';
@@ -3351,6 +3352,7 @@ export function App() {
         isExportModalOpen={isExportModalOpen}
         onOpenBlueprintExport={() => setIsBlueprintExportOpen(true)}
         onOpenUserGuide={() => setIsUserGuideOpen(true)}
+        desktopLicense={desktopLicense}
         onOpenFloorplanImport={() => setIsFloorplanImportOpen(true)}
         isFloorplanImportOpen={isFloorplanImportOpen}
         canUseArExport={canUseArExport}
@@ -4118,7 +4120,11 @@ export function App() {
       />
 
       {/* 彈窗模組：關於 / WebAR / AI 渲染 */}
-      <AboutModal isOpen={isAboutOpen} onClose={() => setIsAboutOpen(false)} />
+      <AboutModal
+        isOpen={isAboutOpen}
+        onClose={() => setIsAboutOpen(false)}
+        desktopLicense={desktopLicense}
+      />
       <UserGuideModal
         isOpen={isUserGuideOpen}
         onClose={() => setIsUserGuideOpen(false)}
@@ -4368,6 +4374,7 @@ export function App() {
                 setCurrentUser(null);
                 setDesktopLicense(rec);
                 setShowLanding(false);
+                void sendLicenseActivatedEmail(rec);
                 const isTrial = isTrialLicense(rec);
                 setStatusMessage(
                   isEnRef.current

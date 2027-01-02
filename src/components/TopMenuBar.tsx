@@ -70,6 +70,11 @@ import type { SidebarTab } from './RightSidebar';
 import type { RefImageData } from '../services/aiService';
 import type { TourConfig } from './TourController';
 import {
+  isTrialLicense,
+  maskLicenseKey,
+  type LicenseRecord,
+} from '../utils/licenseStore';
+import {
   I18N,
   type AppLanguage,
   type ThemeMode,
@@ -158,6 +163,7 @@ interface TopMenuBarProps {
   hasAiKey?: boolean;
   onOpenAbout: () => void;
   onOpenUserGuide?: () => void;
+  desktopLicense?: LicenseRecord | null;
   onOpenWebAR: () => void;
   onOpenExportModal: () => void;
   isExportModalOpen?: boolean;
@@ -250,6 +256,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
   hasAiKey = false,
   onOpenAbout: _onOpenAbout,
   onOpenUserGuide,
+  desktopLicense = null,
   onOpenWebAR,
   onOpenExportModal,
   isExportModalOpen = false,
@@ -2023,6 +2030,41 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
               <div className="rounded-xl border border-slate-800 bg-slate-950/70 px-2.5 py-2 text-center text-[10px] text-slate-400">
                 {versionInfo.copyright}
               </div>
+
+              {desktopLicense && (
+                <div className="space-y-1 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-2.5 py-2 text-[10px]">
+                  <div className="flex items-center justify-between font-semibold text-emerald-300">
+                    <span>
+                      {language === 'en-US' ? 'License' : '授權狀態'}
+                    </span>
+                    <span className="rounded bg-emerald-500/25 px-1.5 py-0.5 text-[9px] text-emerald-200">
+                      {isTrialLicense(desktopLicense)
+                        ? language === 'en-US'
+                          ? 'Activated · Trial'
+                          : '已啟用 · 試用'
+                        : language === 'en-US'
+                          ? 'Activated · Pro'
+                          : '已啟用 · 專業版'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span className="text-slate-400">
+                      {language === 'en-US' ? 'Key' : '金鑰'}
+                    </span>
+                    <span className="font-mono text-sky-300">
+                      {maskLicenseKey(desktopLicense.key)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-slate-300">
+                    <span className="text-slate-400">
+                      {language === 'en-US' ? 'Exp' : '到期'}
+                    </span>
+                    <span className="font-mono">
+                      {new Date(desktopLicense.expiresAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              )}
 
               {onOpenUserGuide && (
                 <button

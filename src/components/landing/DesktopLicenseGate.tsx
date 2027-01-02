@@ -4,6 +4,7 @@ import {
   verifyDesktopLicenseKey,
   type LicenseRecord,
 } from '../../utils/licenseStore';
+import { IntroThreeSplash } from './IntroThreeSplash';
 import versionInfo from '../../version.json';
 
 interface DesktopLicenseGateProps {
@@ -18,6 +19,7 @@ interface DesktopLicenseGateProps {
 export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
   onActivated,
 }) => {
+  const [showIntro, setShowIntro] = useState(true);
   const [keyInput, setKeyInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -50,6 +52,10 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
           'linear-gradient(135deg, #020617 0%, #0f172a 50%, #082f49 100%)',
       }}
     >
+      {showIntro && (
+        <IntroThreeSplash onComplete={() => setShowIntro(false)} />
+      )}
+      {!showIntro && (
       <div
         className="w-full max-w-md rounded-3xl p-7 shadow-2xl"
         style={{
@@ -167,6 +173,7 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
           </p>
         </div>
       </div>
+      )}
     </div>
   );
 };

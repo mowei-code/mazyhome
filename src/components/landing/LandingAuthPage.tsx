@@ -196,6 +196,11 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
       title: tr('AR 預覽 · 模型輸出', 'AR & Model Export'),
       desc: tr('手機 AR 掃描 · 匯出 5 種 3D 格式', 'Mobile AR · GLB/USDZ/OBJ/FBX/DAE'),
     },
+    {
+      no: '05',
+      title: tr('AI 場景分析 · 透視渲染', 'AI Analysis & Render'),
+      desc: tr('智慧分析空間配置，一鍵生成 AI 透視效果圖', 'Analyze 3D scenes & render AI perspectives'),
+    },
   ];
 
   return (
@@ -337,14 +342,14 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
             <button
               key={card.no}
               type="button"
-              onClick={() => handleJumpToStage(idx)}
+              onClick={() => handleJumpToStage(idx >= 4 ? 2 : idx)}
               onMouseEnter={() => {
                 if (typeof window !== 'undefined' && window.matchMedia('(hover:hover)').matches) {
-                  handleJumpToStage(idx);
+                  handleJumpToStage(idx >= 4 ? 2 : idx);
                 }
               }}
-              onFocus={() => handleJumpToStage(idx)}
-              className={`ml-card ${activeStage === idx ? 'active' : ''}`}
+              onFocus={() => handleJumpToStage(idx >= 4 ? 2 : idx)}
+              className={`ml-card ${activeStage === idx || (idx === 4 && activeStage === 2) ? 'active' : ''}`}
             >
               <span className="no">{card.no}</span>
               <h2>{card.title}</h2>

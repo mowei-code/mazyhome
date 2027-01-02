@@ -16,6 +16,7 @@ import {
   createLicenseRecord,
   deleteLicenseRecord,
   fetchAllLicenses,
+  sendLicenseIssuedEmail,
   updateLicenseRevoked,
   type LicenseRecord,
 } from '../../utils/licenseStore';
@@ -833,11 +834,18 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                     setLicHolderEmail('');
                     setLicNote('');
                     navigator.clipboard?.writeText(res.record.key).catch(() => {});
+                    let mailNote = '';
+                    if (res.record.holderEmail) {
+                      const mailRes = await sendLicenseIssuedEmail(res.record);
+                      mailNote = mailRes.sent
+                        ? tr(' · 已寄送金鑰信', ' · Email sent')
+                        : tr(' · 信件未寄出（可按「寄送」重試）', ' · Email not sent');
+                    }
                     setNotice({
                       type: 'ok',
                       text: tr(
-                        `已產生金鑰 ${res.record.key}（已自動複製）${res.synced ? ' · 已寫入雲端資料庫' : ' · 僅存本機'}`,
-                        `Generated ${res.record.key} (copied)${res.synced ? ' · synced to cloud' : ' · local only'}`
+                        `已產生金鑰 ${res.record.key}（已自動複製）${res.synced ? ' · 已寫入雲端資料庫' : ' · 僅存本機'}${mailNote}`,
+                        `Generated ${res.record.key} (copied)${res.synced ? ' · synced to cloud' : ' · local only'}${mailNote}`
                       ),
                     });
                   } finally {
@@ -967,6 +975,35 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                         </div>
 
                         <div className="flex items-center gap-1.5">
+                          {lic.holderEmail && (
+                            <button
+                              type="button"
+                              onClick={async () => {
+                                const mailRes = await sendLicenseIssuedEmail(lic);
+                                setNotice(
+                                  mailRes.sent
+                                    ? {
+                                        type: 'ok',
+                                        text: tr(
+                                          `已將金鑰 ${lic.key} 寄送至 ${lic.holderEmail}`,
+                                          `Sent key ${lic.key} to ${lic.holderEmail}`
+                                        ),
+                                      }
+                                    : {
+                                        type: 'err',
+                                        text:
+                                          mailRes.message ||
+                                          tr('寄信失敗，請確認 SMTP 設定', 'Failed to send email'),
+                                      }
+                                );
+                              }}
+                              className="flex items-center gap-1 rounded-lg border border-sky-200 bg-sky-50 px-2.5 py-1 text-[11px] font-medium text-sky-700 hover:bg-sky-100"
+                              title={tr('寄送金鑰 Email 給持有人', 'Send license email')}
+                            >
+                              <Mail className="h-3 w-3" />
+                              {tr('寄送', 'Email')}
+                            </button>
+                          )}
                           <button
                             type="button"
                             onClick={async () => {

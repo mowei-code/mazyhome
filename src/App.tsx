@@ -3369,7 +3369,13 @@ export function App() {
         isAdmin={isAdmin}
         currentUserLabel={currentUser?.email}
         onOpenAdminConsole={() => setIsAdminConsoleOpen(true)}
-        onOpenLanding={() => setShowLanding(true)}
+        onOpenLanding={() => {
+          if (isDesktop && desktopLicense) {
+            setShowDesktopIntro(true);
+            return;
+          }
+          setShowLanding(true);
+        }}
         onOpenCustomComponent={() => setIsCustomComponentOpen(true)}
         onLogout={() => {
           saveCurrentSession(null);

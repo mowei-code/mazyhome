@@ -24,3 +24,6 @@ dist-ssr
 *.sw?
 
 .vercel
+
+# Electron desktop installers (independent of dist/)
+release/

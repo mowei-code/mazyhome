@@ -124,6 +124,47 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
     }
   }, [selectedModelId]);
 
+  // 當使用者在 3D 畫面雙擊或點擊切換子零件時，自動展開所屬模型與所有上層父節點並捲動至該標籤
+  useEffect(() => {
+    if (!selectedModelId || !selectedPartId) return;
+    const model = importedModels.find((m) => m.id === selectedModelId);
+    if (!model) return;
+
+    const findAncestorIds = (
+      nodes: ModelPartInfo[],
+      targetId: string,
+      path: string[] = []
+    ): string[] | null => {
+      for (const node of nodes) {
+        if (node.id === targetId) return path;
+        if (node.children?.length) {
+          const found = findAncestorIds(node.children, targetId, [...path, node.id]);
+          if (found) return found;
+        }
+      }
+      return null;
+    };
+
+    const ancestors = findAncestorIds(model.parts ?? [], selectedPartId) ?? [];
+    setExpandedNodes((prev) => {
+      const next: Record<string, boolean> = {
+        ...prev,
+        [model.id]: true,
+      };
+      for (const ancId of ancestors) {
+        next[`${model.id}:${ancId}`] = true;
+      }
+      return next;
+    });
+
+    window.setTimeout(() => {
+      const el = document.querySelector<HTMLElement>(
+        `[data-part-node-id="${selectedModelId}:${selectedPartId}"]`
+      );
+      el?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+    }, 60);
+  }, [selectedModelId, selectedPartId, importedModels]);
+
   const activeModel =
     importedModels.find((m) => m.id === selectedModelId) ?? null;
   const activePartOverride: ModelPartOverride | undefined =
@@ -159,12 +200,12 @@ export const FurnitureTab: React.FC<FurnitureTabProps> = ({
     const partVisible = ov?.visible ?? true;
 
     return (
-      <div key={part.id}>
+      <div key={part.id} data-part-node-id={`${model.id}:${part.id}`}>
         <div
-          className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 text-[11px] ${
+          className={`flex items-center justify-between gap-1 rounded px-1 py-0.5 text-[11px] transition ${
             isSel
-              ? 'bg-indigo-600/35 text-indigo-100'
-              : 'text-slate-300 hover:bg-slate-800/80'
+              ? 'border border-sky-400/70 bg-sky-500/25 font-semibold text-sky-100 shadow-sm'
+              : 'border border-transparent text-slate-300 hover:bg-slate-800/80'
           }`}
           style={{ paddingLeft: `${depth * 10 + 4}px` }}
         >

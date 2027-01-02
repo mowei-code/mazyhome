@@ -1,0 +1,142 @@
+import React, { useState } from 'react';
+import { CheckCircle2, KeyRound, Loader2, Mail, ShieldCheck } from 'lucide-react';
+import {
+  verifyDesktopLicenseKey,
+  type LicenseRecord,
+} from '../../utils/licenseStore';
+import versionInfo from '../../version.json';
+
+interface DesktopLicenseGateProps {
+  onActivated: (record: LicenseRecord) => void;
+}
+
+/**
+ * MazyHome 桌面安裝版（Windows .exe）專屬授權金鑰啟用畫面
+ * - 開場動畫結束後直接顯示此頁，輸入 imazy 開頭的 18 碼金鑰即可啟用開啟 App
+ * - 驗證通過後自動儲存於本機，下次開啟免重複輸入
+ */
+export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
+  onActivated,
+}) => {
+  const [keyInput, setKeyInput] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [okRecord, setOkRecord] = useState<LicenseRecord | null>(null);
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+    setLoading(true);
+    try {
+      const res = await verifyDesktopLicenseKey(keyInput);
+      if (!res.ok || !res.record) {
+        setErrorMsg(res.error || '金鑰驗證失敗，請確認輸入是否正確。');
+        return;
+      }
+      setOkRecord(res.record);
+      window.setTimeout(() => {
+        onActivated(res.record!);
+      }, 650);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen w-full items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950 p-4 text-slate-100">
+      <div className="w-full max-w-md rounded-3xl border border-slate-700/80 bg-slate-900/95 p-7 shadow-2xl backdrop-blur-md">
+        {/* 品牌 Logo（使用相對路徑確保 Electron file:// 正確顯示） */}
+        <div className="mb-6 flex flex-col items-center text-center">
+          <img
+            src="./logo/mazyhome-logo.png"
+            alt="MazyHome"
+            onError={(e) => {
+              (e.currentTarget as HTMLImageElement).src = './mazylab-logo.png';
+            }}
+            className="mb-3 h-16 w-16 object-contain drop-shadow-[0_8px_20px_rgba(56,189,248,0.35)]"
+          />
+          <h1 className="text-xl font-black tracking-tight text-white">
+            Mazy<span className="text-sky-400">Home</span> Desktop
+          </h1>
+          <p className="mt-1 text-xs text-slate-400">
+            v{versionInfo.version} · 本機專業版授權啟用
+          </p>
+        </div>
+
+        {okRecord ? (
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center text-emerald-200">
+            <CheckCircle2 className="h-9 w-9 text-emerald-400" />
+            <div className="text-sm font-bold">金鑰啟用成功！</div>
+            <div className="text-xs opacity-90">
+              歡迎 {okRecord.holderName || '訂閱用戶'}，正在進入工作區...
+            </div>
+          </div>
+        ) : (
+          <form onSubmit={handleSubmit} className="space-y-4">
+            <div className="space-y-1.5">
+              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
+                <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+                請輸入系統核發之 18 碼授權金鑰
+              </label>
+              <input
+                type="text"
+                value={keyInput}
+                onChange={(e) => setKeyInput(e.target.value.trim())}
+                placeholder="imazyXXXXXXXXXXXXX"
+                maxLength={18}
+                autoFocus
+                className="w-full rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-wider text-sky-300 placeholder:text-slate-600 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+              />
+              <div className="flex items-center justify-between text-[11px] text-slate-400">
+                <span>格式：imazy 開頭 + 13 碼英數（共 18 碼）</span>
+                <span className="font-mono text-sky-400">
+                  {keyInput.length}/18
+                </span>
+              </div>
+            </div>
+
+            {errorMsg && (
+              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+                {errorMsg}
+              </div>
+            )}
+
+            <button
+              type="submit"
+              disabled={loading || keyInput.length !== 18}
+              className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-600 py-2.5 text-sm font-bold text-white shadow-lg transition hover:bg-sky-500 disabled:cursor-not-allowed disabled:opacity-45"
+            >
+              {loading ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  <span>正在驗證雲端授權資料庫...</span>
+                </>
+              ) : (
+                <>
+                  <ShieldCheck className="h-4 w-4" />
+                  <span>啟用授權並進入 MazyHome</span>
+                </>
+              )}
+            </button>
+          </form>
+        )}
+
+        <div className="mt-6 border-t border-slate-800 pt-4 text-center text-[11px] text-slate-400">
+          <div className="flex items-center justify-center gap-1.5">
+            <Mail className="h-3.5 w-3.5 text-sky-400" />
+            <span>尚未取得金鑰？請洽</span>
+            <a
+              href="mailto:imazylab@gmail.com"
+              className="font-medium text-sky-400 hover:underline"
+            >
+              imazylab@gmail.com
+            </a>
+          </div>
+          <p className="mt-1 text-[10px] text-slate-500">
+            © 2026 imazylab. All rights reserved.
+          </p>
+        </div>
+      </div>
+    </div>
+  );
+};

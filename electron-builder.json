@@ -1,0 +1,37 @@
+{
+  "$schema": "https://raw.githubusercontent.com/electron-userland/electron-builder/master/packages/app-builder-lib/scheme.json",
+  "appId": "com.imazylab.mazyhome",
+  "productName": "MazyHome",
+  "copyright": "Copyright © 2026 imazylab",
+  "directories": {
+    "output": "release",
+    "buildResources": "public/logo"
+  },
+  "files": [
+    "dist/**/*",
+    "electron/**/*",
+    "public/logo/**/*",
+    "package.json"
+  ],
+  "win": {
+    "icon": "public/logo/app.ico",
+    "artifactName": "${productName}-Setup-${version}.${ext}",
+    "target": [
+      {
+        "target": "nsis",
+        "arch": ["x64"]
+      }
+    ]
+  },
+  "nsis": {
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
+    "createDesktopShortcut": true,
+    "createStartMenuShortcut": true,
+    "shortcutName": "MazyHome",
+    "installerIcon": "public/logo/app.ico",
+    "uninstallerIcon": "public/logo/app.ico",
+    "installerHeaderIcon": "public/logo/app.ico",
+    "deleteAppDataOnUninstall": false
+  }
+}

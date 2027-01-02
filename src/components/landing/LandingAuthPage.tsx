@@ -212,7 +212,7 @@ export const LandingAuthPage: React.FC<LandingAuthPageProps> = ({
           title={tr('重播 3D 開場動畫', 'Replay 3D Intro')}
         >
           <img
-            src="/mazylab-logo.png"
+            src="./mazylab-logo.png"
             alt="imazylab"
             className="h-10 w-10 rounded-lg object-contain"
           />

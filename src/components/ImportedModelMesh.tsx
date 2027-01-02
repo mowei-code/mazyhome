@@ -143,7 +143,7 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
             pMap.set(partId, child);
 
             const children =
-              depth < 2 && child.children.length > 0
+              depth < 6 && child.children.length > 0
                 ? buildTree(child, depth + 1)
                 : undefined;
             result.push({
@@ -312,8 +312,8 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
                 if (ov?.roughness !== undefined) m.roughness = ov.roughness;
                 if (ov?.metalness !== undefined) m.metalness = ov.metalness;
                 if (isPartSel) {
-                  m.emissive.set('#312e81');
-                  m.emissiveIntensity = 0.35;
+                  m.emissive.set('#38bdf8');
+                  m.emissiveIntensity = 0.55;
                 }
                 m.needsUpdate = true;
               }
@@ -402,27 +402,81 @@ export const ImportedModelMesh: React.FC<ImportedModelMeshProps> = ({
       scale={[sx, sy, sz]}
       onClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
+        const realHit =
+          e.intersections?.find(
+            (hit) => !hit.object.userData?.isExportHelper
+          )?.object ?? e.object;
         if (isPainting) {
-          const hitPartId = findNearestPartId(e.object);
+          const hitPartId =
+            findNearestPartId(realHit) ?? (isSelected ? selectedPartId : null);
           onSelect(item.id, hitPartId, false);
           return;
         }
-        // 單擊預設選取整個匯入模型（確保 3D 位移/比例/旋轉同步至 2D）；雙擊或從右側清單點選才進入單一子組件編輯
+        // 若已透過雙擊或右側清單進入「子組件編輯模式」，單擊同模型的其他零件即可直接切換選取該零件；
+        // 否則單擊預設選取整個匯入模型（確保 3D 位移/比例/旋轉同步至 2D）
+        if (isSelected && selectedPartId) {
+          const hitPartId = findNearestPartId(realHit);
+          if (hitPartId) {
+            onSelect(item.id, hitPartId, false);
+            return;
+          }
+        }
         onSelect(item.id, null, Boolean(e.shiftKey || e.ctrlKey || e.metaKey));
       }}
       onDoubleClick={(e: ThreeEvent<MouseEvent>) => {
         e.stopPropagation();
-        const hitPartId = findNearestPartId(e.object);
+        const realHit =
+          e.intersections?.find(
+            (hit) => !hit.object.userData?.isExportHelper
+          )?.object ?? e.object;
+        const hitPartId = findNearestPartId(realHit);
         if (hitPartId) {
           onSelect(item.id, hitPartId, false);
         }
       }}
     >
       <primitive object={loadedScene} />
+      {isSelected && selectedPartId && (() => {
+        const partObj = partMapRef.current.get(selectedPartId);
+        if (!partObj || !groupRef.current) return null;
+        groupRef.current.updateMatrixWorld(true);
+        const worldBox = new THREE.Box3().setFromObject(partObj);
+        if (worldBox.isEmpty()) return null;
+        const invMat = new THREE.Matrix4().copy(groupRef.current.matrixWorld).invert();
+        const localBox = worldBox.clone().applyMatrix4(invMat);
+        const size = new THREE.Vector3();
+        const center = new THREE.Vector3();
+        localBox.getSize(size);
+        localBox.getCenter(center);
+        return (
+          <mesh
+            name="__part-selection-helper__"
+            userData={{ isExportHelper: true }}
+            raycast={() => null}
+            position={[center.x, center.y, center.z]}
+          >
+            <boxGeometry
+              args={[
+                Math.max(0.02, size.x + 0.03 / Math.max(0.005, sx)),
+                Math.max(0.02, size.y + 0.03 / Math.max(0.005, sy)),
+                Math.max(0.02, size.z + 0.03 / Math.max(0.005, sz)),
+              ]}
+            />
+            <meshBasicMaterial
+              color="#38bdf8"
+              wireframe
+              transparent
+              opacity={0.85}
+              depthTest={false}
+            />
+          </mesh>
+        );
+      })()}
       {isSelected && !selectedPartId && (
         <mesh
           name="__selection-helper__"
           userData={{ isExportHelper: true }}
+          raycast={() => null}
           position={[0, item.heightM / (2 * baseScale), 0]}
         >
           <boxGeometry

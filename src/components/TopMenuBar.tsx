@@ -398,7 +398,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
           title={isEn ? 'Back to MazyHome Intro / Sign In' : '返回品牌 3D 首頁 / 登入頁'}
         >
           <img
-            src="/mazylab-logo.png"
+            src="./mazylab-logo.png"
             alt="MazyHome"
             className="h-7 w-7 shrink-0 object-contain"
           />
@@ -1966,7 +1966,7 @@ export const TopMenuBar: React.FC<TopMenuBarProps> = ({
             <div className="absolute right-0 top-8 z-50 w-64 space-y-2.5 rounded-2xl border border-slate-700 bg-slate-900/95 p-3 shadow-2xl backdrop-blur-md">
               <div className="flex items-center gap-2.5">
                 <img
-                  src="/mazylab-logo.png"
+                  src="./mazylab-logo.png"
                   alt="MazyHome"
                   className="h-8 w-8 shrink-0 object-contain"
                 />

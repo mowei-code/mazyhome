@@ -5,9 +5,11 @@ import { Environment, Grid, OrbitControls, TransformControls } from '@react-thre
 import type { OrbitControls as OrbitControlsImpl } from 'three-stdlib';
 import {
   Eye,
+  EyeOff,
   Grid3x3,
   Layers,
   Move,
+  RotateCcw,
   RotateCw,
   Scaling,
 } from 'lucide-react';
@@ -114,6 +116,10 @@ interface SceneCanvasProps {
   ) => void;
   onUpdateCirculation?: (id: string, patch: Partial<VerticalItem>) => void;
   onUpdateLight?: (id: string, patch: Partial<SceneLightItem>) => void;
+  onHideSelected?: () => void;
+  onUnhideLast?: () => void;
+  onShowAll?: () => void;
+  hiddenCount?: number;
 }
 
 /** 響應 ViewCube / 標準視角切換，並即時將主相機旋轉同步至右上角 ViewCube 與羅盤 */
@@ -1129,8 +1135,16 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
   onUpdateShapesBatch,
   onUpdateCirculation,
   onUpdateLight,
+  onHideSelected,
+  onUnhideLast,
+  onShowAll,
+  hiddenCount = 0,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const rightClickStartRef = useRef<{ x: number; y: number } | null>(null);
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(
+    null
+  );
   const orbitRef = useRef<OrbitControlsImpl | null>(null);
   const cubeRef = useRef<HTMLDivElement>(null);
   const compassRef = useRef<HTMLDivElement>(null);
@@ -1600,11 +1614,35 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
           ? getPaintBrushCursor(pendingMaterialPaint.color)
           : undefined,
       }}
-      onContextMenu={(e) => {
-        if (pendingMaterialPaint) {
-          e.preventDefault();
-          onCancelMaterialPaint?.();
+      onPointerDown={(e) => {
+        if (e.button === 2) {
+          rightClickStartRef.current = { x: e.clientX, y: e.clientY };
+        } else if (contextMenu) {
+          const target = e.target as HTMLElement;
+          if (!target.closest('[data-scene-context-menu]')) {
+            setContextMenu(null);
+          }
         }
+      }}
+      onContextMenu={(e) => {
+        e.preventDefault();
+        if (pendingMaterialPaint) {
+          onCancelMaterialPaint?.();
+          return;
+        }
+        const start = rightClickStartRef.current;
+        rightClickStartRef.current = null;
+        if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 6) {
+          // 右鍵拖曳平移視角時不彈出選單
+          return;
+        }
+        const rect = containerRef.current?.getBoundingClientRect();
+        if (!rect) return;
+        const menuW = 196;
+        const menuH = 132;
+        const lx = Math.max(8, Math.min(rect.width - menuW - 8, e.clientX - rect.left));
+        const ly = Math.max(8, Math.min(rect.height - menuH - 8, e.clientY - rect.top));
+        setContextMenu({ x: lx, y: ly });
       }}
     >
       <Canvas
@@ -2093,6 +2131,72 @@ export const SceneCanvas: React.FC<SceneCanvasProps> = ({
         model={importedModels.find((m) => m.id === selectedModelId) ?? null}
         onUpdateModel={onUpdateModel}
       />
+
+      {/* 3D 視窗右鍵快捷選單（隱藏選取物件 / 恢復上一個 / 全部顯示） */}
+      {contextMenu && (
+        <div
+          data-scene-context-menu
+          style={{ left: `${contextMenu.x}px`, top: `${contextMenu.y}px` }}
+          className="absolute z-40 w-48 space-y-1 rounded-xl border border-slate-700/90 bg-slate-900/95 p-1.5 text-xs text-slate-200 shadow-2xl backdrop-blur-md"
+        >
+          <button
+            type="button"
+            disabled={!(selectedId || selectedIds.length > 0 || selectedModelId)}
+            onClick={() => {
+              onHideSelected?.();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="flex items-center gap-2">
+              <EyeOff className="h-3.5 w-3.5 text-amber-400" />
+              {selectedModelId && selectedPartId
+                ? language === 'en-US'
+                  ? 'Hide Part'
+                  : '隱藏此零件'
+                : language === 'en-US'
+                  ? 'Hide Selected'
+                  : '隱藏選取物件'}
+            </span>
+            <span className="font-mono text-[9px] text-slate-400">Alt+H</span>
+          </button>
+
+          <button
+            type="button"
+            disabled={hiddenCount === 0}
+            onClick={() => {
+              onUnhideLast?.();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="flex items-center gap-2">
+              <RotateCcw className="h-3.5 w-3.5 text-sky-400" />
+              {language === 'en-US' ? 'Restore Last' : '恢復上一個隱藏'}
+            </span>
+            {hiddenCount > 0 && (
+              <span className="rounded bg-sky-500/20 px-1.5 py-0.5 font-mono text-[9px] text-sky-300">
+                {hiddenCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
+            disabled={hiddenCount === 0}
+            onClick={() => {
+              onShowAll?.();
+              setContextMenu(null);
+            }}
+            className="flex w-full items-center justify-between rounded-lg px-2.5 py-1.5 text-left text-[11px] hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            <span className="flex items-center gap-2">
+              <Eye className="h-3.5 w-3.5 text-emerald-400" />
+              {language === 'en-US' ? 'Show All Hidden' : '全部顯示'}
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* 3D 場景下方中央編輯工具列：隨點選 3D 物件自動顯示（位移 / 旋轉 / 比例 / 線框） */}
       {(selectedId ||

@@ -15,6 +15,12 @@ import { ScreenRecorderPill } from './components/ScreenRecorderPill';
 import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
+import { DesktopLicenseGate } from './components/landing/DesktopLicenseGate';
+import {
+  isDesktopApp,
+  loadDesktopActivation,
+  type LicenseRecord,
+} from './utils/licenseStore';
 import {
   consumeSupabaseOAuthCallback,
   fetchRemoteFeatureFlags,
@@ -390,14 +396,21 @@ export function App() {
   const [featureFlags, setFeatureFlags] = useState<FeatureFlags>(() =>
     loadFeatureFlags()
   );
+  const isDesktop = useMemo(() => isDesktopApp(), []);
+  const [desktopLicense, setDesktopLicense] = useState<LicenseRecord | null>(() =>
+    isDesktopApp() ? loadDesktopActivation() : null
+  );
   const [showLanding, setShowLanding] = useState<boolean>(() => {
     if (isArViewerMode()) return false;
+    if (isDesktopApp()) {
+      return !loadDesktopActivation();
+    }
     const sess = loadCurrentSession();
     return !sess || isAccountAccessExpired(sess).blocked;
   });
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState<boolean>(false);
   const isAdmin = currentUser?.role === 'admin';
-  const isProMember = currentUser?.tier === 'pro';
+  const isProMember = currentUser?.tier === 'pro' || Boolean(desktopLicense);
   const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
   const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
   const canUseBlueprintExport = isAdmin || isProMember || featureFlags.freeBlueprintExport;
@@ -2218,74 +2231,148 @@ export function App() {
   );
 
   const hiddenHistoryRef = useRef<
-    { shapeIds: string[]; modelIds: string[] }[]
+    {
+      shapeIds: string[];
+      modelIds: string[];
+      parts: { modelId: string; partId: string }[];
+    }[]
   >([]);
 
-  const hiddenItemCount = useMemo(
-    () =>
-      shapes.filter((s) => s.hidden).length +
-      importedModels.filter((m) => m.hidden).length,
-    [shapes, importedModels]
-  );
+  const hiddenItemCount = useMemo(() => {
+    const shapeHidden = shapes.filter((s) => s.hidden).length;
+    const modelHidden = importedModels.filter((m) => m.hidden).length;
+    const partHidden = importedModels.reduce((acc, m) => {
+      if (!m.partOverrides) return acc;
+      return (
+        acc +
+        Object.values(m.partOverrides).filter((ov) => ov?.visible === false)
+          .length
+      );
+    }, 0);
+    return shapeHidden + modelHidden + partHidden;
+  }, [shapes, importedModels]);
 
   const handleHideSelected = useCallback(() => {
-    const ids = new Set(
-      selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
-    );
     const hiddenShapeIds: string[] = [];
     const hiddenModelIds: string[] = [];
+    const hiddenParts: { modelId: string; partId: string }[] = [];
 
-    if (ids.size > 0) {
-      shapes.forEach((s) => {
-        if (ids.has(s.id) && !s.hidden) hiddenShapeIds.push(s.id);
-      });
-      commitShapes(
-        shapes.map((s) => (ids.has(s.id) ? { ...s, hidden: true } : s))
+    // 若已選取單一 GLB 子零件，優先只隱藏該子零件（不隱藏整個模型）
+    if (selectedModelId && selectedPartId) {
+      const targetModel = importedModels.find((m) => m.id === selectedModelId);
+      if (targetModel) {
+        hiddenParts.push({ modelId: selectedModelId, partId: selectedPartId });
+        setImportedModels((prev) =>
+          prev.map((m) => {
+            if (m.id !== selectedModelId) return m;
+            const prevAll = m.partOverrides ?? {};
+            const prevPart = prevAll[selectedPartId] ?? {};
+            return {
+              ...m,
+              partOverrides: {
+                ...prevAll,
+                [selectedPartId]: { ...prevPart, visible: false },
+              },
+            };
+          })
+        );
+        setSelectedPartId(null);
+      }
+    } else {
+      const ids = new Set(
+        selectedIds.length > 0 ? selectedIds : selectedId ? [selectedId] : []
       );
-      setSelectedId(null);
-      setSelectedIds([]);
+      if (ids.size > 0) {
+        shapes.forEach((s) => {
+          if (ids.has(s.id) && !s.hidden) hiddenShapeIds.push(s.id);
+        });
+        commitShapes(
+          shapes.map((s) => (ids.has(s.id) ? { ...s, hidden: true } : s))
+        );
+        setSelectedId(null);
+        setSelectedIds([]);
+      }
+
+      if (selectedModelId) {
+        hiddenModelIds.push(selectedModelId);
+        setImportedModels((prev) =>
+          prev.map((m) =>
+            m.id === selectedModelId ? { ...m, hidden: true } : m
+          )
+        );
+        setSelectedModelId(null);
+      }
     }
 
-    if (selectedModelId) {
-      hiddenModelIds.push(selectedModelId);
-      setImportedModels((prev) =>
-        prev.map((m) => (m.id === selectedModelId ? { ...m, hidden: true } : m))
-      );
-      setSelectedModelId(null);
-    }
-
-    const hiddenCount = hiddenShapeIds.length + hiddenModelIds.length;
+    const hiddenCount =
+      hiddenShapeIds.length + hiddenModelIds.length + hiddenParts.length;
     if (hiddenCount === 0) return;
 
     hiddenHistoryRef.current.push({
       shapeIds: hiddenShapeIds,
       modelIds: hiddenModelIds,
+      parts: hiddenParts,
     });
 
     setStatusMessage(
       isEnRef.current
-        ? `Hid ${hiddenCount} item(s) — use Restore Last or Show All to unhide`
-        : `已隱藏 ${hiddenCount} 個物件 — 可使用「恢復上一個」或「全部顯示」還原`
+        ? `Hid ${hiddenCount} item(s) — Right-click or Alt+H to restore`
+        : `已隱藏 ${hiddenCount} 個物件 — 按滑鼠右鍵或 Alt+H 可恢復顯示`
     );
-  }, [selectedId, selectedIds, selectedModelId, shapes, commitShapes]);
+  }, [
+    selectedId,
+    selectedIds,
+    selectedModelId,
+    selectedPartId,
+    shapes,
+    importedModels,
+    commitShapes,
+  ]);
 
   const handleUnhideLast = useCallback(() => {
     const lastBatch = hiddenHistoryRef.current.pop();
     if (lastBatch) {
       const sSet = new Set(lastBatch.shapeIds);
       const mSet = new Set(lastBatch.modelIds);
+      const partList = lastBatch.parts ?? [];
+
       if (sSet.size > 0) {
-        commitShapes(shapes.map((s) => (sSet.has(s.id) ? { ...s, hidden: false } : s)));
+        commitShapes(
+          shapes.map((s) => (sSet.has(s.id) ? { ...s, hidden: false } : s))
+        );
         setSelectedIds(lastBatch.shapeIds);
         setSelectedId(lastBatch.shapeIds[0] ?? null);
       }
-      if (mSet.size > 0) {
+      if (mSet.size > 0 || partList.length > 0) {
         setImportedModels((prev) =>
-          prev.map((m) => (mSet.has(m.id) ? { ...m, hidden: false } : m))
+          prev.map((m) => {
+            const unhideModel = mSet.has(m.id);
+            const matchingParts = partList.filter((p) => p.modelId === m.id);
+            if (!unhideModel && matchingParts.length === 0) return m;
+            const nextOverrides = m.partOverrides ? { ...m.partOverrides } : undefined;
+            if (nextOverrides && matchingParts.length > 0) {
+              for (const p of matchingParts) {
+                nextOverrides[p.partId] = {
+                  ...(nextOverrides[p.partId] ?? {}),
+                  visible: true,
+                };
+              }
+            }
+            return {
+              ...m,
+              ...(unhideModel ? { hidden: false } : {}),
+              ...(nextOverrides ? { partOverrides: nextOverrides } : {}),
+            };
+          })
         );
-        setSelectedModelId(lastBatch.modelIds[0] ?? null);
+        if (partList.length > 0) {
+          setSelectedModelId(partList[0].modelId);
+          setSelectedPartId(partList[0].partId);
+        } else if (lastBatch.modelIds.length > 0) {
+          setSelectedModelId(lastBatch.modelIds[0]);
+        }
       }
-      const restoredCount = sSet.size + mSet.size;
+      const restoredCount = sSet.size + mSet.size + partList.length;
       setStatusMessage(
         isEnRef.current
           ? `Restored last ${restoredCount} hidden item(s)`
@@ -2294,32 +2381,80 @@ export function App() {
       return;
     }
 
-    // 若堆疊為空（例如跨重載），自動還原最後一筆仍處於 hidden 的物件
-    const lastHiddenModel = [...importedModels].reverse().find((m) => m.hidden);
-    if (lastHiddenModel) {
-      setImportedModels((prev) =>
-        prev.map((m) => (m.id === lastHiddenModel.id ? { ...m, hidden: false } : m))
-      );
-      setSelectedModelId(lastHiddenModel.id);
-      setStatusMessage(isEnRef.current ? 'Restored hidden 3D model' : '已恢復隱藏的 3D 模型');
-      return;
+    // 若堆疊為空（例如跨重載），自動還原最後一筆隱藏的子零件／模型／圖形
+    for (let i = importedModels.length - 1; i >= 0; i--) {
+      const m = importedModels[i];
+      if (m.partOverrides) {
+        const hiddenEntry = Object.entries(m.partOverrides)
+          .reverse()
+          .find(([, ov]) => ov?.visible === false);
+        if (hiddenEntry) {
+          const [pid] = hiddenEntry;
+          setImportedModels((prev) =>
+            prev.map((item) => {
+              if (item.id !== m.id) return item;
+              return {
+                ...item,
+                partOverrides: {
+                  ...(item.partOverrides ?? {}),
+                  [pid]: { ...(item.partOverrides?.[pid] ?? {}), visible: true },
+                },
+              };
+            })
+          );
+          setSelectedModelId(m.id);
+          setSelectedPartId(pid);
+          setStatusMessage(
+            isEnRef.current ? 'Restored hidden part' : '已恢復隱藏的組件零件'
+          );
+          return;
+        }
+      }
+      if (m.hidden) {
+        setImportedModels((prev) =>
+          prev.map((item) =>
+            item.id === m.id ? { ...item, hidden: false } : item
+          )
+        );
+        setSelectedModelId(m.id);
+        setStatusMessage(
+          isEnRef.current ? 'Restored hidden 3D model' : '已恢復隱藏的 3D 模型'
+        );
+        return;
+      }
     }
+
     const lastHiddenShape = [...shapes].reverse().find((s) => s.hidden);
     if (lastHiddenShape) {
       commitShapes(
-        shapes.map((s) => (s.id === lastHiddenShape.id ? { ...s, hidden: false } : s))
+        shapes.map((s) =>
+          s.id === lastHiddenShape.id ? { ...s, hidden: false } : s
+        )
       );
       setSelectedId(lastHiddenShape.id);
       setSelectedIds([lastHiddenShape.id]);
-      setStatusMessage(isEnRef.current ? 'Restored hidden shape' : '已恢復隱藏的圖形');
+      setStatusMessage(
+        isEnRef.current ? 'Restored hidden shape' : '已恢復隱藏的圖形'
+      );
     }
   }, [shapes, importedModels, commitShapes]);
 
   const handleShowAll = useCallback(() => {
     hiddenHistoryRef.current = [];
     commitShapes(shapes.map((s) => ({ ...s, hidden: false })));
-    setImportedModels((prev) => prev.map((m) => ({ ...m, hidden: false })));
-    setStatusMessage(isEnRef.current ? 'Showed all hidden items' : '已恢復顯示所有隱藏物件');
+    setImportedModels((prev) =>
+      prev.map((m) => {
+        if (!m.partOverrides) return { ...m, hidden: false };
+        const nextOverrides: Record<string, typeof m.partOverrides[string]> = {};
+        for (const [pid, ov] of Object.entries(m.partOverrides)) {
+          nextOverrides[pid] = { ...ov, visible: true };
+        }
+        return { ...m, hidden: false, partOverrides: nextOverrides };
+      })
+    );
+    setStatusMessage(
+      isEnRef.current ? 'Showed all hidden items' : '已恢復顯示所有隱藏物件與零件'
+    );
   }, [shapes, commitShapes, setImportedModels]);
 
   const handleSelectAll = useCallback(() => {
@@ -2768,6 +2903,15 @@ export function App() {
         handleMoveLayer('back');
         return;
       }
+      if (e.altKey && !mod && lowerKey === 'h') {
+        e.preventDefault();
+        if (selectedId || selectedIds.length > 0 || selectedModelId) {
+          handleHideSelected();
+        } else {
+          handleUnhideLast();
+        }
+        return;
+      }
       if (mod && e.key.toLowerCase() === 'h') {
         e.preventDefault();
         if (e.shiftKey) handleShowAll();
@@ -2801,7 +2945,11 @@ export function App() {
     handleUngroupSelected,
     handleMoveLayer,
     handleHideSelected,
+    handleUnhideLast,
     handleShowAll,
+    selectedId,
+    selectedIds,
+    selectedModelId,
   ]);
 
   useEffect(() => {
@@ -3464,6 +3612,10 @@ export function App() {
             language={language}
             selectedIds={selectedIds}
             exportRootRef={exportRootRef}
+            onHideSelected={handleHideSelected}
+            onUnhideLast={handleUnhideLast}
+            onShowAll={handleShowAll}
+            hiddenCount={hiddenItemCount}
             onSelectShapes={(ids) => {
               setSelectedIds(ids);
               setSelectedId(ids[ids.length - 1] ?? null);
@@ -4172,24 +4324,38 @@ export function App() {
       />
       {showLanding && !arViewerActive.open && (
         <div className="fixed inset-0 z-[55] overflow-y-auto bg-white">
-          <LandingAuthPage
-            featureFlags={featureFlags}
-            onAuthenticated={(user) => {
-              setCurrentUser(user);
-              setShowLanding(false);
-              setStatusMessage(
-                isEnRef.current
-                  ? `Welcome, ${user.displayName}`
-                  : `歡迎回來，${user.displayName}`
-              );
-            }}
-            onEnterAsGuest={() => {
-              setShowLanding(false);
-            }}
-            onToggleLanguage={() =>
-              setLanguage((l) => (l === 'zh-TW' ? 'en-US' : 'zh-TW'))
-            }
-          />
+          {isDesktop ? (
+            <DesktopLicenseGate
+              onActivated={(rec) => {
+                setDesktopLicense(rec);
+                setShowLanding(false);
+                setStatusMessage(
+                  isEnRef.current
+                    ? `License activated for ${rec.holderName || 'user'}`
+                    : `已啟用授權金鑰，歡迎 ${rec.holderName || '訂閱用戶'}！`
+                );
+              }}
+            />
+          ) : (
+            <LandingAuthPage
+              featureFlags={featureFlags}
+              onAuthenticated={(user) => {
+                setCurrentUser(user);
+                setShowLanding(false);
+                setStatusMessage(
+                  isEnRef.current
+                    ? `Welcome, ${user.displayName}`
+                    : `歡迎回來，${user.displayName}`
+                );
+              }}
+              onEnterAsGuest={() => {
+                setShowLanding(false);
+              }}
+              onToggleLanguage={() =>
+                setLanguage((l) => (l === 'zh-TW' ? 'en-US' : 'zh-TW'))
+              }
+            />
+          )}
         </div>
       )}
     </div>

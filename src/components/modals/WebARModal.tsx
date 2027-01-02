@@ -52,14 +52,26 @@ function getLanOrigin(): string {
   return `${window.location.protocol}//${lanIp}${port}`;
 }
 
+const DEFAULT_REMOTE_ORIGIN =
+  (import.meta.env.VITE_MAZY_WEB_ORIGIN as string | undefined)?.trim() ||
+  'https://mazyhome.vercel.app';
+
 function getInitialBaseOrigin(): string {
-  if (typeof window === 'undefined') return '';
+  if (typeof window === 'undefined') return DEFAULT_REMOTE_ORIGIN;
+  const isFileOrDesktop =
+    window.location.protocol === 'file:' ||
+    Boolean((window as unknown as { __MAZY_DESKTOP__?: { isDesktop?: boolean } }).__MAZY_DESKTOP__?.isDesktop);
+  const savedRemote = localStorage.getItem(WEBAR_REMOTE_URL_KEY);
+  if (isFileOrDesktop) {
+    return savedRemote && savedRemote.trim()
+      ? savedRemote.trim()
+      : DEFAULT_REMOTE_ORIGIN;
+  }
   const current = window.location.origin;
   const isLocal =
     window.location.hostname === 'localhost' ||
     window.location.hostname === '127.0.0.1';
   if (!isLocal) return current;
-  const savedRemote = localStorage.getItem(WEBAR_REMOTE_URL_KEY);
   if (savedRemote && savedRemote.trim()) return savedRemote.trim();
   const lanOrigin = getLanOrigin();
   return lanOrigin || current;

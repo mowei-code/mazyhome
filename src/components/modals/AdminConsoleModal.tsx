@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import {
+  Copy,
+  KeyRound,
   Mail,
   Plus,
   RefreshCw,
@@ -10,6 +12,13 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import {
+  createLicenseRecord,
+  deleteLicenseRecord,
+  fetchAllLicenses,
+  updateLicenseRevoked,
+  type LicenseRecord,
+} from '../../utils/licenseStore';
 import {
   addAdminAccount,
   computeTrialExpiresAt,
@@ -39,7 +48,7 @@ interface AdminConsoleModalProps {
   onClose: () => void;
 }
 
-type AdminTab = 'flags' | 'admins' | 'members';
+type AdminTab = 'flags' | 'admins' | 'members' | 'licenses';
 
 /**
  * MazyHome 管理員後台控制台
@@ -58,6 +67,13 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
   const [tab, setTab] = useState<AdminTab>('flags');
   const [admins, setAdmins] = useState<AdminCredential[]>([]);
   const [users, setUsers] = useState<UserAccount[]>([]);
+  const [licenses, setLicenses] = useState<LicenseRecord[]>([]);
+  const [licSource, setLicSource] = useState<'cloud' | 'local'>('local');
+  const [licHolderName, setLicHolderName] = useState('');
+  const [licHolderEmail, setLicHolderEmail] = useState('');
+  const [licValidDays, setLicValidDays] = useState(365);
+  const [licNote, setLicNote] = useState('');
+  const [licBusy, setLicBusy] = useState(false);
   const [emailLogs, setEmailLogs] = useState<EmailNotificationLog[]>([]);
 
   const [newEmail, setNewEmail] = useState('');
@@ -90,6 +106,10 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
     if (!isOpen) return;
     setAdmins(loadAdmins());
     setUsers(loadUsers());
+    void fetchAllLicenses().then((res) => {
+      setLicenses(res.list);
+      setLicSource(res.source);
+    });
     setEmailLogs(loadEmailLogs());
     setNotice(null);
     setEditId(null);
@@ -243,6 +263,7 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
             { id: 'flags' as const, icon: <Sliders className="h-3.5 w-3.5" />, label: tr('功能權限開關', 'Feature Flags') },
             { id: 'admins' as const, icon: <Shield className="h-3.5 w-3.5" />, label: tr('管理員帳號', 'Admin Accounts') },
             { id: 'members' as const, icon: <Users className="h-3.5 w-3.5" />, label: tr(`會員與通知信 (${users.length})`, `Members & Mail (${users.length})`) },
+            { id: 'licenses' as const, icon: <KeyRound className="h-3.5 w-3.5" />, label: tr(`桌面金鑰 (${licenses.length})`, `Desktop Keys (${licenses.length})`) },
           ].map((item) => (
             <button
               key={item.id}
@@ -790,6 +811,187 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                       </div>
                     ))}
                   </div>
+                )}
+              </div>
+            </div>
+          )}
+          {tab === 'licenses' && (
+            <div className="space-y-4">
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  setLicBusy(true);
+                  try {
+                    const res = await createLicenseRecord({
+                      holderName: licHolderName,
+                      holderEmail: licHolderEmail,
+                      validDays: licValidDays,
+                      note: licNote,
+                    });
+                    setLicenses((prev) => [res.record, ...prev]);
+                    setLicHolderName('');
+                    setLicHolderEmail('');
+                    setLicNote('');
+                    navigator.clipboard?.writeText(res.record.key).catch(() => {});
+                    setNotice({
+                      type: 'ok',
+                      text: tr(
+                        `已產生金鑰 ${res.record.key}（已自動複製）${res.synced ? ' · 已寫入雲端資料庫' : ' · 僅存本機'}`,
+                        `Generated ${res.record.key} (copied)${res.synced ? ' · synced to cloud' : ' · local only'}`
+                      ),
+                    });
+                  } finally {
+                    setLicBusy(false);
+                  }
+                }}
+                className="space-y-3 rounded-2xl border border-sky-200 bg-sky-50/60 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-slate-900">
+                    {tr('產生 imazy 開頭 18 碼授權金鑰', 'Generate 18-char imazy License Key')}
+                  </div>
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                      licSource === 'cloud'
+                        ? 'bg-emerald-100 text-emerald-700'
+                        : 'bg-amber-100 text-amber-700'
+                    }`}
+                  >
+                    {licSource === 'cloud'
+                      ? tr('已連線雲端資料庫', 'Cloud DB Connected')
+                      : tr('本機暫存模式（建表後自動同步）', 'Local Storage Mode')}
+                  </span>
+                </div>
+
+                <div className="grid gap-2.5 sm:grid-cols-4">
+                  <input
+                    type="text"
+                    placeholder={tr('訂閱者姓名', 'Subscriber Name')}
+                    value={licHolderName}
+                    onChange={(e) => setLicHolderName(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                  />
+                  <input
+                    type="email"
+                    placeholder={tr('申請／購買者 Email', 'Subscriber Email')}
+                    value={licHolderEmail}
+                    onChange={(e) => setLicHolderEmail(e.target.value)}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                  />
+                  <select
+                    value={licValidDays}
+                    onChange={(e) => setLicValidDays(Number(e.target.value))}
+                    className="rounded-xl border border-slate-300 bg-white px-3 py-2 text-xs text-slate-800"
+                  >
+                    <option value={7}>{tr('試用 7 天', '7 Days Trial')}</option>
+                    <option value={30}>{tr('月訂 1 個月 (30 天)', '1 Month (30 Days)')}</option>
+                    <option value={90}>{tr('季訂 3 個月 (90 天)', '3 Months (90 Days)')}</option>
+                    <option value={180}>{tr('半年訂 6 個月 (180 天)', '6 Months (180 Days)')}</option>
+                    <option value={365}>{tr('年訂 12 個月 (365 天)', '12 Months (365 Days)')}</option>
+                    <option value={3650}>{tr('永久授權 (10年)', 'Lifetime (10y)')}</option>
+                  </select>
+                  <button
+                    type="submit"
+                    disabled={licBusy}
+                    className="flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 px-4 py-2 text-xs font-bold text-white hover:bg-sky-500 disabled:opacity-50"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    {licBusy ? tr('產生中...', 'Generating...') : tr('產生金鑰', 'Generate Key')}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  placeholder={tr('備註（例如：匯款單後五碼、訂單編號）', 'Note (e.g. Order ID)')}
+                  value={licNote}
+                  onChange={(e) => setLicNote(e.target.value)}
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3 py-1.5 text-xs text-slate-800"
+                />
+              </form>
+
+              <div className="space-y-2">
+                {licenses.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed border-slate-300 p-6 text-center text-slate-400">
+                    {tr('尚未產生任何桌面版授權金鑰。', 'No desktop license keys generated yet.')}
+                  </div>
+                ) : (
+                  licenses.map((lic) => {
+                    const expired =
+                      lic.expiresAt && new Date(lic.expiresAt).getTime() < Date.now();
+                    return (
+                      <div
+                        key={lic.id}
+                        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-white p-3.5"
+                      >
+                        <div className="space-y-0.5">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="rounded-lg bg-slate-900 px-2.5 py-1 font-mono text-xs font-bold tracking-wider text-sky-300">
+                              {lic.key}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                navigator.clipboard?.writeText(lic.key).catch(() => {});
+                                setNotice({
+                                  type: 'ok',
+                                  text: tr(`已複製金鑰：${lic.key}`, `Copied: ${lic.key}`),
+                                });
+                              }}
+                              className="flex items-center gap-1 rounded-md border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] text-slate-600 hover:border-sky-400 hover:text-sky-700"
+                            >
+                              <Copy className="h-3 w-3" />
+                              {tr('複製', 'Copy')}
+                            </button>
+                            <span
+                              className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                                lic.revoked
+                                  ? 'bg-rose-100 text-rose-700'
+                                  : expired
+                                    ? 'bg-amber-100 text-amber-700'
+                                    : 'bg-emerald-100 text-emerald-700'
+                              }`}
+                            >
+                              {lic.revoked
+                                ? tr('已停用', 'Revoked')
+                                : expired
+                                  ? tr('已過期', 'Expired')
+                                  : tr('有效', 'Active')}
+                            </span>
+                          </div>
+                          <div className="text-[11px] text-slate-500">
+                            {lic.holderName || tr('未命名用戶', 'Unnamed')}
+                            {lic.holderEmail ? ` · ${lic.holderEmail}` : ''} ·{' '}
+                            {tr('到期：', 'Exp: ')}
+                            {new Date(lic.expiresAt).toLocaleDateString()}
+                            {lic.note ? ` · ${lic.note}` : ''}
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              const next = await updateLicenseRevoked(lic.id, !lic.revoked);
+                              setLicenses(next);
+                            }}
+                            className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
+                          >
+                            {lic.revoked ? tr('重新啟用', 'Restore') : tr('停用', 'Revoke')}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={async () => {
+                              if (!window.confirm(tr('確定刪除此金鑰紀錄？', 'Delete this license key?'))) return;
+                              const next = await deleteLicenseRecord(lic.id);
+                              setLicenses(next);
+                            }}
+                            className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
                 )}
               </div>
             </div>

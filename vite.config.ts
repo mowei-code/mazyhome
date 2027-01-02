@@ -91,6 +91,7 @@ function imazylabAutoVersionPlugin(): Plugin {
 
 // https://vite.dev/config/
 export default defineConfig({
+  base: process.env.ELECTRON_BUILD === '1' ? './' : '/',
   plugins: [react(), imazylabAutoVersionPlugin()],
   define: {
     __LOCAL_LAN_IP__: JSON.stringify(getLocalLanIp()),

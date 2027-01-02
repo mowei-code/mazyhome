@@ -24,15 +24,17 @@
     ]
   },
   "nsis": {
-    "oneClick": true,
-    "allowToChangeInstallationDirectory": false,
-    "runAfterFinish": true,
+    "oneClick": false,
+    "allowToChangeInstallationDirectory": true,
     "createDesktopShortcut": true,
     "createStartMenuShortcut": true,
     "shortcutName": "MazyHome",
     "installerIcon": "public/logo/app.ico",
     "uninstallerIcon": "public/logo/app.ico",
     "installerHeaderIcon": "public/logo/app.ico",
+    "installerSidebar": "public/logo/installerSidebar.bmp",
+    "uninstallerSidebar": "public/logo/installerSidebar.bmp",
+    "installerHeader": "public/logo/installerHeader.bmp",
     "deleteAppDataOnUninstall": true
   }
 }

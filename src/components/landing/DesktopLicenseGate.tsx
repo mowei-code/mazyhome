@@ -43,8 +43,21 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
   };
 
   return (
-    <div className="flex min-h-screen w-full items-center justify-center bg-gradient-to-br from-slate-950 via-slate-900 to-sky-950 p-4 text-slate-100">
-      <div className="w-full max-w-md rounded-3xl border border-slate-700/80 bg-slate-900/95 p-7 shadow-2xl backdrop-blur-md">
+    <div
+      className="flex min-h-screen w-full items-center justify-center p-4"
+      style={{
+        background:
+          'linear-gradient(135deg, #020617 0%, #0f172a 50%, #082f49 100%)',
+      }}
+    >
+      <div
+        className="w-full max-w-md rounded-3xl p-7 shadow-2xl"
+        style={{
+          backgroundColor: '#ffffff',
+          color: '#0f172a',
+          border: '1px solid #cbd5e1',
+        }}
+      >
         {/* 品牌 Logo（使用相對路徑確保 Electron file:// 正確顯示） */}
         <div className="mb-6 flex flex-col items-center text-center">
           <img
@@ -53,19 +66,22 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
             onError={(e) => {
               (e.currentTarget as HTMLImageElement).src = './mazylab-logo.png';
             }}
-            className="mb-3 h-16 w-16 object-contain drop-shadow-[0_8px_20px_rgba(56,189,248,0.35)]"
+            className="mb-3 h-16 w-16 object-contain drop-shadow-[0_6px_16px_rgba(14,165,233,0.3)]"
           />
-          <h1 className="text-xl font-black tracking-tight text-white">
-            Mazy<span className="text-sky-400">Home</span> Desktop
+          <h1
+            className="text-xl font-black tracking-tight"
+            style={{ color: '#0f172a' }}
+          >
+            Mazy<span style={{ color: '#0284c7' }}>Home</span> Desktop
           </h1>
-          <p className="mt-1 text-xs text-slate-400">
+          <p className="mt-1 text-xs" style={{ color: '#64748b' }}>
             v{versionInfo.version} · 本機專業版授權啟用
           </p>
         </div>
 
         {okRecord ? (
-          <div className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-500/40 bg-emerald-500/15 p-5 text-center text-emerald-200">
-            <CheckCircle2 className="h-9 w-9 text-emerald-400" />
+          <div className="flex flex-col items-center gap-2 rounded-2xl border border-emerald-200 bg-emerald-50 p-5 text-center text-emerald-800">
+            <CheckCircle2 className="h-9 w-9 text-emerald-600" />
             <div className="text-sm font-bold">金鑰啟用成功！</div>
             <div className="text-xs opacity-90">
               歡迎 {okRecord.holderName || '訂閱用戶'}，正在進入工作區...
@@ -74,8 +90,11 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
         ) : (
           <form onSubmit={handleSubmit} className="space-y-4">
             <div className="space-y-1.5">
-              <label className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-                <KeyRound className="h-3.5 w-3.5 text-sky-400" />
+              <label
+                className="flex items-center gap-1.5 text-xs font-semibold"
+                style={{ color: '#334155' }}
+              >
+                <KeyRound className="h-3.5 w-3.5 text-sky-600" />
                 請輸入系統核發之 18 碼授權金鑰
               </label>
               <input
@@ -85,18 +104,26 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
                 placeholder="imazyXXXXXXXXXXXXX"
                 maxLength={18}
                 autoFocus
-                className="w-full rounded-xl border border-slate-600 bg-slate-950 px-3.5 py-2.5 font-mono text-sm tracking-wider text-sky-300 placeholder:text-slate-600 focus:border-sky-400 focus:outline-none focus:ring-2 focus:ring-sky-500/30"
+                style={{
+                  backgroundColor: '#f8fafc',
+                  color: '#0f172a',
+                  border: '1px solid #cbd5e1',
+                }}
+                className="w-full rounded-xl px-3.5 py-2.5 font-mono text-sm tracking-wider placeholder:text-slate-400 focus:border-sky-500 focus:outline-none focus:ring-2 focus:ring-sky-500/25"
               />
-              <div className="flex items-center justify-between text-[11px] text-slate-400">
+              <div
+                className="flex items-center justify-between text-[11px]"
+                style={{ color: '#64748b' }}
+              >
                 <span>格式：imazy 開頭 + 13 碼英數（共 18 碼）</span>
-                <span className="font-mono text-sky-400">
+                <span className="font-mono font-semibold text-sky-600">
                   {keyInput.length}/18
                 </span>
               </div>
             </div>
 
             {errorMsg && (
-              <div className="rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-300">
+              <div className="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700">
                 {errorMsg}
               </div>
             )}
@@ -121,18 +148,21 @@ export const DesktopLicenseGate: React.FC<DesktopLicenseGateProps> = ({
           </form>
         )}
 
-        <div className="mt-6 border-t border-slate-800 pt-4 text-center text-[11px] text-slate-400">
+        <div
+          className="mt-6 border-t pt-4 text-center text-[11px]"
+          style={{ borderColor: '#e2e8f0', color: '#64748b' }}
+        >
           <div className="flex items-center justify-center gap-1.5">
-            <Mail className="h-3.5 w-3.5 text-sky-400" />
+            <Mail className="h-3.5 w-3.5 text-sky-600" />
             <span>尚未取得金鑰？請洽</span>
             <a
               href="mailto:imazylab@gmail.com"
-              className="font-medium text-sky-400 hover:underline"
+              className="font-medium text-sky-600 hover:underline"
             >
               imazylab@gmail.com
             </a>
           </div>
-          <p className="mt-1 text-[10px] text-slate-500">
+          <p className="mt-1 text-[10px]" style={{ color: '#94a3b8' }}>
             © 2026 imazylab. All rights reserved.
           </p>
         </div>

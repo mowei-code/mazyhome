@@ -268,6 +268,7 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
 
   const normalized = `imazy${trimmed.slice(5).toUpperCase()}`;
   const cfg = getSupabaseConfig();
+  let cloudTableMissing = false;
   if (cfg) {
     try {
       const res = await fetch(
@@ -281,7 +282,9 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
           },
         }
       );
-      if (res.ok) {
+      if (res.status === 404) {
+        cloudTableMissing = true;
+      } else if (res.ok) {
         const rows = (await res.json()) as Array<{
           id: string;
           license_key: string;
@@ -327,7 +330,9 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
   if (!localMatch) {
     return {
       ok: false,
-      error: '查無此金鑰紀錄，請確認是否已購買訂閱或聯繫管理員核發。',
+      error: cloudTableMissing
+        ? '雲端資料庫尚未建立 mazyhome_licenses 資料表，請管理員先至 Supabase SQL Editor 執行建表 SQL 後再驗證。'
+        : '查無此金鑰紀錄，請確認是否已購買訂閱或聯繫管理員核發。',
     };
   }
   if (localMatch.revoked) {

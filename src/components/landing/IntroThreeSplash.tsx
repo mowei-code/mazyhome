@@ -380,14 +380,18 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
           </h1>
 
           <p
-            className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.26em] text-slate-200 transition-all duration-700 sm:text-xs ${
+            style={{ color: '#e2e8f0' }}
+            className={`mt-1 text-[10px] font-semibold uppercase tracking-[0.26em] transition-all duration-700 sm:text-xs ${
               revealStage >= 2 ? 'translate-y-0 opacity-100' : 'translate-y-2 opacity-0'
             }`}
           >
             IMAZYLAB · SPATIAL 3D STUDIO
           </p>
 
-          <div className="mt-3.5 h-1 w-44 overflow-hidden rounded-full bg-slate-800/75 ring-1 ring-white/20">
+          <div
+            style={{ backgroundColor: 'rgba(15, 23, 42, 0.72)' }}
+            className="mt-3.5 h-1 w-44 overflow-hidden rounded-full ring-1 ring-white/20"
+          >
             <div
               ref={progressRef}
               className="h-full w-0 rounded-full bg-gradient-to-r from-blue-500 via-sky-400 to-white shadow-[0_0_12px_rgba(56,189,248,0.9)]"
@@ -399,7 +403,11 @@ export const IntroThreeSplash: React.FC<IntroThreeSplashProps> = ({
         <button
           type="button"
           onClick={finish}
-          className="absolute bottom-4 right-5 z-20 rounded-full border border-white/25 bg-slate-900/55 px-3.5 py-1 text-xs font-bold text-slate-100 shadow-md backdrop-blur-md transition hover:border-sky-400 hover:text-white"
+          style={{
+            backgroundColor: 'rgba(15, 23, 42, 0.65)',
+            color: '#f1f5f9',
+          }}
+          className="absolute bottom-4 right-5 z-20 rounded-full border border-white/25 px-3.5 py-1 text-xs font-bold shadow-md backdrop-blur-md transition hover:border-sky-400"
         >
           Skip →
         </button>

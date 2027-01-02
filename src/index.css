@@ -113,6 +113,7 @@ html[data-theme='light'] [class*='bg-sky-500/20'] {
   background-color: rgba(2, 132, 199, 0.14) !important;
 }
 
+html[data-theme='light'] .text-sky-100,
 html[data-theme='light'] .text-sky-200,
 html[data-theme='light'] .text-sky-300,
 html[data-theme='light'] .text-sky-400 {

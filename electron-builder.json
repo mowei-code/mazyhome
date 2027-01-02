@@ -32,6 +32,6 @@
     "installerIcon": "public/logo/app.ico",
     "uninstallerIcon": "public/logo/app.ico",
     "installerHeaderIcon": "public/logo/app.ico",
-    "deleteAppDataOnUninstall": false
+    "deleteAppDataOnUninstall": true
   }
 }

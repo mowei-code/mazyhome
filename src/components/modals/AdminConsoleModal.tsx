@@ -17,6 +17,7 @@ import {
   deleteLicenseRecord,
   fetchAllLicenses,
   sendLicenseIssuedEmail,
+  sendLicenseStatusEmail,
   updateLicenseRevoked,
   type LicenseRecord,
 } from '../../utils/licenseStore';
@@ -1007,8 +1008,26 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              const next = await updateLicenseRevoked(lic.id, !lic.revoked);
+                              const nextRevoked = !lic.revoked;
+                              const next = await updateLicenseRevoked(lic.id, nextRevoked);
                               setLicenses(next);
+                              let mailNote = '';
+                              if (lic.holderEmail) {
+                                const mailRes = await sendLicenseStatusEmail(
+                                  lic,
+                                  nextRevoked ? 'revoked' : 'restored'
+                                );
+                                mailNote = mailRes.sent
+                                  ? tr(' · 已寄送通知信', ' · Notification sent')
+                                  : tr(' · 通知信未寄出', ' · Email not sent');
+                              }
+                              setNotice({
+                                type: 'ok',
+                                text: tr(
+                                  `${nextRevoked ? '已停用' : '已重新啟用'}金鑰 ${lic.key}${mailNote}`,
+                                  `${nextRevoked ? 'Revoked' : 'Restored'} key ${lic.key}${mailNote}`
+                                ),
+                              });
                             }}
                             className="rounded-lg border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700 hover:bg-slate-100"
                           >
@@ -1017,9 +1036,23 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                           <button
                             type="button"
                             onClick={async () => {
-                              if (!window.confirm(tr('確定刪除此金鑰紀錄？', 'Delete this license key?'))) return;
+                              if (!window.confirm(tr('確定刪除此金鑰紀錄？（若有填 Email 將寄送刪除通知信）', 'Delete this license key? (An email notice will be sent if available)'))) return;
                               const next = await deleteLicenseRecord(lic.id);
                               setLicenses(next);
+                              let mailNote = '';
+                              if (lic.holderEmail) {
+                                const mailRes = await sendLicenseStatusEmail(lic, 'deleted');
+                                mailNote = mailRes.sent
+                                  ? tr(' · 已寄送刪除通知信', ' · Deletion notice sent')
+                                  : tr(' · 通知信未寄出', ' · Email not sent');
+                              }
+                              setNotice({
+                                type: 'ok',
+                                text: tr(
+                                  `已刪除金鑰紀錄 ${lic.key}${mailNote}`,
+                                  `Deleted license key ${lic.key}${mailNote}`
+                                ),
+                              });
                             }}
                             className="rounded-lg border border-rose-200 bg-rose-50 p-1.5 text-rose-600 hover:bg-rose-100"
                           >

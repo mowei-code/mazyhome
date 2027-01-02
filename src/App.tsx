@@ -23,6 +23,7 @@ import {
   loadDesktopActivation,
   saveDesktopActivation,
   sendLicenseActivatedEmail,
+  sendLicenseStatusEmail,
   verifyDesktopLicenseKey,
   type LicenseRecord,
 } from './utils/licenseStore';
@@ -437,6 +438,9 @@ export function App() {
       const res = await verifyDesktopLicenseKey(desktopLicense.key);
       if (cancelled) return;
       if (!res.ok || !res.record) {
+        if (res.expired && desktopLicense.holderEmail) {
+          void sendLicenseStatusEmail(desktopLicense, 'expired');
+        }
         saveDesktopActivation(null);
         setDesktopLicense(null);
         saveCurrentSession(null);

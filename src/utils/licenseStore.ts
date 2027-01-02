@@ -394,11 +394,128 @@ export async function sendLicenseIssuedEmail(
   }
 }
 
+export type LicenseStatusNoticeKind = 'revoked' | 'restored' | 'deleted' | 'expired';
+
+const EXPIRED_MAIL_SENT_KEY = 'mazyhome_license_expired_mail_sent_v1';
+
+function loadExpiredMailSentSet(): Set<string> {
+  try {
+    const raw = localStorage.getItem(EXPIRED_MAIL_SENT_KEY);
+    if (!raw) return new Set();
+    const arr = JSON.parse(raw) as unknown;
+    return Array.isArray(arr) ? new Set(arr.map(String)) : new Set();
+  } catch {
+    return new Set();
+  }
+}
+
+function markExpiredMailSent(key: string): void {
+  try {
+    const set = loadExpiredMailSentSet();
+    set.add(key);
+    localStorage.setItem(EXPIRED_MAIL_SENT_KEY, JSON.stringify([...set]));
+  } catch {
+    // ignore storage errors
+  }
+}
+
+/**
+ * 授權狀態異動（停用、恢復、刪除、到期）時，寄送 Email 主動通知金鑰持有人
+ */
+export async function sendLicenseStatusEmail(
+  rec: LicenseRecord,
+  kind: LicenseStatusNoticeKind
+): Promise<{ sent: boolean; message?: string }> {
+  const to = (rec.holderEmail || '').trim();
+  if (!to || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(to)) {
+    return { sent: false, message: '未填寫有效的收件人 Email。' };
+  }
+
+  const dedupeKey = `${rec.key}:${rec.expiresAt || ''}`;
+  if (kind === 'expired' && loadExpiredMailSentSet().has(dedupeKey)) {
+    return { sent: false, message: '此組金鑰的到期通知已寄送過。' };
+  }
+
+  const webOrigin = (
+    (import.meta.env.VITE_MAZY_WEB_ORIGIN as string | undefined)?.trim() ||
+    'https://mazyhome.vercel.app'
+  ).replace(/\/+$/, '');
+  const endpoint = isDesktopApp()
+    ? `${webOrigin}/api/send-registration-email`
+    : '/api/send-registration-email';
+
+  const masked = maskLicenseKey(rec.key);
+  const expText = rec.expiresAt
+    ? new Date(rec.expiresAt).toLocaleDateString('zh-TW')
+    : '無期限';
+  const greeting = `親愛的 ${rec.holderName || '用戶'} 您好：`;
+  const footer =
+    '如有任何疑問、需要續訂或重新啟用協助，請隨時回覆此信或聯繫 imazylab@gmail.com。\n\n© 2026 imazylab. All rights reserved.';
+
+  const contentMap: Record<LicenseStatusNoticeKind, { subject: string; body: string[] }> = {
+    revoked: {
+      subject: '【MazyHome】您的桌面版授權金鑰已被停用',
+      body: [
+        `您的 MazyHome 桌面版授權金鑰（${masked}）已由管理員停用，目前無法登入使用。`,
+        `• 原有效期限至：${expText}`,
+        '若此停用並非您的預期，或需要恢復使用權限，請聯繫我們協助處理。',
+      ],
+    },
+    restored: {
+      subject: '【MazyHome】您的桌面版授權金鑰已重新啟用',
+      body: [
+        `您的 MazyHome 桌面版授權金鑰（${masked}）已由管理員重新啟用，現在可繼續登入使用。`,
+        `• 有效期限至：${expText}`,
+      ],
+    },
+    deleted: {
+      subject: '【MazyHome】您的桌面版授權金鑰紀錄已被刪除',
+      body: [
+        `您的 MazyHome 桌面版授權金鑰（${masked}）已由管理員從系統中刪除，桌面版將無法再使用此金鑰登入。`,
+        '若您需要繼續使用 MazyHome 桌面版，請重新申請或訂閱授權金鑰。',
+      ],
+    },
+    expired: {
+      subject: '【MazyHome】您的桌面版授權金鑰已到期',
+      body: [
+        `您的 MazyHome 桌面版授權金鑰（${masked}）已於 ${expText} 到期，桌面版目前已鎖定並需重新啟用授權。`,
+        '如需續訂或升級正式版授權，歡迎隨時聯繫我們。',
+      ],
+    },
+  };
+
+  const { subject, body } = contentMap[kind];
+  const text = [greeting, '', ...body, '', footer].join('\n');
+
+  try {
+    const res = await fetch(endpoint, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ to, subject, text }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      sent?: boolean;
+      message?: string;
+    };
+    const ok = Boolean(res.ok && data?.sent);
+    if (ok && kind === 'expired') {
+      markExpiredMailSent(dedupeKey);
+    }
+    return { sent: ok, message: data?.message };
+  } catch (err) {
+    return {
+      sent: false,
+      message: err instanceof Error ? err.message : '寄送失敗',
+    };
+  }
+}
+
 /** 驗證桌面版輸入的 imazy 18 碼金鑰（嚴格以雲端 Supabase 為準，防止本機偽造或已停用金鑰繼續使用） */
 export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
   ok: boolean;
   record?: LicenseRecord;
   error?: string;
+  expired?: boolean;
 }> {
   const trimmed = rawInput.trim();
   if (!isValidImazyKeyFormat(trimmed)) {
@@ -469,7 +586,7 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
         return { ok: false, error: '此金鑰已被停用，請聯繫 imazylab@gmail.com。' };
       }
       if (rec.expiresAt && new Date(rec.expiresAt).getTime() < Date.now()) {
-        return { ok: false, error: '此金鑰已過期，請續訂後重新啟用。' };
+        return { ok: false, expired: true, error: '此金鑰已過期，請續訂後重新啟用。' };
       }
       saveDesktopActivation(rec);
       return { ok: true, record: rec };

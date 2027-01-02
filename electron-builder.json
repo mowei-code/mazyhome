@@ -32,6 +32,9 @@
     "installerIcon": "public/logo/app.ico",
     "uninstallerIcon": "public/logo/app.ico",
     "installerHeaderIcon": "public/logo/app.ico",
+    "installerSidebar": "public/logo/installerSidebar.bmp",
+    "uninstallerSidebar": "public/logo/installerSidebar.bmp",
+    "installerHeader": "public/logo/installerHeader.bmp",
     "deleteAppDataOnUninstall": true
   }
 }

@@ -43,6 +43,10 @@ import {
   getScaledTexturePair,
 } from '../utils/proceduralMaterials';
 import { getOpeningWorldPose, isOpeningHost } from '../utils/openingPlacement';
+import {
+  createCurvedCutoutGeometry,
+  detectCurvedWallArc,
+} from '../utils/curvedWallMapping';
 import { AnimationControlBar } from './AnimationControlBar';
 import { CirculationMesh } from './CirculationMesh';
 import { FurnitureMesh } from './FurnitureMesh';
@@ -812,21 +816,43 @@ const ExtrudedShapeMesh: React.FC<ExtrudedShapeMeshProps> = ({
           const w = opening.widthCm / 100;
           const h = opening.heightCm / 100;
           const sill = opening.sillHeightCm / 100;
-          // 在圓形、弧線或多段不規則牆體上，加大切割深度以確保完整貫穿弧面弦高
-          const isCurvedOrDense =
-            item.points.length >= 8 || pose.segmentLengthMeters < w;
-          const cutDepth = isCurvedOrDense
-            ? pose.wallThickness + Math.max(0.18, Math.min(0.65, w * 0.35))
-            : pose.wallThickness + 0.08;
+          const curvedArc = detectCurvedWallArc(
+            item,
+            pose.center,
+            w,
+            pose.wallThickness
+          );
 
-          const cutGeo =
-            opening.type === 'wall-opening' && opening.archTop
-              ? createArchCutoutGeometry(w, h, cutDepth)
-              : new THREE.BoxGeometry(w, h, cutDepth);
+          let cutBrush: Brush;
+          let cutGeo: THREE.BufferGeometry;
+          if (curvedArc) {
+            // 圓形／弧形牆：使用精準環形扇區（或弧形拱頂）沿曲率挖洞，不凸出也不誤切鄰牆
+            const cutDepth = pose.wallThickness + 0.14;
+            cutGeo = createCurvedCutoutGeometry(
+              curvedArc,
+              sill,
+              h,
+              cutDepth,
+              opening.type === 'wall-opening' && opening.archTop
+            );
+            cutBrush = new Brush(cutGeo);
+          } else {
+            // 直牆或非圓形折線牆：維持原有切割邏輯
+            const isCurvedOrDense =
+              item.points.length >= 8 || pose.segmentLengthMeters < w;
+            const cutDepth = isCurvedOrDense
+              ? pose.wallThickness + Math.max(0.18, Math.min(0.65, w * 0.35))
+              : pose.wallThickness + 0.08;
 
-          const cutBrush = new Brush(cutGeo);
-          cutBrush.position.set(pose.center.x, sill + h / 2, pose.center.y);
-          cutBrush.rotation.set(0, -pose.angleRad, 0);
+            cutGeo =
+              opening.type === 'wall-opening' && opening.archTop
+                ? createArchCutoutGeometry(w, h, cutDepth)
+                : new THREE.BoxGeometry(w, h, cutDepth);
+
+            cutBrush = new Brush(cutGeo);
+            cutBrush.position.set(pose.center.x, sill + h / 2, pose.center.y);
+            cutBrush.rotation.set(0, -pose.angleRad, 0);
+          }
           cutBrush.updateMatrixWorld(true);
 
           const nextBrush = evaluator.evaluate(wallBrush, cutBrush, SUBTRACTION);

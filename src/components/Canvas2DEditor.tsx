@@ -103,6 +103,10 @@ import {
   type WallSnapResult,
 } from '../utils/openingPlacement';
 import {
+  detectCurvedWallArc,
+  pointOnCurvedArc,
+} from '../utils/curvedWallMapping';
+import {
   computeStairMetrics,
   getCirculationWorldFootprint,
   getFloorClimbInfo,
@@ -1077,8 +1081,127 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
         archTop?: boolean;
       },
       isSelected: boolean,
-      showDistLabel: boolean
+      showDistLabel: boolean,
+      wall?: Shape2DItem
     ) => {
+      const curvedArc = wall
+        ? detectCurvedWallArc(
+            wall,
+            pose.center,
+            spec.widthCm / 100,
+            pose.wallThickness
+          )
+        : null;
+
+      if (curvedArc) {
+        const scCenter = worldToScreen({ x: curvedArc.cx, y: curvedArc.cz });
+        const rPx = curvedArc.radius * pixelsPerMeter;
+        const halfTPx = (pose.wallThickness * pixelsPerMeter) / 2;
+        const rInnerPx = Math.max(2, rPx - halfTPx - 1);
+        const rOuterPx = rPx + halfTPx + 1;
+        const a0 = curvedArc.startAngle;
+        const a1 = curvedArc.endAngle;
+
+        ctx.save();
+        // 1. 沿圓弧清除牆體內部斜線，形成精準弧形開口底色
+        ctx.fillStyle = '#0b1120';
+        ctx.beginPath();
+        ctx.arc(scCenter.x, scCenter.y, rOuterPx, a0, a1, false);
+        ctx.arc(scCenter.x, scCenter.y, rInnerPx, a1, a0, true);
+        ctx.closePath();
+        ctx.fill();
+
+        // 2. 兩側放射端框線
+        ctx.strokeStyle = isSelected ? '#fbbf24' : '#e2e8f0';
+        ctx.lineWidth = isSelected ? 2.5 : 1.8;
+        const p0In = worldToScreen(pointOnCurvedArc(curvedArc, a0, -pose.wallThickness / 2));
+        const p0Out = worldToScreen(pointOnCurvedArc(curvedArc, a0, pose.wallThickness / 2));
+        const p1In = worldToScreen(pointOnCurvedArc(curvedArc, a1, -pose.wallThickness / 2));
+        const p1Out = worldToScreen(pointOnCurvedArc(curvedArc, a1, pose.wallThickness / 2));
+        ctx.beginPath();
+        ctx.moveTo(p0In.x, p0In.y);
+        ctx.lineTo(p0Out.x, p0Out.y);
+        ctx.moveTo(p1In.x, p1In.y);
+        ctx.lineTo(p1Out.x, p1Out.y);
+        ctx.stroke();
+
+        // 3. 弧形玻璃／推拉門軌道／開口線條
+        if (spec.type === 'sliding-door') {
+          const midA = curvedArc.centerAngle;
+          ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 2.4;
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rPx - 2.5, a0, midA + curvedArc.spanAngle * 0.06, false);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rPx + 2.5, midA - curvedArc.spanAngle * 0.06, a1, false);
+          ctx.stroke();
+        } else if (
+          spec.type === 'standard-window' ||
+          spec.type === 'floor-window' ||
+          spec.type === 'bay-window' ||
+          spec.type === 'fixed-window'
+        ) {
+          ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rPx, a0, a1, false);
+          ctx.stroke();
+          ctx.strokeStyle = isSelected ? 'rgba(251,191,36,0.7)' : 'rgba(56,189,248,0.5)';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rInnerPx + 1.5, a0, a1, false);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rOuterPx - 1.5, a0, a1, false);
+          ctx.stroke();
+        } else if (spec.type === 'folding-door') {
+          ctx.strokeStyle = isSelected ? '#fbbf24' : '#38bdf8';
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 3]);
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rPx, a0, a1, false);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else if (spec.type === 'wall-opening') {
+          ctx.strokeStyle = isSelected ? '#fbbf24' : 'rgba(226,232,240,0.65)';
+          ctx.lineWidth = 1.4;
+          ctx.setLineDash([4, 4]);
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rInnerPx + 1, a0, a1, false);
+          ctx.stroke();
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rOuterPx - 1, a0, a1, false);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        } else {
+          // single-door / double-door 弧形框線示意
+          ctx.strokeStyle = isSelected ? '#fbbf24' : '#f59e0b';
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.arc(scCenter.x, scCenter.y, rPx, a0, a1, false);
+          ctx.stroke();
+        }
+
+        if (showDistLabel) {
+          const midPt = worldToScreen(
+            pointOnCurvedArc(curvedArc, curvedArc.centerAngle, pose.wallThickness / 2 + 0.25)
+          );
+          const lbl = `${spec.widthCm} cm (弧形)`;
+          ctx.font = 'bold 11px ui-sans-serif, system-ui, sans-serif';
+          const tw = ctx.measureText(lbl).width + 12;
+          ctx.fillStyle = 'rgba(15, 23, 42, 0.9)';
+          ctx.fillRect(midPt.x - tw / 2, midPt.y - 10, tw, 20);
+          ctx.fillStyle = '#38bdf8';
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          ctx.fillText(lbl, midPt.x, midPt.y);
+        }
+
+        ctx.restore();
+        return;
+      }
+
       const sc = worldToScreen(pose.center);
       const wPx = (spec.widthCm / 100) * pixelsPerMeter;
       const tPx = pose.wallThickness * pixelsPerMeter;
@@ -1772,7 +1895,7 @@ export const Canvas2DEditor: React.FC<Canvas2DEditorProps> = ({
       const pose = getOpeningWorldPose(op, wall);
       if (!pose) return;
       const isOpSelected = op.id === selectedOpeningId;
-      drawOpeningSymbol(ctx, pose, op, isOpSelected, isOpSelected);
+      drawOpeningSymbol(ctx, pose, op, isOpSelected, isOpSelected, wall);
     });
 
     // 繪製目前樓層的樓梯與電梯建築平面符號

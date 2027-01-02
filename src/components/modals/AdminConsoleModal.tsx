@@ -103,7 +103,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
       | 'freeArExport'
       | 'freeFloorplanTo3d'
       | 'freeBlueprintExport'
-      | 'freeScreenRecorder'
       | 'allowGuestTrial'
   ) => {
     const next: FeatureFlags = { ...featureFlags, [key]: !featureFlags[key] };
@@ -303,14 +302,6 @@ export const AdminConsoleModal: React.FC<AdminConsoleModalProps> = ({
                   desc: tr(
                     '關閉後，免費／試用會員與訪客將隱藏「檔案 → 專業工程圖紙輸出」（管理員與 Pro 專業會員仍可使用）。',
                     'When off, free/trial members and guests cannot access Blueprint Export (admins & Pro keep access).'
-                  ),
-                },
-                {
-                  key: 'freeScreenRecorder' as const,
-                  title: tr('操作錄影推廣膠囊（錄製教學影片）', 'Operation Recorder Pill (Promo Video)'),
-                  desc: tr(
-                    '預設關閉（僅管理員可見）。開啟後，會員工作區將顯示浮動錄影膠囊，可直接錄製操作過程並下載 .webm 影片。',
-                    'Off by default (admin-only). When on, members see the floating recorder pill to capture workflow videos.'
                   ),
                 },
                 {

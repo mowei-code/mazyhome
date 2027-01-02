@@ -401,7 +401,7 @@ export function App() {
   const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
   const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
   const canUseBlueprintExport = isAdmin || isProMember || featureFlags.freeBlueprintExport;
-  const canUseScreenRecorder = isAdmin || featureFlags.freeScreenRecorder;
+  const canUseScreenRecorder = isAdmin;
 
   useEffect(() => {
     if (!currentUser) return;

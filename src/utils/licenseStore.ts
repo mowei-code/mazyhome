@@ -252,7 +252,13 @@ export async function deleteLicenseRecord(id: string): Promise<LicenseRecord[]> 
   return next;
 }
 
-/** 驗證桌面版輸入的 imazy 18 碼金鑰（優先查詢雲端 Supabase，退回本機記錄） */
+/** 判斷授權紀錄是否為試用金鑰（7 天內皆視為試用，不自動享有 Pro 全權限） */
+export function isTrialLicense(rec: LicenseRecord | null): boolean {
+  if (!rec) return true;
+  return (rec.validDays || 0) <= 7;
+}
+
+/** 驗證桌面版輸入的 imazy 18 碼金鑰（嚴格以雲端 Supabase 為準，防止本機偽造或已停用金鑰繼續使用） */
 export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
   ok: boolean;
   record?: LicenseRecord;
@@ -268,7 +274,6 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
 
   const normalized = `imazy${trimmed.slice(5).toUpperCase()}`;
   const cfg = getSupabaseConfig();
-  let cloudTableMissing = false;
   if (cfg) {
     try {
       const res = await fetch(
@@ -283,67 +288,65 @@ export async function verifyDesktopLicenseKey(rawInput: string): Promise<{
         }
       );
       if (res.status === 404) {
-        cloudTableMissing = true;
-      } else if (res.ok) {
-        const rows = (await res.json()) as Array<{
-          id: string;
-          license_key: string;
-          holder_name?: string;
-          holder_email?: string;
-          valid_days?: number;
-          created_at?: string;
-          expires_at?: string;
-          revoked?: boolean;
-          note?: string;
-        }>;
-        if (Array.isArray(rows) && rows.length > 0) {
-          const r = rows[0];
-          const rec: LicenseRecord = {
-            id: r.id,
-            key: r.license_key,
-            holderName: r.holder_name || '',
-            holderEmail: r.holder_email || '',
-            validDays: r.valid_days || 365,
-            createdAt: r.created_at || new Date().toISOString(),
-            expiresAt: r.expires_at || '',
-            revoked: Boolean(r.revoked),
-            note: r.note || '',
-          };
-          if (rec.revoked) {
-            return { ok: false, error: '此金鑰已被停用，請聯繫 imazylab@gmail.com。' };
-          }
-          if (rec.expiresAt && new Date(rec.expiresAt).getTime() < Date.now()) {
-            return { ok: false, error: '此金鑰已過期，請續訂後重新啟用。' };
-          }
-          saveDesktopActivation(rec);
-          return { ok: true, record: rec };
-        }
+        return {
+          ok: false,
+          error:
+            '雲端資料庫尚未建立 mazyhome_licenses 資料表，請管理員先至 Supabase SQL Editor 執行建表 SQL 後再驗證。',
+        };
       }
+      if (!res.ok) {
+        return {
+          ok: false,
+          error: `雲端授權驗證失敗（HTTP ${res.status}），請稍後再試或聯繫 imazylab@gmail.com。`,
+        };
+      }
+      const rows = (await res.json()) as Array<{
+        id: string;
+        license_key: string;
+        holder_name?: string;
+        holder_email?: string;
+        valid_days?: number;
+        created_at?: string;
+        expires_at?: string;
+        revoked?: boolean;
+        note?: string;
+      }>;
+      if (!Array.isArray(rows) || rows.length === 0) {
+        return {
+          ok: false,
+          error: '查無此金鑰紀錄，或該金鑰已被管理員刪除。請確認訂閱狀態或聯繫 imazylab@gmail.com。',
+        };
+      }
+      const r = rows[0];
+      const rec: LicenseRecord = {
+        id: r.id,
+        key: r.license_key,
+        holderName: r.holder_name || '',
+        holderEmail: r.holder_email || '',
+        validDays: r.valid_days || 365,
+        createdAt: r.created_at || new Date().toISOString(),
+        expiresAt: r.expires_at || '',
+        revoked: Boolean(r.revoked),
+        note: r.note || '',
+      };
+      if (rec.revoked) {
+        return { ok: false, error: '此金鑰已被停用，請聯繫 imazylab@gmail.com。' };
+      }
+      if (rec.expiresAt && new Date(rec.expiresAt).getTime() < Date.now()) {
+        return { ok: false, error: '此金鑰已過期，請續訂後重新啟用。' };
+      }
+      saveDesktopActivation(rec);
+      return { ok: true, record: rec };
     } catch {
-      // fall back to local cache
+      return {
+        ok: false,
+        error: '無法連線至雲端授權伺服器，請確認網路連線後再試。',
+      };
     }
   }
 
-  const localMatch = loadLocalLicenses().find(
-    (item) => item.key.toLowerCase() === normalized.toLowerCase()
-  );
-  if (!localMatch) {
-    return {
-      ok: false,
-      error: cloudTableMissing
-        ? '雲端資料庫尚未建立 mazyhome_licenses 資料表，請管理員先至 Supabase SQL Editor 執行建表 SQL 後再驗證。'
-        : '查無此金鑰紀錄，請確認是否已購買訂閱或聯繫管理員核發。',
-    };
-  }
-  if (localMatch.revoked) {
-    return { ok: false, error: '此金鑰已被停用，請聯繫 imazylab@gmail.com。' };
-  }
-  if (
-    localMatch.expiresAt &&
-    new Date(localMatch.expiresAt).getTime() < Date.now()
-  ) {
-    return { ok: false, error: '此金鑰已過期，請續訂後重新啟用。' };
-  }
-  saveDesktopActivation(localMatch);
-  return { ok: true, record: localMatch };
+  return {
+    ok: false,
+    error: '系統尚未設定雲端授權資料庫連線，無法驗證金鑰。',
+  };
 }

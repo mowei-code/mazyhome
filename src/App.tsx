@@ -18,7 +18,10 @@ import { LandingAuthPage } from './components/landing/LandingAuthPage';
 import { DesktopLicenseGate } from './components/landing/DesktopLicenseGate';
 import {
   isDesktopApp,
+  isTrialLicense,
   loadDesktopActivation,
+  saveDesktopActivation,
+  verifyDesktopLicenseKey,
   type LicenseRecord,
 } from './utils/licenseStore';
 import {
@@ -409,12 +412,45 @@ export function App() {
     return !sess || isAccountAccessExpired(sess).blocked;
   });
   const [isAdminConsoleOpen, setIsAdminConsoleOpen] = useState<boolean>(false);
-  const isAdmin = currentUser?.role === 'admin';
-  const isProMember = currentUser?.tier === 'pro' || Boolean(desktopLicense);
+  // 安全機制：桌面安裝版（.exe）嚴格禁止進入管理員控制台與管理員私人工具，
+  // 且 7 天試用金鑰（validDays <= 7）視為試用會員，受功能開關管制，不自動享有 Pro 全權限。
+  const isAdmin = !isDesktop && currentUser?.role === 'admin';
+  const isProMember = isDesktop
+    ? Boolean(desktopLicense) && !isTrialLicense(desktopLicense)
+    : currentUser?.tier === 'pro';
   const canUseArExport = isAdmin || isProMember || featureFlags.freeArExport;
   const canUseFloorplanTo3d = isAdmin || isProMember || featureFlags.freeFloorplanTo3d;
   const canUseBlueprintExport = isAdmin || isProMember || featureFlags.freeBlueprintExport;
   const canUseScreenRecorder = isAdmin;
+
+  // 桌面版啟動與定時（每 10 分鐘）重新向雲端 Supabase 核驗金鑰狀態，
+  // 確保管理員停用／刪除／到期後，已開啟的桌面版立即鎖回金鑰啟用畫面。
+  useEffect(() => {
+    if (!isDesktop || !desktopLicense) return;
+    let cancelled = false;
+    const revalidate = async () => {
+      const res = await verifyDesktopLicenseKey(desktopLicense.key);
+      if (cancelled) return;
+      if (!res.ok || !res.record) {
+        saveDesktopActivation(null);
+        setDesktopLicense(null);
+        saveCurrentSession(null);
+        setCurrentUser(null);
+        setShowLanding(true);
+        setStatusMessage(
+          res.error || '授權金鑰已失效或被停用，請重新輸入有效金鑰。'
+        );
+      } else {
+        setDesktopLicense(res.record);
+      }
+    };
+    void revalidate();
+    const timer = window.setInterval(() => void revalidate(), 10 * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+    };
+  }, [isDesktop, desktopLicense?.key]);
 
   useEffect(() => {
     if (!currentUser) return;
@@ -4327,12 +4363,16 @@ export function App() {
           {isDesktop ? (
             <DesktopLicenseGate
               onActivated={(rec) => {
+                // 清除任何殘留的舊網頁版登入 session，確保桌面版權限嚴格以授權金鑰為準
+                saveCurrentSession(null);
+                setCurrentUser(null);
                 setDesktopLicense(rec);
                 setShowLanding(false);
+                const isTrial = isTrialLicense(rec);
                 setStatusMessage(
                   isEnRef.current
-                    ? `License activated for ${rec.holderName || 'user'}`
-                    : `已啟用授權金鑰，歡迎 ${rec.holderName || '訂閱用戶'}！`
+                    ? `License activated (${isTrial ? 'Trial' : 'Pro'}) for ${rec.holderName || 'user'}`
+                    : `已啟用${isTrial ? '試用' : '專業版'}授權，歡迎 ${rec.holderName || '訂閱用戶'}！`
                 );
               }}
             />

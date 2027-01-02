@@ -16,6 +16,7 @@ import { FloorplanImportModal } from './components/modals/FloorplanImportModal';
 import { AdminConsoleModal } from './components/modals/AdminConsoleModal';
 import { LandingAuthPage } from './components/landing/LandingAuthPage';
 import { DesktopLicenseGate } from './components/landing/DesktopLicenseGate';
+import { IntroThreeSplash } from './components/landing/IntroThreeSplash';
 import {
   isDesktopApp,
   isTrialLicense,
@@ -401,6 +402,9 @@ export function App() {
     loadFeatureFlags()
   );
   const isDesktop = useMemo(() => isDesktopApp(), []);
+  const [showDesktopIntro, setShowDesktopIntro] = useState<boolean>(
+    () => isDesktopApp() && !isArViewerMode()
+  );
   const [desktopLicense, setDesktopLicense] = useState<LicenseRecord | null>(() =>
     isDesktopApp() ? loadDesktopActivation() : null
   );
@@ -4364,6 +4368,12 @@ export function App() {
         }}
         onClose={() => setIsAdminConsoleOpen(false)}
       />
+      {showDesktopIntro && (
+        <IntroThreeSplash
+          isEn={language === 'en-US'}
+          onComplete={() => setShowDesktopIntro(false)}
+        />
+      )}
       {showLanding && !arViewerActive.open && (
         <div className="fixed inset-0 z-[55] overflow-y-auto bg-white">
           {isDesktop ? (

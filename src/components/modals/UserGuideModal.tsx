@@ -30,6 +30,7 @@ type GuideSectionId =
   | 'glb'
   | 'tour'
   | 'export'
+  | 'ai'
   | 'shortcuts';
 
 /**
@@ -55,7 +56,8 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
     { id: 'glb', label: tr('3. GLB 與自製元件', '3. GLB & Custom') },
     { id: 'tour', label: tr('4. 3D 導覽', '4. 3D Tour') },
     { id: 'export', label: tr('5. 圖紙輸出與 AR', '5. Blueprint & AR') },
-    { id: 'shortcuts', label: tr('6. 快捷鍵與客服', '6. Shortcuts') },
+    { id: 'ai', label: tr('6. AI 分析與透視渲染', '6. AI Analysis & Render') },
+    { id: 'shortcuts', label: tr('7. 快捷鍵與客服', '7. Shortcuts') },
   ];
 
   return (
@@ -506,12 +508,108 @@ export const UserGuideModal: React.FC<UserGuideModalProps> = ({
             </section>
           )}
 
-          {/* 六、常用快捷鍵與客服聯絡 */}
+          {/* 六、AI 場景分析與透視圖渲染（含 API 模型設定與免費／付費差異） */}
+          {showSection('ai') && (
+            <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
+              <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
+                <Sparkles className="h-4 w-4 text-indigo-600" />
+                {tr(
+                  '六、AI 場景分析與透視圖渲染（API 模型設定說明）',
+                  '6. AI Scene Analysis & Perspective Render (API Model Settings)'
+                )}
+              </div>
+
+              <div className="grid gap-4 md:grid-cols-5">
+                {/* AI 設定與免費/付費比較示意 SVG */}
+                <div className="md:col-span-2 rounded-xl border border-slate-200 bg-white p-2.5 shadow-sm">
+                  <svg viewBox="0 0 260 152" className="w-full h-auto">
+                    <rect x="0" y="0" width="260" height="152" rx="8" fill="#f8fafc" />
+                    {/* 頂部設定齒輪入口 */}
+                    <rect x="10" y="10" width="240" height="22" rx="6" fill="#0f172a" />
+                    <text x="20" y="24" fontSize="6.5" fill="#e2e8f0" fontWeight="bold">
+                      {isEn ? 'Top Bar → AI Render  |  ⚙ API Settings' : '頂部「AI 渲染」  ｜  右上方「⚙ 設定」填寫金鑰'}
+                    </text>
+
+                    {/* 左側：免費版 API */}
+                    <rect x="10" y="42" width="114" height="98" rx="8" fill="#ffffff" stroke="#94a3b8" strokeWidth="1" />
+                    <rect x="10" y="42" width="114" height="20" rx="8" fill="#e2e8f0" />
+                    <rect x="10" y="54" width="114" height="8" fill="#e2e8f0" />
+                    <text x="67" y="55" fontSize="7" fill="#334155" textAnchor="middle" fontWeight="bold">
+                      {isEn ? 'Free API Key' : '免費版 API 金鑰'}
+                    </text>
+                    <rect x="20" y="70" width="94" height="24" rx="4" fill="#f1f5f9" />
+                    <text x="67" y="81" fontSize="6.2" fill="#0f172a" textAnchor="middle" fontWeight="bold">
+                      {isEn ? '✓ Text Analysis' : '✓ 文字分析與辨識'}
+                    </text>
+                    <text x="67" y="90" fontSize="5.2" fill="#64748b" textAnchor="middle">
+                      {isEn ? 'Layout / Light / Advice' : '空間建議・配置檢討'}
+                    </text>
+                    <rect x="20" y="100" width="94" height="24" rx="4" fill="#fef2f2" stroke="#fecaca" />
+                    <text x="67" y="111" fontSize="6.2" fill="#b91c1c" textAnchor="middle" fontWeight="bold">
+                      {isEn ? '✕ No Image Render' : '✕ 無透視圖渲染'}
+                    </text>
+                    <text x="67" y="120" fontSize="5" fill="#dc2626" textAnchor="middle">
+                      {isEn ? 'Image quota = 0' : '影像渲染額度為 0'}
+                    </text>
+
+                    {/* 右側：付費版 API */}
+                    <rect x="136" y="42" width="114" height="98" rx="8" fill="#ffffff" stroke="#4f46e5" strokeWidth="1.4" />
+                    <rect x="136" y="42" width="114" height="20" rx="8" fill="#4f46e5" />
+                    <rect x="136" y="54" width="114" height="8" fill="#4f46e5" />
+                    <text x="193" y="55" fontSize="7" fill="#ffffff" textAnchor="middle" fontWeight="bold">
+                      {isEn ? 'Paid API Key' : '付費版 API（已開通計費）'}
+                    </text>
+                    <rect x="146" y="70" width="94" height="22" rx="4" fill="#eef2ff" />
+                    <text x="193" y="83" fontSize="6.2" fill="#3730a3" textAnchor="middle" fontWeight="bold">
+                      {isEn ? '✓ Text Analysis' : '✓ 文字分析與辨識'}
+                    </text>
+                    <rect x="146" y="96" width="94" height="36" rx="4" fill="#ecfdf5" stroke="#6ee7b7" />
+                    <text x="193" y="108" fontSize="6.2" fill="#047857" textAnchor="middle" fontWeight="bold">
+                      {isEn ? '✓ 3D Perspective Render' : '✓ 寫實透視圖渲染'}
+                    </text>
+                    {/* 小型室內渲染示意 */}
+                    <polygon points="164,126 193,114 222,126" fill="#a7f3d0" stroke="#059669" strokeWidth="0.7" />
+                    <rect x="176" y="120" width="14" height="8" fill="#fef3c7" stroke="#d97706" strokeWidth="0.5" />
+                    <rect x="198" y="119" width="12" height="9" fill="#bfdbfe" stroke="#2563eb" strokeWidth="0.5" />
+                  </svg>
+                  <p className="mt-1.5 text-center text-[10px] text-slate-400">
+                    {tr('免費版僅文字分析；開通計費的付費版才能渲染透視圖', 'Free API: text analysis only · Paid API: enables image rendering')}
+                  </p>
+                </div>
+
+                <ul className="md:col-span-3 list-disc space-y-1.5 pl-4">
+                  <li>
+                    <strong className="text-slate-800">{tr('步驟 1 — 設定 API 金鑰與選擇模型：', 'Step 1 — API Key & Model Selection: ')}</strong>
+                    {tr(
+                      '點擊編輯器右上角「齒輪（設定）」圖示，填入您的 Gemini（或 OpenAI）API 金鑰，並選擇「文字分析模型」與「影像渲染模型」（金鑰僅安全保存在您的本機瀏覽器中）。',
+                      'Click the top-right gear icon to enter your Gemini (or OpenAI) API key and select both the Analysis model and Image Render model (stored locally in your browser).'
+                    )}
+                  </li>
+                  <li>
+                    <strong className="text-slate-800">{tr('步驟 2 — 執行 AI 分析與渲染：', 'Step 2 — Run AI Analysis & Render: ')}</strong>
+                    {tr(
+                      '先將 2D/3D 畫面調整到想檢視的角度，點選頂部「AI 渲染」輸入風格描述或上傳參考圖後送出，系統會自動擷取當前畫面進行智慧分析與出圖。',
+                      'Frame your 3D view, click "AI Render" in the top bar, add your style prompt or reference images, and submit.'
+                    )}
+                  </li>
+                  <li>
+                    <strong className="text-amber-800">{tr('重要 — 免費版與付費版 API 差異：', 'Important — Free vs Paid API: ')}</strong>
+                    {tr(
+                      '使用「免費版 API 金鑰」時，僅能使用「文字分析與模型辨識建議」（影像渲染額度為 0，無法產生透視圖）。若需要產出「AI 寫實透視效果圖」，必須在 Google AI Studio 開通計費（Billing）或改用已付費的影像生成模型金鑰。',
+                      'Free-tier API keys only support text-based analysis and recognition (0 image generation quota). To generate realistic perspective renders, you must enable billing on your API project or use a paid image-generation key.'
+                    )}
+                  </li>
+                </ul>
+              </div>
+            </section>
+          )}
+
+          {/* 七、常用快捷鍵與客服聯絡 */}
           {showSection('shortcuts') && (
             <section className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:p-5">
               <div className="mb-3 flex items-center gap-2 text-sm font-bold text-slate-900">
                 <Keyboard className="h-4 w-4 text-amber-600" />
-                {tr('六、常用快捷鍵一覽與系統支援', '6. Keyboard Shortcuts & Support')}
+                {tr('七、常用快捷鍵一覽與系統支援', '7. Keyboard Shortcuts & Support')}
               </div>
 
               <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 font-mono text-[11px] text-slate-700">
